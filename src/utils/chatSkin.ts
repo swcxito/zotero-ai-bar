@@ -1,7 +1,7 @@
 import { config } from '../../package.json';
 import { getPref } from './prefs';
 
-export const CHAT_SKINS = ['rose', 'paper', 'neumorphism', 'moss', 'tactical', 'bw'] as const;
+export const CHAT_SKINS = ['rose', 'aurora', 'neumorphism', 'moss', 'paper', 'ink', 'amber', 'tactical', 'bw', 'contrast'] as const;
 export type ChatSkin = (typeof CHAT_SKINS)[number];
 
 const roots = new Set<WeakRef<Element>>();

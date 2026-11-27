@@ -32,6 +32,7 @@
     "test:claude-code": "node --test scripts/tests/claude-code.test.mjs",
     "test:codex-runtime": "node scripts/verify-codex-runtime.mjs",
     "test:codex-zotero": "node scripts/test-codex-zotero.mjs",
+    "test:skin-contrast": "node scripts/check-skin-contrast.mjs ink aurora amber contrast",
     "update-deps": "npm update --save"
   },
   "dependencies": {

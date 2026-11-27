@@ -52,10 +52,14 @@ pref-ui = Interface Settings
 pref-chat-skin = Interface skin
 pref-chat-skin-rose = Rose
 pref-chat-skin-paper = Paper
-pref-chat-skin-moss = Moss
+pref-chat-skin-moss = Misty Forest
 pref-chat-skin-tactical = Tactical
 pref-chat-skin-bw = B&W
 pref-chat-skin-neumorphism = Abyss
+pref-chat-skin-ink = Ink
+pref-chat-skin-aurora = Aurora
+pref-chat-skin-amber = Amber
+pref-chat-skin-contrast = High contrast
 pref-formula-optimization =
     .label = Enable Formula Block Optimization
 

@@ -1,0 +1,12 @@
+/* amber skin: warm lamplight, honey-gold accents and soft walnut darks. Mirrored in design/skin-preview.html. */
+/* Every text/background pair meets WCAG 2.2 AA (4.5:1); see scripts/check-skin-contrast.mjs. */
+[data-zaibar-skin="amber"]{--za-page-highlight:#fff3dc;--za-page-base:#fbf7ef;--za-page-width:85%;--za-page-height:70%;--za-page-x:92%;--za-page-y:3%}
+[data-zaibar-skin="amber"]{--font:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans SC",sans-serif;--title-font:Georgia,"Noto Serif SC",serif;--radius:14px;--small-radius:8px;--weight:1px;--shadow:0 16px 40px #5a3c1424;--card-shadow:0 5px 16px #7a4a1414;--backdrop:#efe6d6;--page:#fbf7ef;--surface:#fffdf8;--raised:#fff;--soft:#f3ecdf;--text:#2a2117;--muted:#5a4a36;--faint:#6b5a44;--line:#e4d9c6;--accent:#9a5200;--accent-hover:#7c4100;--accent-ink:#fff;--accent-soft:#fbe8c8;--accent-soft-ink:#743d00;--user:#3a2c1c;--user-ink:#fbf3e4;--code:#261d13;--code-ink:#f5ecdc;--success:#2f6b3a;--glow:radial-gradient(circle at 88% 0,#f5b94a26,transparent 48%)}
+[data-zaibar-skin="amber"]{--connect-bg:#3a2c1c;--connect-ink:#fbf3e4;--connect-hover:#544029;--connect-ok-bg:#dcecd9;--connect-ok-ink:#22562c}
+@media (prefers-color-scheme: dark) {
+[data-zaibar-skin="amber"]{--za-page-highlight:#2e2416;--za-page-base:#1c1712;--za-page-width:110%;--za-page-height:85%}
+[data-zaibar-skin="amber"]{--shadow:0 18px 44px #000a;--card-shadow:0 6px 18px #0006;--backdrop:#120f0b;--page:#1c1712;--surface:#251f18;--raised:#2c251d;--soft:#362d23;--text:#f2e9db;--muted:#cdbfa9;--faint:#b0a28c;--line:#4d4234;--accent:#f2b544;--accent-hover:#f7ca6e;--accent-ink:#2a1a00;--accent-soft:#4a3714;--accent-soft-ink:#f9d58c;--user:#f2b544;--user-ink:#2a1a00;--code:#110d09;--code-ink:#f2e9db;--success:#9fd8a8;--glow:radial-gradient(circle at 88% 0,#f2b5441a,transparent 48%)}
+[data-zaibar-skin="amber"]{--connect-bg:#f2e9db;--connect-ink:#1c1712;--connect-hover:#fff;--connect-ok-bg:#d3ebd5;--connect-ok-ink:#1f5128}
+}
+[data-zaibar-skin="amber"]{--user-radius:16px 16px 4px 16px;--poem-corner-radius:8px;--poem-inner-top:.08rem;--poem-inner-left:.08rem;--poem-inner-size:.42rem;--poem-inner-stroke:0;--poem-inner-fill:var(--accent);--poem-inner-radius:50%}
+[data-zaibar-skin="amber"] .chat-message blockquote{border-left-width:3px!important}

@@ -52,10 +52,14 @@ pref-ui = 界面设置
 pref-chat-skin = 界面皮肤
 pref-chat-skin-rose = 经典
 pref-chat-skin-paper = 纸页
-pref-chat-skin-moss = 苔绿
+pref-chat-skin-moss = 雾林
 pref-chat-skin-tactical = 机能
 pref-chat-skin-bw = 黑白
 pref-chat-skin-neumorphism = 深海
+pref-chat-skin-ink = 朱墨
+pref-chat-skin-aurora = 极光
+pref-chat-skin-amber = 琥珀
+pref-chat-skin-contrast = 高对比
 pref-formula-optimization =
     .label = 启用公式块优化
 

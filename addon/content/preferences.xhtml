@@ -13,10 +13,12 @@
   color: var(--accent-soft-ink); background: var(--accent-soft); border: var(--weight) solid var(--line); border-radius: var(--radius); box-shadow:
   var(--card-shadow); transition: border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease; } #__addonRef__-chat-skin
   .zaibar-skin-choice:hover { border-color: var(--accent); transform: translateY(-1px); } #__addonRef__-chat-skin
-  .zaibar-skin-choice[data-selected="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft), var(--card-shadow); }
-  #__addonRef__-chat-skin .zaibar-skin-choice:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; } #__addonRef__-chat-skin
-  .zaibar-skin-choice-input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; } @media
-  (prefers-reduced-motion: reduce) { #__addonRef__-chat-skin .zaibar-skin-choice { transition: none; } }
+  .zaibar-skin-choice[data-zaibar-skin="contrast"] { background: var(--page); } #__addonRef__-chat-skin
+  .zaibar-skin-choice[data-zaibar-skin="contrast"][data-selected="true"] { box-shadow: 0 0 0 2px var(--accent), var(--card-shadow); }
+  #__addonRef__-chat-skin .zaibar-skin-choice[data-selected="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft),
+  var(--card-shadow); } #__addonRef__-chat-skin .zaibar-skin-choice:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #__addonRef__-chat-skin .zaibar-skin-choice-input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
+  @media (prefers-reduced-motion: reduce) { #__addonRef__-chat-skin .zaibar-skin-choice { transition: none; } }
 </html:style>
 <groupbox id="__addonRef__-prefs-root" onload="Zotero.__addonInstance__.hooks.onPrefsEvent('load', { window })">
   <hbox align="center" style="margin-bottom: 12px">
@@ -110,9 +112,9 @@
           ><html:input class="zaibar-skin-choice-input" type="radio" name="__addonRef__-chat-skin" value="rose" /><html:span
             data-l10n-id="pref-chat-skin-rose"
         /></html:label>
-        <html:label class="zaibar-skin-choice" data-zaibar-skin="paper"
-          ><html:input class="zaibar-skin-choice-input" type="radio" name="__addonRef__-chat-skin" value="paper" /><html:span
-            data-l10n-id="pref-chat-skin-paper"
+        <html:label class="zaibar-skin-choice" data-zaibar-skin="aurora"
+          ><html:input class="zaibar-skin-choice-input" type="radio" name="__addonRef__-chat-skin" value="aurora" /><html:span
+            data-l10n-id="pref-chat-skin-aurora"
         /></html:label>
         <html:label class="zaibar-skin-choice" data-zaibar-skin="neumorphism"
           ><html:input class="zaibar-skin-choice-input" type="radio" name="__addonRef__-chat-skin" value="neumorphism" /><html:span
@@ -122,6 +124,18 @@
           ><html:input class="zaibar-skin-choice-input" type="radio" name="__addonRef__-chat-skin" value="moss" /><html:span
             data-l10n-id="pref-chat-skin-moss"
         /></html:label>
+        <html:label class="zaibar-skin-choice" data-zaibar-skin="paper"
+          ><html:input class="zaibar-skin-choice-input" type="radio" name="__addonRef__-chat-skin" value="paper" /><html:span
+            data-l10n-id="pref-chat-skin-paper"
+        /></html:label>
+        <html:label class="zaibar-skin-choice" data-zaibar-skin="ink"
+          ><html:input class="zaibar-skin-choice-input" type="radio" name="__addonRef__-chat-skin" value="ink" /><html:span
+            data-l10n-id="pref-chat-skin-ink"
+        /></html:label>
+        <html:label class="zaibar-skin-choice" data-zaibar-skin="amber"
+          ><html:input class="zaibar-skin-choice-input" type="radio" name="__addonRef__-chat-skin" value="amber" /><html:span
+            data-l10n-id="pref-chat-skin-amber"
+        /></html:label>
         <html:label class="zaibar-skin-choice" data-zaibar-skin="tactical"
           ><html:input class="zaibar-skin-choice-input" type="radio" name="__addonRef__-chat-skin" value="tactical" /><html:span
             data-l10n-id="pref-chat-skin-tactical"
@@ -129,6 +143,10 @@
         <html:label class="zaibar-skin-choice" data-zaibar-skin="bw"
           ><html:input class="zaibar-skin-choice-input" type="radio" name="__addonRef__-chat-skin" value="bw" /><html:span
             data-l10n-id="pref-chat-skin-bw"
+        /></html:label>
+        <html:label class="zaibar-skin-choice" data-zaibar-skin="contrast"
+          ><html:input class="zaibar-skin-choice-input" type="radio" name="__addonRef__-chat-skin" value="contrast" /><html:span
+            data-l10n-id="pref-chat-skin-contrast"
         /></html:label>
       </html:div>
     </vbox>

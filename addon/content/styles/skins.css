@@ -1,9 +1,13 @@
 @import url("./skins/rose.css");
-@import url("./skins/paper.css");
+@import url("./skins/aurora.css");
 @import url("./skins/neumorphism.css");
 @import url("./skins/moss.css");
+@import url("./skins/paper.css");
+@import url("./skins/ink.css");
+@import url("./skins/amber.css");
 @import url("./skins/tactical.css");
 @import url("./skins/bw.css");
+@import url("./skins/contrast.css");
 /* Shared component styling for plugin-owned surfaces. */
 /* Tokens and selectors apply only to plugin-owned roots. */
 @property --za-page-highlight { syntax: '<color>'; inherits: true; initial-value: #ffffff; }

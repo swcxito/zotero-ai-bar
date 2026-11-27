@@ -1,0 +1,17 @@
+/* ink skin: xuan paper, ink black and cinnabar seal accents. Mirrored in design/skin-preview.html. */
+/* Every text/background pair meets WCAG 2.2 AA (4.5:1); see scripts/check-skin-contrast.mjs. */
+[data-zaibar-skin="ink"]{--za-page-highlight:#fbfaf5;--za-page-base:#f4f1e8;--za-page-width:100%;--za-page-height:90%;--za-page-x:85%;--za-page-y:0%}
+[data-zaibar-skin="ink"]{--font:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans SC",sans-serif;--title-font:"Songti SC","STSong","Noto Serif SC","Source Han Serif SC",Georgia,serif;--quote-font:"Kaiti SC","STKaiti","KaiTi","Noto Serif SC",Georgia,serif;--radius:4px;--small-radius:2px;--weight:1px;--shadow:0 12px 32px #2b241a1a;--card-shadow:0 1px 0 #d9d2c3,0 4px 12px #2b241a0d;--backdrop:#e8e3d7;--page:#f7f5ef;--surface:#fdfcf8;--raised:#fff;--soft:#ede9df;--text:#1f1d1a;--muted:#4f4a42;--faint:#655f55;--line:#d9d2c3;--accent:#a8321f;--accent-hover:#8a2716;--accent-ink:#fff;--accent-soft:#f6e0d8;--accent-soft-ink:#8a2716;--user:#2b2925;--user-ink:#f7f5ef;--code:#26241f;--code-ink:#f2efe6;--success:#2f6b4a;--glow:radial-gradient(circle at 90% 0,#a8321f0d,transparent 45%)}
+[data-zaibar-skin="ink"]{--connect-bg:#2b2925;--connect-ink:#f7f5ef;--connect-hover:#45413a;--connect-ok-bg:#dcebdf;--connect-ok-ink:#24573b}
+@media (prefers-color-scheme: dark) {
+[data-zaibar-skin="ink"]{--za-page-highlight:#24221f;--za-page-base:#1a1917}
+[data-zaibar-skin="ink"]{--shadow:0 14px 36px #0009;--card-shadow:0 1px 0 #3a3732,0 6px 16px #0005;--backdrop:#121110;--page:#1a1917;--surface:#232220;--raised:#2a2926;--soft:#33312d;--text:#ece8df;--muted:#c4beb2;--faint:#a8a296;--line:#4a463f;--accent:#f08c74;--accent-hover:#f6ab98;--accent-ink:#2a120c;--accent-soft:#4d2a22;--accent-soft-ink:#f8bfb0;--user:#e9e4d8;--user-ink:#1f1d1a;--code:#0f0e0d;--code-ink:#ece8df;--success:#93cfaa;--glow:radial-gradient(circle at 90% 0,#f08c740d,transparent 45%)}
+[data-zaibar-skin="ink"]{--connect-bg:#e9e4d8;--connect-ink:#1f1d1a;--connect-hover:#fff;--connect-ok-bg:#d3e8d9;--connect-ok-ink:#1f5134}
+}
+[data-zaibar-skin="ink"]{--user-radius:2px 2px 2px 14px;--poem-corner-radius:2px;--poem-inner-top:.08rem;--poem-inner-left:.08rem;--poem-inner-size:.42rem;--poem-inner-stroke:0;--poem-inner-fill:var(--accent);--poem-inner-radius:1px}
+/* Kaiti quotations and a vermilion seal rule; size stays inherited for legibility. */
+[data-zaibar-skin="ink"] .chat-message blockquote{font-family:var(--quote-font);border-left-width:3px!important}
+[data-zaibar-skin="ink"] .chat-message :is(h1,h2){letter-spacing:.02em}
+[data-zaibar-skin="ink"] .chat-message hr{border:0;border-top:1px solid var(--line);background:none}
+[data-zaibar-skin="ink"] .chat-message .zaibar-cite{border-style:solid!important;border-color:var(--accent)!important}
+[data-zaibar-skin="ink"] :is(button,input,textarea,select){border-radius:var(--small-radius)!important}

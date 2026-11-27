@@ -101,8 +101,8 @@ async function verifyShadowRootMaterial(skin: (typeof NEW_SKINS)[number]): Promi
 }
 
 describe('chat skins', function () {
-  it('keeps six skin IDs and falls back to Rose for invalid preferences', function () {
-    assert.deepEqual(CHAT_SKINS, ['rose', 'paper', 'neumorphism', 'moss', 'tactical', 'bw']);
+  it('keeps ten skin IDs and falls back to Rose for invalid preferences', function () {
+    assert.deepEqual(CHAT_SKINS, ['rose', 'aurora', 'neumorphism', 'moss', 'paper', 'ink', 'amber', 'tactical', 'bw', 'contrast']);
     for (const skin of CHAT_SKINS) assert.equal(normalizeChatSkin(skin), skin);
     assert.equal(normalizeChatSkin('abyss'), 'neumorphism');
     for (const invalid of ['unknown', '', undefined, null, 1]) assert.equal(normalizeChatSkin(invalid), 'rose');

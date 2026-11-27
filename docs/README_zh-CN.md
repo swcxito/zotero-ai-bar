@@ -20,7 +20,7 @@ Zotero AI Bar 是深植于 Zotero 的 AI 文献阅读与研究助手。在 PDF �
 - **多服务商 API 与本地订阅接入。** 内置并可在线同步 `models.dev` 模型目录（支持 OpenAI、Anthropic、Google Gemini、DeepSeek、OpenRouter、阿里云百炼、火山引擎、智谱、MiniMax、月之暗面 Kimi、xAI、Azure、Amazon Bedrock、Google Vertex、Qwen-MT 翻译模型及任意 OpenAI 兼容自定义端点）。同时支持通过本地 **Codex** 运行时接入 **ChatGPT 订阅**（含 Agent 模式下的 ChatGPT 已连接应用），或通过本地官方 **Claude Code CLI** 接入 **Claude 订阅**。
 - **富文本渲染、文献引用跳转与视觉输入。** 支持在 PDF 页面框选区域截图或从剪贴板粘贴最多 9 张图片提问。回复支持 GFM Markdown、代码高亮与一键复制、表格、KaTeX 公式优化，以及悬停预览元数据、点击直接跳转到对应 PDF 页码或行号的文献引用标签（`[cite:...]`，右键可指定要打开的附件）。划选回复内容时，可浮动选择「复制 Markdown」（完整保留表格与 LaTeX 公式源码）或「复制纯文本」。
 - **对话历史、上下文压缩与 WebDAV 云同步。** 本地持久化保存对话历史，支持收藏、重命名、右侧轮次快速定位导航、单次回复与上下文窗口 Token 占用统计，以及长对话超限前的自动摘要检查点压缩。提供 **WebDAV 云同步**（坚果云、Nextcloud 等），可跨设备双向合并对话历史、自定义提示词、模型配置与插件偏好设置，并通过 `itemKey`、DOI、ISBN 或「标题+作者+年份」自动重新关联不同设备上的同一文献。
-- **个性化界面与外观皮肤。** 内置**经典（Rose）**、**纸页（Paper）**、**深海（Abyss）**、**苔绿（Moss）**、**机能（Tactical）**、**黑白（B&W）**六款主题皮肤，支持聊天字号调节、按会话调整思考强度（`关` 至 `极高` / `最高`），以及中文界面空白对话下的古典诗词展示。
+- **个性化界面与外观皮肤。** 内置**经典（Rose）**、**纸页（Paper）**、**深海（Abyss）**、**雾林（Moss）**、**机能（Tactical）**、**黑白（B&W）**、**朱墨（Ink）**、**极光（Aurora）**、**琥珀（Amber）**、**高对比（High contrast，符合 WCAG AAA）**十款主题皮肤，支持聊天字号调节、按会话调整思考强度（`关` 至 `极高` / `最高`），以及中文界面空白对话下的古典诗词展示。
 
 ![服务商和模型配置](assets/providers.png)
 
