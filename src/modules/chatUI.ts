@@ -16,11 +16,13 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
+import type { ModelMessage } from 'ai';
 import { sessionElement } from '../utils/chatSessionDOM';
 import { metadataItem, creatorNames } from '../utils/attachments';
 import { ChatBox } from '../components/chatBox';
 import { ToolCallBox, updateToolCallBox } from '../components/toolCallBox';
-import { escapeHtml, renderMarkdown, type MarkdownRenderContext } from '../utils/markdown';
+import { createToolActivity } from '../components/toolActivity';
+import { renderMarkdown, type MarkdownRenderContext } from '../utils/markdown';
 import { createStreamRenderer } from '../utils/streamRenderer';
 import { updateMarkdownContent } from '../utils/markdownContent';
 import { setSendBtnEnabled, setSendButtonMode } from '../components/buttons/sendButton';
@@ -40,6 +42,7 @@ import { normalizePartOfSpeech, type TranslationResult } from '../utils/translat
 import { createUserMessageBubble } from '../components/userBubble';
 import { captureAssistantPreviewSnapshot, setChatTranslationPreview } from '../components/chatTurnNavigator';
 import type { AskUserPayload } from '../utils/agentSchemas';
+import { readToolAnswer, stripToolAnswerMarker } from '../utils/toolAnswer';
 
 Zotero.debug('[zaibar-chatUI] module loaded');
 
@@ -553,6 +556,8 @@ export async function onLLMStreamUpdateV2(data: {
   session: Session;
   fullText: string;
   segmentText?: string;
+  isToolCommentary?: boolean;
+  isFinalAnswer?: boolean;
   force?: boolean;
   renderContext?: MarkdownRenderContext;
   isCurrent?: () => boolean;
@@ -561,6 +566,9 @@ export async function onLLMStreamUpdateV2(data: {
   if (data.isCurrent && !data.isCurrent()) return;
   const pop = data.session.pending.messagePop;
   if (!pop) return;
+
+  const { text: renderedText, isFinal } = readToolAnswer(data.segmentText ?? data.fullText);
+  if (!renderedText && (data.segmentText ?? data.fullText)) return;
 
   let chatMessage = data.session.pending.currentTextSegment as HTMLElement | null;
   let createdTextSegment = false;
@@ -579,7 +587,6 @@ export async function onLLMStreamUpdateV2(data: {
     createdTextSegment = true;
   }
 
-  const renderedText = data.segmentText ?? data.fullText;
   const newLen = renderedText.length;
   const prevLen = data.session.pending.lastRenderedLength ?? 0;
   if (!createdTextSegment && !data.force && newLen - prevLen < 20 && prevLen > 0) return;
@@ -593,7 +600,10 @@ export async function onLLMStreamUpdateV2(data: {
   )
     return;
   updateMarkdownContent(chatMessage, html, attachMarkdownHandlers);
-  (pop as HTMLElement).dataset.markdown = data.fullText;
+  answerSegmentMarkdown.set(chatMessage, renderedText);
+  chatMessage.classList.toggle('chat-tool-commentary', !!data.isToolCommentary);
+  updateToolActivityText(chatMessage, !data.isToolCommentary && (isFinal || !!data.isFinalAnswer), renderedText);
+  (pop as HTMLElement).dataset.markdown = stripToolAnswerMarker(data.fullText);
   data.session.pending.lastRenderedLength = newLen;
   // Keep the active segment reference in sync; the updater preserves its root.
   data.session.pending.currentTextSegment = chatMessage as HTMLElement;
@@ -762,11 +772,13 @@ function bindAutoScrollTracker(container: HTMLElement, session: Session) {
 export function onLLMStreamEndV2(session: Session, usage?: TokenUsage, aborted?: boolean) {
   const pop = session.pending.messagePop;
   if (pop) {
+    const assistantContent = (pop as HTMLElement).dataset.markdown || '';
     const chatMessage = pop.querySelector('.chat-message') as HTMLElement | null;
     if (chatMessage) {
       const hadPlaceholder = !!chatMessage.querySelector('.zaibar-thinking-placeholder');
       removeThinkingPlaceholder(chatMessage);
       onReasoningEndV2(session, aborted);
+      foldToolActivity(chatMessage, pop as HTMLElement);
       if (aborted && hadPlaceholder) {
         const status = pop.ownerDocument!.createElement('div');
         status.classList.add('chat-message-content');
@@ -802,7 +814,6 @@ export function onLLMStreamEndV2(session: Session, usage?: TokenUsage, aborted?:
     // partial reply isn't recorded - consistent with the agent path's guard.
     if (!session.pending.isAgentMode && !aborted) {
       const userMessage = session.pending.userMessage;
-      const assistantContent = (pop as HTMLElement).dataset.markdown || '';
       if (userMessage) {
         session.conversationHistory.push(userMessage);
       }
@@ -886,12 +897,6 @@ export function onLLMStreamErrorV2(data: { session: Session; error: string }) {
     if (container) {
       const doc = container.ownerDocument;
       pop = ChatBox({ doc, isUser: false }) as HTMLElement;
-      const chatMsg = pop.querySelector('.chat-message') as HTMLElement | null;
-      if (chatMsg) {
-        const contentEl = doc.createElement('div');
-        contentEl.classList.add('chat-message-content');
-        chatMsg.appendChild(contentEl);
-      }
       container.appendChild(pop);
       data.session.pending.messagePop = pop;
     }
@@ -902,14 +907,15 @@ export function onLLMStreamErrorV2(data: { session: Session; error: string }) {
     if (actions) {
       actions.classList.remove('hidden');
     }
-    const chatMessage = pop.querySelector('.chat-message-content');
+    const chatMessage = pop.querySelector<HTMLElement>('.chat-message');
     if (chatMessage) {
-      chatMessage.innerHTML = `<div class="ai-bar-error-text">${escapeHtml(data.error)}</div>`;
-    } else {
-      const chatMsg = pop.querySelector('.chat-message') as HTMLElement | null;
-      if (chatMsg) {
-        chatMsg.innerHTML = `<div class="ai-bar-error-text">${escapeHtml(data.error)}</div>`;
-      }
+      removeThinkingPlaceholder(chatMessage);
+      endTextSegment(data.session);
+      const error = chatMessage.ownerDocument.createElement('div');
+      error.classList.add('chat-message-content', 'ai-bar-error-text');
+      error.textContent = data.error;
+      chatMessage.appendChild(error);
+      foldToolActivity(chatMessage, pop as HTMLElement);
     }
     captureAssistantPreviewSnapshot(pop as HTMLElement);
     maybeAutoScroll(data.session);
@@ -923,6 +929,106 @@ function cleanupRequestData(session: Session) {
   reasoningRenders.get(session.pending.reasoningBox as HTMLElement)?.dispose();
   session.pending = {};
   addon.chatManager.notifyHistoryStateChanged();
+}
+
+const answerSegmentMarkdown = new WeakMap<Element, string>();
+const toolActivities = new WeakMap<
+  HTMLElement,
+  ReturnType<typeof createToolActivity> & { awaitingAnswer: boolean; runningTools: Map<string, string> }
+>();
+
+function collectToolActivity(message: HTMLElement, answer?: HTMLElement) {
+  const children = [...message.children];
+  const lastTool = children.findLastIndex((child) => child.matches('.tool-call-box:not(.chat-reasoning), .agent-ask-user, .chat-tool-translation'));
+  let group = toolActivities.get(message);
+  if (!group && lastTool < 0) return;
+  const lastReasoning = group ? children.findLastIndex((child) => child.classList.contains('chat-reasoning')) : -1;
+  const pendingBoundary = Math.max(lastReasoning, answer ? children.indexOf(answer) : -1);
+
+  // A new tool makes any preceding text part of its step. Also include
+  // commentary identified directly by the backend.
+  const activity = children.filter(
+    (child, index) =>
+      child.matches('.tool-call-box, .agent-ask-user, .chat-tool-commentary') ||
+      (index < pendingBoundary && child.classList.contains('chat-tool-pending-text')) ||
+      (index < lastTool && child.matches('.chat-message-content:not(.ai-bar-error-text)'))
+  );
+  if (!group && activity.length) {
+    group = { ...createToolActivity(message.ownerDocument), awaitingAnswer: true, runningTools: new Map() };
+    toolActivities.set(message, group);
+    activity[0].before(group.root);
+  }
+  group?.content.append(...activity);
+  return group;
+}
+
+function showToolActivity(message: HTMLElement): void {
+  const group = collectToolActivity(message);
+  if (group) {
+    group.awaitingAnswer = true;
+    group.openForProgress();
+  }
+}
+
+function updateToolActivityText(segment: HTMLElement, isFinal: boolean, text: string): void {
+  const message = segment.parentElement;
+  const group = message && toolActivities.get(message);
+  const pending = !!group?.awaitingAnswer && !isFinal;
+  if (pending && !segment.classList.contains('chat-tool-pending-text') && text.trim() && !group?.runningTools.size) {
+    group?.setStatus(getString('chat-tool-activity-commentary'));
+  }
+  segment.classList.toggle('chat-tool-pending-text', pending);
+  if (message && isFinal && text.trim()) foldToolActivityForAnswer(message, segment);
+}
+
+function updateToolActivityStatus(session: Session, status: string, call?: { toolCallId: string; toolName: string }, running = false): void {
+  const message = session.pending.messagePop?.querySelector<HTMLElement>('.chat-message');
+  const group = message && toolActivities.get(message);
+  if (!group?.awaitingAnswer) return;
+  if (!call) {
+    group.setStatus(status);
+    return;
+  }
+  if (running) group.runningTools.set(call.toolCallId, call.toolName);
+  else group.runningTools.delete(call.toolCallId);
+  const active = [...group.runningTools.values()].at(-1);
+  group.setStatus(active ? `${active} · ${getString('tool-call-status-running')}` : `${call.toolName} · ${status}`);
+}
+
+function foldToolActivityForAnswer(message: HTMLElement, answer: HTMLElement): void {
+  if (!toolActivities.get(message)?.awaitingAnswer) return;
+  const group = collectToolActivity(message, answer)!;
+  group.awaitingAnswer = false;
+  group.setStatus('');
+  group.setExpanded(false);
+}
+
+function foldToolActivity(message: HTMLElement, pop: HTMLElement): void {
+  const group = collectToolActivity(message);
+  if (group?.awaitingAnswer) {
+    group.setExpanded(false);
+    group.setStatus('');
+  }
+
+  const remaining = [...message.children];
+  for (const child of remaining) child.classList.remove('chat-tool-pending-text');
+  const translation = remaining.findLast((child) => child.classList.contains('chat-tool-translation'));
+  if (!group && !translation) return;
+  const answer = remaining
+    .filter((child) => child.classList.contains('chat-message-content'))
+    .map((child) => answerSegmentMarkdown.get(child)?.trim())
+    .filter(Boolean)
+    .join('\n\n');
+  pop.dataset.markdown = answer || (translation && answerSegmentMarkdown.get(translation)) || '';
+}
+
+function withoutToolAnswerMarkers(message: ModelMessage): ModelMessage {
+  if (message.role !== 'assistant') return message;
+  const content =
+    typeof message.content === 'string'
+      ? stripToolAnswerMarker(message.content)
+      : message.content.map((part) => (part.type === 'text' ? { ...part, text: stripToolAnswerMarker(part.text) } : part));
+  return { ...message, content };
 }
 
 function getMessageContainer(session: Session): HTMLElement | null {
@@ -978,14 +1084,7 @@ export function onToolCallStartV2(session: Session, toolCall: any) {
   const chatMessage = pop.querySelector('.chat-message') as HTMLElement | null;
   if (!chatMessage) return;
   removeThinkingPlaceholder(chatMessage);
-
-  // Codex app-server streams the final agent message after hosted tools. End
-  // the current text segment before appending the tool card so the next text
-  // update is rendered below the card instead of overwriting the first one.
-  const currentText = session.pending.currentTextSegment;
-  if (currentText && !currentText.innerHTML.trim()) currentText.remove();
-  session.pending.currentTextSegment = null;
-  session.pending.lastRenderedLength = 0;
+  endTextSegment(session);
 
   const box = ToolCallBox({
     doc: pop.ownerDocument!,
@@ -997,17 +1096,42 @@ export function onToolCallStartV2(session: Session, toolCall: any) {
   chatMessage.appendChild(box);
   session.pending.toolCallBoxes = session.pending.toolCallBoxes || new Map();
   session.pending.toolCallBoxes.set(toolCall.toolCallId, box);
+  showToolActivity(chatMessage);
+  updateToolActivityStatus(session, getString('tool-call-status-running'), toolCall, true);
 
   maybeAutoScroll(session);
+}
+
+function endTextSegment(session: Session): void {
+  const currentText = session.pending.currentTextSegment;
+  if (currentText && !currentText.innerHTML.trim()) currentText.remove();
+  session.pending.currentTextSegment = null;
+  session.pending.lastRenderedLength = 0;
 }
 
 export function onToolCallEndV2(session: Session, toolResult: any) {
   Zotero.debug('[zaibar-chatui] onToolCallEndV2 ' + toolResult.toolName);
   const box = session.pending.toolCallBoxes?.get(toolResult.toolCallId);
-  if (!box) return;
-
   const output = toolResult.output ?? toolResult.result;
   const hasError = output && typeof output === 'object' && 'error' in output;
+  const status = getString(hasError ? 'tool-call-status-error' : 'tool-call-status-done');
+  if (toolResult.toolName === 'translate' && output && typeof output === 'object' && !hasError) {
+    const chatMessage = session.pending.messagePop?.querySelector<HTMLElement>('.chat-message');
+    if (!chatMessage) return;
+    const card = buildTranslateDetails(chatMessage.ownerDocument!, output);
+    card.classList.add('chat-tool-translation');
+    answerSegmentMarkdown.set(card, output.translatedText);
+    if (box) {
+      updateToolCallBox(box, getString('tool-call-status-done'), output.translatedText);
+    }
+    chatMessage.appendChild(card);
+    collectToolActivity(chatMessage);
+    updateToolActivityStatus(session, status, toolResult);
+    maybeAutoScroll(session);
+    return;
+  }
+  if (!box) return;
+  updateToolActivityStatus(session, status, toolResult);
 
   if (toolResult.toolName === 'ask_user' && Array.isArray(output)) {
     const parts: string[] = [];
@@ -1361,6 +1485,7 @@ export function onReasoningStartV2(session: Session) {
     details: reasoningText,
     isExpanded: true,
   });
+  box.classList.add('chat-reasoning');
 
   // Remove any empty placeholder content divs so the reasoning card lands at
   // the true end of the stream order (text will create a fresh div after it).
@@ -1373,6 +1498,10 @@ export function onReasoningStartV2(session: Session) {
   session.pending.currentTextSegment = null;
   session.pending.lastRenderedLength = 0;
   chatMessage.appendChild(box);
+  if (toolActivities.has(chatMessage)) {
+    showToolActivity(chatMessage);
+    updateToolActivityStatus(session, getString('thinking-card-title'));
+  }
 
   session.pending.reasoningBox = box;
   session.pending.reasoningTextEl = reasoningText;
@@ -1427,18 +1556,13 @@ export function onReasoningEndV2(session: Session, aborted?: boolean) {
 
   const summaryEl = box.querySelector('.tool-call-summary') as HTMLElement | null;
   if (summaryEl) summaryEl.textContent = getString(aborted ? 'thinking-card-stopped' : 'thinking-card-done');
+  updateToolActivityStatus(session, getString(aborted ? 'thinking-card-stopped' : 'thinking-card-done'));
 
-  // Force-collapse (not toggle) so the card always folds up when this
-  // reasoning segment ends, regardless of manual interaction during streaming.
-  const detailsPanel = box.querySelector('.tool-call-details') as HTMLElement | null;
-  const chevron = box.querySelector('.tool-call-chevron') as HTMLElement | null;
-  if (detailsPanel) {
-    detailsPanel.classList.remove('max-h-[32rem]', 'overflow-y-auto');
-    detailsPanel.classList.add('max-h-0', 'overflow-hidden');
-  }
-  if (chevron) {
-    chevron.classList.remove('rotate-180');
-  }
+  // Preserve the reasoning card's existing end-of-segment behavior.
+  const detailsPanel = box.querySelector('.tool-call-details');
+  detailsPanel?.classList.remove('max-h-[32rem]', 'overflow-y-auto');
+  detailsPanel?.classList.add('max-h-0', 'overflow-hidden');
+  box.querySelector('.tool-call-chevron')?.classList.remove('rotate-180');
 
   session.pending.reasoningBox = undefined;
   session.pending.reasoningTextEl = undefined;
@@ -1466,7 +1590,7 @@ export async function consumeAgentStream(
 
   // Reuse the .chat-message-content created by onLLMStreamStartV2 for the
   // first text segment.  Clear the placeholder "Thinking..." on first content.
-  let currentTextSegment = chatMessage.querySelector('.chat-message-content') as HTMLElement | null;
+  let currentTextSegment = chatMessage.querySelector<HTMLElement>(':scope > .chat-message-content');
   let firstText = true;
 
   let textBuffer = '';
@@ -1479,11 +1603,15 @@ export async function consumeAgentStream(
   function createTextRenderer() {
     return createStreamRenderer(async (text, isCurrent) => {
       if (!isCurrent() || session.pending !== streamPending || !chatMessage!.isConnected) return;
+      const answer = readToolAnswer(text);
+      if (!answer.text) return;
       const seg = ensureTextSegment();
       const pending = session.pending;
-      const html = await renderMarkdown(text, session.itemId, renderContext);
+      const html = await renderMarkdown(answer.text, session.itemId, renderContext);
       if (!isCurrent() || session.pending !== pending || !seg.isConnected || pending.currentTextSegment !== seg) return;
       updateMarkdownContent(seg, html, attachMarkdownHandlers);
+      answerSegmentMarkdown.set(seg, answer.text);
+      updateToolActivityText(seg, answer.isFinal, answer.text);
       maybeAutoScroll(session);
     });
   }
@@ -1571,6 +1699,7 @@ export async function consumeAgentStream(
             if (currentTextSegment) currentTextSegment.innerHTML = '';
           }
           if (!currentTextSegment) ensureTextSegment();
+          if (!textBuffer && fullMarkdownBuffer && part.text) fullMarkdownBuffer += '\n\n';
           textBuffer += part.text; // AI SDK v6: field is `text`, not `textDelta`
           fullMarkdownBuffer += part.text;
           (pop as HTMLElement).dataset.markdown = fullMarkdownBuffer;
@@ -1581,8 +1710,10 @@ export async function consumeAgentStream(
           await flushTextBuffer();
           startNewTextSegment();
           enterToolPhase();
-          // ask_user renders its own question cards; translate renders its own card on result
-          if (part.toolName !== 'ask_user' && part.toolName !== 'translate') {
+          // ask_user and translate render their own cards.
+          if (part.toolName === 'translate') {
+            updateToolActivityStatus(session, getString('tool-call-status-running'), part, true);
+          } else if (part.toolName !== 'ask_user') {
             onToolCallStartV2(session, part);
           }
           break;
@@ -1591,12 +1722,6 @@ export async function consumeAgentStream(
           if (part.toolName === 'translate') {
             await flushTextBuffer();
             startNewTextSegment();
-            const output = part.output ?? part.result;
-            if (output && typeof output === 'object') {
-              const card = buildTranslateDetails(doc, output);
-              chatMessage!.appendChild(card);
-            }
-            break;
           }
           // ask_user results are already shown by the Q&A cards
           if (part.toolName !== 'ask_user') {
@@ -1621,7 +1746,9 @@ export async function consumeAgentStream(
               details: errEl,
             });
             chatMessage!.appendChild(errBox);
+            showToolActivity(chatMessage!);
           }
+          updateToolActivityStatus(session, getString('tool-call-status-error'), part);
           break;
         }
         case 'error': {
@@ -1679,7 +1806,7 @@ export async function consumeAgentStream(
   }
 
   // Collect raw markdown for copy/regenerate
-  (pop as HTMLElement).dataset.markdown = fullMarkdownBuffer.trim();
+  (pop as HTMLElement).dataset.markdown = stripToolAnswerMarker(fullMarkdownBuffer).trim();
 
   let agentUsage: any;
   aborted ||= !!session.pending.abortController?.signal.aborted;
@@ -1691,9 +1818,9 @@ export async function consumeAgentStream(
           session.conversationHistory.push(session.pending.userMessage);
         }
         if (session.pending.agentResumeMessages?.length) {
-          session.conversationHistory.push(...session.pending.agentResumeMessages);
+          session.conversationHistory.push(...session.pending.agentResumeMessages.map(withoutToolAnswerMarkers));
         }
-        session.conversationHistory.push(...response.messages);
+        session.conversationHistory.push(...response.messages.map(withoutToolAnswerMarkers));
       }
       agentUsage = (response as any)?.usage;
       if (!agentUsage) {
@@ -1740,6 +1867,8 @@ export function onAgentAskUser(session: Session, payload: AskUserPayload) {
   }
 
   const doc = pop.ownerDocument!;
+  removeThinkingPlaceholder(chatMessage);
+  endTextSegment(session);
   const questions = payload.questions || [];
 
   const wrapper = doc.createElement('div');
@@ -1962,6 +2091,7 @@ export function onAgentAskUser(session: Session, payload: AskUserPayload) {
       });
 
       wrapper.parentNode?.replaceChild(resultBox, wrapper);
+      updateToolActivityStatus(session, getString('tool-call-status-done'));
     } catch (e: any) {
       Zotero.debug('[zaibar-chatui] ask_user submit failed: ' + (e?.message || e));
       ztoolkit.log('[chatUI] ask_user submit failed:', e);
@@ -1980,6 +2110,8 @@ export function onAgentAskUser(session: Session, payload: AskUserPayload) {
   wrapper.appendChild(btnRow);
 
   chatMessage.appendChild(wrapper);
+  showToolActivity(chatMessage);
+  updateToolActivityStatus(session, getString('tool-call-status-pending'));
 
   if (abortSignal) {
     onAbort = () => {

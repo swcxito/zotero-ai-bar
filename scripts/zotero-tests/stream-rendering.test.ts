@@ -9,9 +9,13 @@ import {
   onReasoningStartV2,
   onReasoningDeltaV2,
   onReasoningEndV2,
+  onToolCallStartV2,
+  onToolCallEndV2,
   onTokenUsageUpdateV2,
 } from '../../src/modules/chatUI';
 import { contextTokenInfo } from '../../src/utils/tokenUsage';
+import { TOOL_FINAL_ANSWER_MARKER } from '../../src/utils/toolAnswer';
+import { createToolActivity } from '../../src/components/toolActivity';
 import { getString } from '../../src/utils/locale';
 import { renderMarkdown, type MarkdownRenderContext } from '../../src/utils/markdown';
 import { updateMarkdownContent } from '../../src/utils/markdownContent';
@@ -293,9 +297,176 @@ describe('API text streaming in isolated Zotero', function () {
       segments.map((node) => node.textContent!.trim()),
       ['相同内容', '相同内容。']
     );
-    assert.equal(pop.dataset.markdown, '相同内容相同内容。');
-    const nodes = [...pop.querySelector('.chat-message')!.children];
-    assert.isAbove(nodes.indexOf(segments[1]), nodes.indexOf(segments[0]) + 1);
+    assert.equal(pop.dataset.markdown, '相同内容。');
+    const activity = segments[0].closest('.chat-tool-activity')!;
+    assert.isFalse(activity.hasAttribute('data-open'), 'unmarked replies fold at the end of the stream');
+    assert.isNull(segments[1].closest('.chat-tool-activity'));
+  });
+
+  it('keeps unmarked tool progress expanded and folds when the marked final answer first renders', async function () {
+    const call = { toolCallId: 'read-progress', toolName: 'read' };
+    async function waitForText(text: string) {
+      const segment = () => pop.querySelector('.chat-message > .chat-message-content')?.textContent?.trim();
+      for (let i = 0; i < 100 && segment() !== text; i++) await Zotero.Promise.delay(10);
+      assert.equal(segment(), text);
+    }
+    const outcome = await consumeAgentStream(session, {
+      fullStream: (async function* () {
+        yield { type: 'text-delta', text: '我先读取方法部分，核对实验条件。' };
+        yield { type: 'tool-call', ...call, input: { pageNumber: 2 } };
+        const header = pop.querySelector<HTMLElement>('.tool-call-header')!;
+        const details = pop.querySelector('.tool-call-details')!;
+        assert.include(pop.querySelector('.chat-message-content')!.textContent!, '核对实验条件');
+        assert.isTrue(details.classList.contains('max-h-0'));
+        header.click();
+        yield { type: 'tool-result', ...call, output: { text: '实验条件' } };
+        assert.isFalse(details.classList.contains('max-h-0'));
+        yield { type: 'text-delta', text: '再查看样本数量。' };
+        await waitForText('再查看样本数量。');
+        assert.isTrue(pop.querySelector('.chat-tool-activity')!.hasAttribute('data-open'), 'progress before another tool is still visible');
+        yield { type: 'tool-call', toolCallId: 'second-read', toolName: 'read', input: { pageNumber: 3 } };
+        assert.isTrue(pop.querySelector('.chat-tool-activity')!.hasAttribute('data-open'));
+        yield { type: 'tool-result', toolCallId: 'second-read', toolName: 'read', output: { text: '两个样本' } };
+        yield { type: 'text-delta', text: TOOL_FINAL_ANSWER_MARKER.slice(0, 10) };
+        await Zotero.Promise.delay(80);
+        assert.notInclude(pop.textContent!, 'zaiba');
+        assert.isTrue(pop.querySelector('.chat-tool-activity')!.hasAttribute('data-open'));
+        yield { type: 'text-delta', text: TOOL_FINAL_ANSWER_MARKER.slice(10) + '\n实验使用了两个样本。' };
+        await waitForText('实验使用了两个样本。');
+        assert.isFalse(pop.querySelector('.chat-tool-activity')!.hasAttribute('data-open'), 'the stream has not ended');
+      })(),
+      response: Promise.resolve({
+        messages: [{ role: 'assistant', content: [{ type: 'text', text: TOOL_FINAL_ANSWER_MARKER + '\n实验使用了两个样本。' }] }],
+      }),
+      usage: Promise.resolve({}),
+    });
+    assert.isFalse(outcome.failed);
+    const activity = pop.querySelector('.chat-tool-activity')!;
+    assert.lengthOf(pop.querySelectorAll('.chat-tool-activity'), 1);
+    assert.isFalse(activity.hasAttribute('data-open'));
+    assert.include(activity.textContent!, '核对实验条件');
+    assert.include(activity.textContent!, '再查看样本数量');
+    assert.lengthOf(activity.querySelectorAll('.tool-call-box'), 2);
+    assert.equal(pop.querySelector('.chat-message > .chat-message-content')!.textContent!.trim(), '实验使用了两个样本。');
+    assert.equal(pop.dataset.markdown, '实验使用了两个样本。');
+    assert.equal(pop.dataset.chatPreviewText, '实验使用了两个样本。');
+    assert.notInclude(JSON.stringify(session.conversationHistory), TOOL_FINAL_ANSWER_MARKER);
+
+    activity.querySelector<HTMLButtonElement>('.chat-tool-activity-toggle')!.click();
+    assert.isTrue(activity.hasAttribute('data-open'));
+    const header = activity.querySelector<HTMLElement>('.tool-call-header')!;
+    const details = activity.querySelector('.tool-call-details')!;
+    assert.isFalse(details.classList.contains('max-h-0'));
+    assert.isTrue(activity.querySelectorAll('.tool-call-details')[1].classList.contains('max-h-0'));
+    header.click();
+    assert.isTrue(details.classList.contains('max-h-0'));
+    header.click();
+    assert.isFalse(details.classList.contains('max-h-0'));
+    assert.include(details.textContent!, '实验条件');
+  });
+
+  it('keeps explicitly labeled commentary visible until the answer and respects a manual reopen during streaming', async function () {
+    onToolCallStartV2(session, { toolCallId: 'progress', toolName: 'read', input: {} });
+    const activity = pop.querySelector('.chat-tool-activity')!;
+    const commentary = '正在核对结果。';
+    await onLLMStreamUpdateV2({ session, fullText: commentary, isToolCommentary: true, force: true });
+    assert.isTrue(activity.hasAttribute('data-open'));
+    session.pending.currentTextSegment = null;
+    await onLLMStreamUpdateV2({ session, fullText: commentary + '答案', segmentText: '答案', isFinalAnswer: true, force: true });
+    assert.isFalse(activity.hasAttribute('data-open'));
+    assert.include(activity.textContent!, commentary);
+    activity.querySelector<HTMLButtonElement>('.chat-tool-activity-toggle')!.click();
+    await onLLMStreamUpdateV2({ session, fullText: commentary + '答案。', segmentText: '答案。', force: true });
+    onLLMStreamEndV2(session);
+    assert.isTrue(activity.hasAttribute('data-open'));
+    assert.equal(pop.dataset.markdown, '答案。');
+  });
+
+  it('keeps manual collapse through later reasoning and calls while showing their status', async function () {
+    const first = { toolCallId: 'first', toolName: 'read' };
+    const second = { toolCallId: 'second', toolName: 'grep' };
+    onToolCallStartV2(session, first);
+    const activity = pop.querySelector<HTMLElement>('.chat-tool-activity')!;
+    const toggle = activity.querySelector<HTMLButtonElement>('.chat-tool-activity-toggle')!;
+    const status = activity.querySelector('.chat-tool-activity-status')!;
+    toggle.click();
+    onToolCallEndV2(session, { ...first, output: { text: '方法' } });
+    onReasoningStartV2(session);
+    assert.isFalse(activity.hasAttribute('data-open'));
+    assert.isNotNull(activity.querySelector('.chat-reasoning'));
+    assert.equal(status.textContent, getString('thinking-card-title'));
+    onReasoningEndV2(session);
+    await onLLMStreamUpdateV2({ session, fullText: '接着核对样本数量。', force: true });
+    assert.isNotNull(pop.querySelector('.chat-message > .chat-tool-pending-text'));
+    assert.equal(status.textContent, getString('chat-tool-activity-commentary'));
+    onToolCallStartV2(session, second);
+    assert.isFalse(activity.hasAttribute('data-open'));
+    assert.include(activity.textContent!, '接着核对样本数量。');
+    assert.equal(status.textContent, `grep · ${getString('tool-call-status-running')}`);
+    onToolCallEndV2(session, { ...second, output: { error: 'no matching page' } });
+    assert.equal(status.textContent, `grep · ${getString('tool-call-status-error')}`);
+
+    await onLLMStreamUpdateV2({ session, fullText: '最终回复。', isFinalAnswer: true, force: true });
+    assert.isFalse(activity.hasAttribute('data-open'));
+    assert.equal(status.textContent, '');
+    assert.equal(pop.querySelector('.chat-message > .chat-message-content')!.textContent!.trim(), '最终回复。');
+    assert.isNull(pop.querySelector('.chat-message > .chat-tool-pending-text'));
+    onLLMStreamEndV2(session);
+
+    const next = pop.ownerDocument.createElement('div');
+    next.innerHTML = '<div class="chat-message"></div>';
+    wrapper.appendChild(next);
+    session.pending.messagePop = next;
+    onToolCallStartV2(session, { toolCallId: 'next-turn', toolName: 'read' });
+    assert.isTrue(next.querySelector('.chat-tool-activity')!.hasAttribute('data-open'));
+  });
+
+  it('transitions the tool activity panel between its actual content height and zero', async function () {
+    const doc = wrapper.ownerDocument;
+    const shadow = wrapper.attachShadow({ mode: 'open' });
+    const link = doc.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = 'chrome://zaibar/content/app.css';
+    const loaded = new Promise<void>((resolve, reject) => {
+      link.onload = () => resolve();
+      link.onerror = () => reject(new Error('Chat stylesheet failed to load'));
+    });
+    const { root, content } = createToolActivity(doc);
+    root.style.width = '320px';
+    const tool = doc.createElement('div');
+    tool.style.height = '64px';
+    content.appendChild(tool);
+    const pending = doc.createElement('div');
+    pending.className = 'chat-tool-pending-text';
+    shadow.append(link, root, pending);
+    await loaded;
+    const panel = root.querySelector<HTMLElement>('.chat-tool-activity-panel')!;
+    const toggle = root.querySelector<HTMLButtonElement>('.chat-tool-activity-toggle')!;
+    const reducedMotion = doc.defaultView!.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    assert.equal(panel.getBoundingClientRect().height, 64);
+    assert.equal(tool.getBoundingClientRect().width, root.getBoundingClientRect().width, 'the group does not narrow its cards');
+
+    for (const expanded of [false, true]) {
+      toggle.click();
+      assert.equal(toggle.getAttribute('aria-expanded'), String(expanded));
+      assert.equal(panel.hasAttribute('inert'), !expanded);
+      assert.equal(doc.defaultView!.getComputedStyle(pending).display, expanded ? 'block' : 'none');
+      const transitions = panel.getAnimations();
+      if (!reducedMotion) assert.isNotEmpty(transitions);
+      await Promise.all(transitions.map((animation) => animation.finished));
+      assert.equal(panel.getBoundingClientRect().height, expanded ? 64 : 0);
+    }
+  });
+
+  it('keeps the error visible outside the folded tool activity when streaming fails', async function () {
+    await onLLMStreamUpdateV2({ session, fullText: '读取论文正文。', force: true });
+    onToolCallStartV2(session, { toolCallId: 'test-error', toolName: 'read', input: {} });
+    onLLMStreamErrorV2({ session, error: 'test error' });
+    const activity = pop.querySelector('.chat-tool-activity')!;
+    assert.isFalse(activity.hasAttribute('data-open'));
+    assert.isNotNull(activity.querySelector('.tool-call-box'));
+    assert.include(activity.textContent!, '读取论文正文。');
+    assert.include(pop.querySelector('.chat-message > .ai-bar-error-text')!.textContent!, 'test error');
   });
 
   it('preserves text order around reasoning and cancels all pending updates on stop', async function () {

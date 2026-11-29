@@ -834,8 +834,7 @@ globalThis.__claudeToolsFixture = {
   }),
   asSchema: (schema) => ({ jsonSchema: schema.jsonSchema }),
   start: (_session, ui) => toolEvents.push(['start', ui.toolName, ui.toolCallId]),
-  end: (_session, ui) => toolEvents.push(['end', ui.toolName, ui.output?.error ? 'error' : 'ok']),
-  translation: (_session, value) => toolEvents.push(['translation', value.translatedText]),
+  end: (_session, ui) => toolEvents.push(['end', ui.toolName, ui.output?.error ? 'error' : (ui.output?.translatedText ?? 'ok')]),
 };
 let toolsCode = stripTypeScriptTypes(await source('tools'));
 toolsCode = toolsCode.replace(/import \{ asSchema[^;]+;/, 'const asSchema = (...a) => globalThis.__claudeToolsFixture.asSchema(...a);');
@@ -845,7 +844,7 @@ toolsCode = toolsCode.replace(
 );
 toolsCode = toolsCode.replace(
   /import \{ onToolCallEndV2[^;]+;/,
-  'const { start: onToolCallStartV2, end: onToolCallEndV2, translation: onTranslationResultV2 } = globalThis.__claudeToolsFixture;'
+  'const { start: onToolCallStartV2, end: onToolCallEndV2 } = globalThis.__claudeToolsFixture;'
 );
 const tools = await import(dataUrl(toolsCode));
 
@@ -874,7 +873,7 @@ test('tool server lists the shared Zotero tools and validates arguments before r
   assert.equal((await server.call('Bash', {}, 'x')).isError, true);
 });
 
-test('tool server: ask_user shows no tool box, translate shows its card, capture_page returns the image', async () => {
+test('tool server: ask_user shows no tool box, translate forwards its result to the UI, capture_page returns the image', async () => {
   toolEvents.length = 0;
   const server = tools.zoteroToolServer({}, undefined, []);
   assert.match((await server.call('ask_user', { questions: [] }, 'a')).content[0].text, /selectedOptions/);
@@ -884,7 +883,7 @@ test('tool server: ask_user shows no tool box, translate shows its card, capture
   assert.ok(!page.content[0].text.includes('base64'), 'the image is not repeated as text');
   assert.deepEqual(toolEvents, [
     ['start', 'translate', 't'],
-    ['translation', '对比学习'],
+    ['end', 'translate', '对比学习'],
     ['start', 'capture_page', 'c'],
     ['end', 'capture_page', 'ok'],
   ]);

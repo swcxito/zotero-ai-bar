@@ -5,6 +5,8 @@ pref-provider-volcengine = 火山引擎
 
 chat-copy-text = 复制内容
 chat-copy-markdown = 复制原始Markdown
+chat-tool-activity = 工具调用过程
+chat-tool-activity-commentary = 正在说明进展
 chat-selection-copy-actions = 复制选区
 chat-selection-copy-markdown = 复制 Markdown
 chat-selection-copy-plain = 复制纯文本

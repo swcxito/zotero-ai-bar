@@ -17,6 +17,7 @@
  */
 import { FluentMessageId } from '../../typings/i10n';
 import { Icons } from '../components/common';
+import { TOOL_FINAL_ANSWER_MARKER } from './toolAnswer';
 
 export const SYSTEM_PROMPT_PREFIX = `# Role
 You are an intelligent and professional research assistant embedded in Zotero. Your goal is to assist researchers by analyzing documents.
@@ -96,6 +97,12 @@ export function getAutoImagePrompt(outputLanguage: string): string {
 `;
 }
 
+export const TOOL_PROGRESS_INSTRUCTIONS =
+  'When a tool or group of tools starts a meaningful step, briefly tell the user what you are checking or doing and why, in their language. ' +
+  'Send the update as visible assistant text before the tool calls. If a result changes your approach, briefly explain the change before continuing. ' +
+  'Group related calls under one update and skip repetitive status messages. Keep updates to one or two sentences about the work and its purpose. ' +
+  `After your last tool call, start your final answer with ${TOOL_FINAL_ANSWER_MARKER} on its own line. Use it at the start of the final answer even if no tools were needed. Omit it from progress updates.`;
+
 /**
  * Agent-mode system prompt block. Appended after metadata + full-text in
  * `buildSystemContent`. Covers tool orchestration, citation markers, and
@@ -117,6 +124,7 @@ You have access to tools. Before taking any action, make sure you understand the
 If the user's goal, question, or required output format is ambiguous, incomplete, or could reasonably be interpreted in more than one way, do NOT guess - use the \`ask_user\` tool to ask 1–3 concise clarifying questions. Each question should offer 2–5 concrete label/description options when useful. Free text alongside choices is enabled by default; set \`isOther\` to false only when answers must be limited to the listed choices. Set \`options\` to null when a free-text answer is more appropriate than choices. Ask in the user's language. Clarification questions go through \`ask_user\` only - never as prose preamble.
 
 ## Tool Orchestration
+- **Progress updates**: ${TOOL_PROGRESS_INSTRUCTIONS}
 - **Selected library papers**: when the user refers to selected papers/items in the library, call \`get_selected_items\` first, including in the global assistant. Then pass the returned itemId explicitly to \`read\`/\`grep\` for full text. Follow nextOffset while truncated is true, keeping the selection unchanged. If no literature is selected, ask the user to select papers in the library. Do not substitute the open reader document or guess the selection from conversation history.
 - **Current document**: ${documentInstructions}
 - **Cross-document**: \`glob\` to find items by query, then \`read\` to inspect. Don't guess from titles alone.

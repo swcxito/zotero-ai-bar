@@ -110,7 +110,9 @@ export function selectionToHtml(selection: Selection, doc: Document): string {
     if (endMath) range.setEndAfter(endMath);
     wrapper.appendChild(range.cloneContents());
   }
-  wrapper.querySelectorAll('.tool-call-box, .chat-source-label, .chat-actions, script, style').forEach((element) => element.remove());
+  wrapper
+    .querySelectorAll('.chat-tool-activity:not([data-open]), .tool-call-box, .chat-source-label, .chat-actions, script, style')
+    .forEach((element) => element.remove());
   replaceRenderedMath(wrapper, doc);
   return wrapper.innerHTML.replace(/\s+xmlns="http:\/\/www\.w3\.org\/1999\/xhtml"/g, '');
 }

@@ -37,7 +37,7 @@ export interface ChatBoxProps {
 function getAnswerText(messageEl: Element | null | undefined): string {
   if (!messageEl) return '';
   const clone = messageEl.cloneNode(true) as HTMLElement;
-  clone.querySelectorAll('.tool-call-box, .chat-source-label').forEach((el) => el.remove());
+  clone.querySelectorAll('.chat-tool-activity, .tool-call-box, .chat-source-label').forEach((el) => el.remove());
   return renderedElementToPlainText(clone);
 }
 

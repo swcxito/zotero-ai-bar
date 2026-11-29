@@ -30,6 +30,8 @@ export type FluentMessageId =
   | 'chat-selection-copy-copied'
   | 'chat-selection-copy-markdown'
   | 'chat-selection-copy-plain'
+  | 'chat-tool-activity'
+  | 'chat-tool-activity-commentary'
   | 'chat-turn-navigator-empty-assistant'
   | 'chat-turn-navigator-empty-user'
   | 'chat-turn-navigator-generating'

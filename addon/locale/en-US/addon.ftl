@@ -5,6 +5,8 @@ pref-provider-volcengine = Volcano Engine
 
 chat-copy-text = Copy text
 chat-copy-markdown = Copy original Markdown
+chat-tool-activity = Tool activity
+chat-tool-activity-commentary = Reporting progress
 chat-selection-copy-actions = Copy selection
 chat-selection-copy-markdown = Copy Markdown
 chat-selection-copy-plain = Copy plain text

@@ -167,7 +167,7 @@ export function captureAssistantPreviewSnapshot(assistant: HTMLElement): void {
     return;
   }
   const clone = message.cloneNode(true) as HTMLElement;
-  clone.querySelectorAll('.tool-call-box, .chat-source-label, .chat-actions').forEach((element) => element.remove());
+  clone.querySelectorAll('.chat-tool-activity, .tool-call-box, .chat-source-label, .chat-actions').forEach((element) => element.remove());
   assistant.dataset.chatPreviewText = collapseWhitespace(renderedElementToPlainText(clone));
 }
 

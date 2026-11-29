@@ -6,6 +6,8 @@ import { getSharedToolDefinitions } from '../agentTools';
 import { askUserSchema, type AskUserPayload } from '../../utils/agentSchemas';
 import { getPref } from '../../utils/prefs';
 import { normalizeTokenCounts } from '../../utils/tokenUsage';
+import { TOOL_PROGRESS_INSTRUCTIONS } from '../../utils/prompts';
+import { stripToolAnswerMarker } from '../../utils/toolAnswer';
 import { translationWireSchema, normalizeTranslationResultCandidate, type TranslationRequestMeta } from '../../utils/translation';
 import {
   onLLMStreamStartV2,
@@ -213,6 +215,7 @@ export async function streamCodex(
   let active = true;
   let fullText = '';
   let renderedKey: string | undefined;
+  const textPhases = new Map<string, string>();
   const renderContext: MarkdownRenderContext = new Map();
   const textRender = createOrderedStreamRenderer(async (key, text, isCurrent) => {
     if (!active || signal?.aborted || !isCurrent()) return;
@@ -224,6 +227,8 @@ export async function streamCodex(
       session,
       fullText,
       segmentText: text,
+      isToolCommentary: textPhases.get(key) === 'commentary',
+      isFinalAnswer: textPhases.get(key) === 'final_answer',
       force: true,
       renderContext,
       isCurrent: () => active && !signal?.aborted && isCurrent(),
@@ -288,7 +293,9 @@ export async function streamCodex(
         (appIds.length
           ? " Connected app tools are available for the user's requested tasks, including reading and editing Notion. Discover the available app tools, inspect the target before editing, preserve unrelated content, and report success only after a successful tool result. If an app is unavailable, explain the error; do not claim an edit was made."
           : ''),
-      developerInstructions: `${codexSystemText}\nThe Codex-native request_user_input tool is not prefixed. Other tool names from the Zotero instructions have the prefix zotero_ in this client. ${translation ? 'Return structured translation JSON. For inapplicable scalar fields use empty strings; use an empty array for inapplicable "otherMeanings".' : 'Cite web sources using Markdown links. For Zotero items preserve the Zotero citation format.'}`,
+      developerInstructions: `${codexSystemText}\nThe Codex-native request_user_input tool is not prefixed. Other tool names from the Zotero instructions have the prefix zotero_ in this client. ${translation ? 'Return structured translation JSON. For inapplicable scalar fields use empty strings; use an empty array for inapplicable "otherMeanings".' : 'Cite web sources using Markdown links. For Zotero items preserve the Zotero citation format.'}${
+        !translation && mode !== 'agent' ? `\n${TOOL_PROGRESS_INSTRUCTIONS}` : ''
+      }`,
     };
     // Resumed threads keep their original tool schemas. Rebuild global threads
     // created before the document tools required explicit item IDs.
@@ -433,8 +440,7 @@ export async function streamCodex(
             messages,
           });
           if (!active || signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-          if (name === 'translate') onTranslationResultV2(session, output);
-          else if (name !== 'ask_user') onToolCallEndV2(session, { ...ui, output });
+          if (name !== 'ask_user') onToolCallEndV2(session, { ...ui, output });
           const { dataUrl, ...rest } = output && typeof output === 'object' && !Array.isArray(output) ? output : { value: output };
           const contentItems: any[] = [{ type: 'inputText', text: JSON.stringify(rest) }];
           if (imageSupport && typeof dataUrl === 'string' && dataUrl.startsWith('data:image/'))
@@ -530,7 +536,9 @@ export async function streamCodex(
         currentTurnId = params.turn?.id;
         turnStarted = true;
       }
-      if (message.method === 'item/agentMessage/delta') {
+      if (message.method === 'item/started' && params.item?.type === 'agentMessage') {
+        if (params.item.phase) textPhases.set(params.item.id, params.item.phase);
+      } else if (message.method === 'item/agentMessage/delta') {
         const key = params.itemId || 'agent';
         const text = (textItems.get(key) || '') + params.delta;
         textItems.set(key, text);
@@ -538,6 +546,7 @@ export async function streamCodex(
         if (!translation) textRender.update(key, text);
       } else if (message.method === 'item/completed' && params.item?.type === 'agentMessage') {
         const key = params.item.id || 'agent';
+        if (params.item.phase) textPhases.set(key, params.item.phase);
         const text = typeof params.item.text === 'string' ? params.item.text : textItems.get(key) || '';
         textItems.set(key, text);
         fullText = [...textItems.values()].join('\n\n');
@@ -674,13 +683,14 @@ export async function streamCodex(
       onTranslationResultV2(session, normalized);
     } else {
       await textRender.flush();
-      if (session.pending.messagePop) (session.pending.messagePop as HTMLElement).dataset.markdown = fullText;
+      const assistantText = stripToolAnswerMarker(fullText);
+      if (session.pending.messagePop) (session.pending.messagePop as HTMLElement).dataset.markdown = assistantText;
       binding.context =
         toolContext +
         contextFingerprint([
           ...session.conversationHistory,
           ...(session.pending.userMessage ? [session.pending.userMessage] : []),
-          ...(fullText ? [{ role: 'assistant', content: fullText }] : []),
+          ...(assistantText ? [{ role: 'assistant', content: assistantText }] : []),
         ]);
       session.codex = binding;
     }
