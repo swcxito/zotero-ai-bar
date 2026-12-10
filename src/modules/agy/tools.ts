@@ -1,7 +1,7 @@
 import { asSchema, type ModelMessage } from 'ai';
 import type { Session } from '../chatManager';
 import { getSharedToolDefinitions } from '../agentTools';
-import { onToolCallEndV2, onToolCallStartV2, onTranslationResultV2 } from '../chatUI';
+import { onToolCallEndV2, onToolCallStartV2 } from '../chatUI';
 import type { AgyToolResult, AgyToolServer } from './protocol';
 
 const MAX_TOOL_CALLS = 30;
@@ -67,8 +67,7 @@ export function zoteroAgyToolServer(
             messages,
           });
           if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-          if (name === 'translate') onTranslationResultV2(session, output);
-          else if (name !== 'ask_user') onToolCallEndV2(session, { ...ui, output });
+          if (name !== 'ask_user') onToolCallEndV2(session, { ...ui, output });
           return agyToolOutput(output);
         } catch (error) {
           const message = signal?.aborted ? '操作已取消。' : (error as Error).message || 'Tool failed.';

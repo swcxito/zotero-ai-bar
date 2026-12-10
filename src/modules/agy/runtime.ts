@@ -166,8 +166,9 @@ async function startAcpProcess(
     if (message.method === 'session/request_permission') {
       const reply = agyPermissionResult(message.params, allowedToolNames);
       const toolName = typeof message.params?.toolCall?.name === 'string' ? message.params.toolCall.name : '';
-      if (reply.outcome.outcome === 'cancelled' || reply.outcome.optionId === 'deny') {
-        if (toolName) onDeniedTool?.(toolName);
+      const allowed = !!(allowedToolNames && toolName && allowedToolNames.has(toolName));
+      if (!allowed && toolName) {
+        onDeniedTool?.(toolName);
       }
       return reply;
     }
@@ -212,7 +213,10 @@ async function startAcpProcess(
     children.delete(child);
   };
 
+  const onInitAbort = () => void cleanup();
+  signal?.addEventListener('abort', onInitAbort, { once: true });
   try {
+    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
     const init = await client.request(
       'initialize',
       {
@@ -222,6 +226,7 @@ async function startAcpProcess(
       },
       20000
     );
+    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
     const serverName = String(init?.agentInfo?.name || '');
     if (!/Antigravity/i.test(serverName)) {
       throw new Error('The selected executable is not recognized as official Antigravity CLI.');
@@ -230,7 +235,10 @@ async function startAcpProcess(
     return { child, client, version, readLoop, stderrPromise, cleanup };
   } catch (error) {
     await cleanup();
+    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
     throw error;
+  } finally {
+    signal?.removeEventListener('abort', onInitAbort);
   }
 }
 
@@ -240,6 +248,7 @@ export interface AgyCheckResult {
   plan: string;
   models: AgyModel[];
   contextWindow: number;
+  contextModelId?: string;
 }
 
 function formatAgyAuthError(error: unknown): Error {
@@ -281,6 +290,11 @@ export async function checkAgy(manual?: string, signal?: AbortSignal): Promise<A
     if (!models.length) {
       throw new Error('Antigravity CLI returned no models. Run agy (or agy acp --login) in a terminal to sign in, then retry.');
     }
+    const currentModelId = typeof created?.models?.currentModelId === 'string' ? created.models.currentModelId : undefined;
+    const contextModelId = currentModelId
+      ? models.find((m) => m.id === currentModelId || m.defaultModelId === currentModelId || Object.values(m.effortModelIds).includes(currentModelId))
+          ?.id
+      : undefined;
     if (typeof created?.sessionId === 'string') {
       await acp.client.request('session/close', { sessionId: created.sessionId }, 5000).catch(() => undefined);
     }
@@ -292,6 +306,7 @@ export async function checkAgy(manual?: string, signal?: AbortSignal): Promise<A
       plan: agyTierFromSessionNew(created),
       models,
       contextWindow,
+      contextModelId,
     };
   } finally {
     signal?.removeEventListener('abort', onAbort);
@@ -329,6 +344,7 @@ export async function runAgy(
   const segments: string[] = [''];
   const fullText = () => segments.filter((segment) => segment.trim()).join('\n\n');
   const currentSegment = () => segments.at(-1) ?? '';
+  let renderChain = Promise.resolve();
 
   // Split assistant text into a fresh segment whenever a Zotero tool executes so
   // post-tool text renders below the tool card, matching Codex and Claude Code.
@@ -336,6 +352,8 @@ export async function runAgy(
     ? {
         tools: server.tools,
         async call(name, args, toolUseId) {
+          // Ensure any queued text chunks finish rendering before the tool card inserts.
+          await renderChain;
           const result = await server.call(name, args, toolUseId);
           if (segments.at(-1)?.trim()) segments.push('');
           return result;
@@ -376,7 +394,6 @@ export async function runAgy(
 
   let sessionId: string | undefined;
   let active = true;
-  let renderChain = Promise.resolve();
   let rejectAbort!: (error: Error) => void;
   const cancelled = new Promise<never>((_, reject) => {
     rejectAbort = reject;

@@ -82,6 +82,7 @@ export function createSubscriptionRuntimeSettings(doc: Document, win: Window, op
     root,
     panel,
     status,
+    path,
     setState(connected: boolean, busy: boolean) {
       const label = getString(connected ? 'subscription-disconnect' : 'subscription-cancel-connect');
       if (end.textContent !== label) end.textContent = label;

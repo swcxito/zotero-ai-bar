@@ -63,7 +63,7 @@ const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 const MODEL_ID = /^[a-zA-Z0-9._:[\]-]+$/;
 
 export const AGY_SYSTEM_PROMPT =
-  'You are a scholarly reading assistant inside Zotero running in text-only mode with NO tools enabled. The local workspace directory is an empty sandbox and does NOT contain any Zotero files or library items. NEVER call any tool (no run_command, list_dir, find_by_name, grep_search, view_file, search_web, or browser tools) — calling any tool is blocked and will abort the response. Answer in plain text using only the supplied conversation and attachments. If the user asks about another paper in their Zotero library that is not included in the supplied text, reply in plain text explaining that you cannot search other library items in this mode and suggest switching to Agent mode.';
+  'You are a scholarly reading assistant inside Zotero. The local workspace directory is an empty sandbox and does NOT contain any Zotero files or library items. NEVER call local filesystem, shell, or browser tools (no run_command, list_dir, find_by_name, grep_search, view_file, or browser tools) — calling local tools is blocked and will abort the response. Answer using the supplied conversation, attachments, and web search only when external public information is needed. If the user asks about another paper in their Zotero library that is not included in the supplied text, reply in plain text explaining that you cannot search other library items in this mode and suggest switching to Agent mode.';
 
 export function agyAgentSystemPrompt(toolNames: string[] = []): string {
   const list = toolNames.length ? ` Available Zotero MCP tools: ${toolNames.map((name) => `mcp_${AGY_TOOL_SERVER}_${name}`).join(', ')}.` : '';
@@ -386,6 +386,7 @@ export async function agyMcpReply(message: any, server: AgyToolServer): Promise<
       },
     };
   }
+  if (message.method === 'ping') return { jsonrpc: '2.0', id, result: {} };
   if (message.method === 'tools/list') return { jsonrpc: '2.0', id, result: { tools: server.tools } };
   if (message.method === 'tools/call') {
     const name = message.params?.name;

@@ -5,7 +5,7 @@ import { onLLMStreamStartV2, onLLMStreamUpdateV2, onLLMStreamEndV2, onLLMStreamE
 import { getPref } from '../../utils/prefs';
 import { agyEffort, agyModelSelection, buildAgyPrompt, redactAgyError } from './protocol';
 import { runAgy } from './runtime';
-import { agyEfforts, refreshAgyModels } from './settings';
+import { agyEfforts, refreshAgyModels, updateAgyModelContextWindow } from './settings';
 import { zoteroAgyToolServer } from './tools';
 
 export async function streamAgy(
@@ -61,6 +61,7 @@ export async function streamAgy(
     if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
     // Refresh the model list in the background when the CLI version changes.
     void refreshAgyModels(result.version).catch(() => undefined);
+    if (result.contextWindow > 0) void updateAgyModelContextWindow(model, result.contextWindow).catch(() => undefined);
     if (result.usage) {
       const promptTokens = (result.usage.inputTokens || 0) + (result.usage.cachedReadTokens || 0) + (result.usage.cachedWriteTokens || 0);
       const completionTokens = result.usage.outputTokens || 0;

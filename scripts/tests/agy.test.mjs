@@ -198,6 +198,7 @@ test('handles MCP JSON-RPC handshake, tool listing and tool calls, rejecting unl
   const init = await agyMcpReply({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } }, server);
   assert.deepEqual(init.result.serverInfo, { name: 'zotero', version: '1.0.0' });
   assert.equal(await agyMcpReply({ jsonrpc: '2.0', method: 'notifications/initialized' }, server), undefined);
+  assert.deepEqual(await agyMcpReply({ jsonrpc: '2.0', id: 'ping-1', method: 'ping' }, server), { jsonrpc: '2.0', id: 'ping-1', result: {} });
   assert.deepEqual((await agyMcpReply({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, server)).result.tools, server.tools);
   const called = await agyMcpReply(
     { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'read', arguments: { itemId: 5 }, _meta: { progressToken: 'tok-5' } } },
@@ -251,6 +252,7 @@ test('all new TypeScript modules parse', async () => {
 let calls;
 let prefs;
 let serverInfo;
+let initBehavior;
 let sessionNewResponse;
 let promptBehavior;
 let stopCount;
@@ -315,7 +317,8 @@ globalThis.ChromeUtils = {
               options.writes.push(text);
               const msg = JSON.parse(text.trim());
               if (msg.method === 'initialize') {
-                push(line({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1, agentInfo: serverInfo } }));
+                if (initBehavior) initBehavior(msg, push);
+                else push(line({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1, agentInfo: serverInfo } }));
               } else if (msg.method === 'session/new') {
                 if (sessionNewResponse instanceof Error) {
                   push(line({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: sessionNewResponse.message } }));
@@ -377,6 +380,7 @@ beforeEach(() => {
   mcpServerCalls = [];
   mcpClosedCount = 0;
   serverInfo = { name: 'Antigravity ACP Server', version: '1.5.18' };
+  initBehavior = undefined;
   sessionNewResponse = sessionNewPayload;
   promptBehavior = (msg, push) => {
     push(
@@ -415,6 +419,7 @@ test('checkAgy validates binary identity, tier, models and strips API keys', asy
   assert.equal(info.plan, 'Google AI Pro');
   assert.equal(info.models.length, 5);
   assert.equal(info.contextWindow, 1048576);
+  assert.equal(info.contextModelId, 'gemini-4-neon');
   const acpCall = calls.find((c) => c.arguments.includes('--stdio'));
   assert.ok(!('GEMINI_API_KEY' in acpCall.environment));
   assert.equal(acpCall.environment.NO_PROXY, '127.0.0.1,localhost');
@@ -592,6 +597,87 @@ test('runAgy Agent mode starts loopback MCP, allows only Zotero tools, splits se
   assert.equal(JSON.parse(acpCall.writes.find((w) => w.includes('perm-shell'))).result.outcome.optionId, 'deny');
 });
 
+test('runAgy drains queued text rendering before invoking MCP tools and records denied tools regardless of reject optionId', async () => {
+  const order = [];
+  promptBehavior = (msg, push) => {
+    push(
+      line({
+        jsonrpc: '2.0',
+        method: 'session/update',
+        params: {
+          sessionId: msg.params.sessionId,
+          update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Pre-tool text.' } },
+        },
+      })
+    );
+    globalThis.setTimeout(() => {
+      void mcpServerCalls
+        .at(-1)
+        .call('read', { itemId: 1 }, 'u1')
+        .then(() => {
+          push(line({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } }));
+        });
+    }, 5);
+  };
+  await runtime.runAgy(
+    'gemini-4-neon',
+    [{ type: 'text', text: 'check' }],
+    undefined,
+    async () => {
+      order.push('onText:start');
+      await new Promise((r) => globalThis.setTimeout(r, 25));
+      order.push('onText:end');
+    },
+    'high',
+    {
+      tools: [{ name: 'read', description: 'Read', inputSchema: { type: 'object' } }],
+      call: async () => {
+        order.push('tool:call');
+        return { content: [{ type: 'text', text: 'ok' }] };
+      },
+    }
+  );
+  assert.deepEqual(order, ['onText:start', 'onText:end', 'tool:call']);
+
+  promptBehavior = (msg, push) => {
+    push(
+      line({
+        jsonrpc: '2.0',
+        id: 'perm-reject-once',
+        method: 'session/request_permission',
+        params: {
+          sessionId: msg.params.sessionId,
+          toolCall: { name: 'run_command' },
+          options: [
+            { optionId: 'allow_once', kind: 'allow_once' },
+            { optionId: 'reject_once', kind: 'reject_once' },
+          ],
+        },
+      })
+    );
+    push(line({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } }));
+  };
+  await assert.rejects(
+    runtime.runAgy('gemini-4-neon', [{ type: 'text', text: 'run' }], undefined, async () => {}),
+    /restricted local tool "run_command"/
+  );
+});
+
+test('cancellation aborts immediately during initialize handshake', async () => {
+  initBehavior = () => {
+    // Keep initialize pending until killed by abort.
+  };
+  const controller = new AbortController();
+  globalThis.setTimeout(() => controller.abort(), 15);
+  const start = Date.now();
+  await assert.rejects(
+    runtime.runAgy('gemini-4-neon', [{ type: 'text', text: 'hi' }], controller.signal, async () => {}),
+    { name: 'AbortError' }
+  );
+  assert.ok(Date.now() - start < 500);
+  assert.ok(stopCount >= 1);
+});
+
 test('cancellation sends session/cancel, kills stalled child and never starts if already aborted', async () => {
   const already = new AbortController();
   already.abort();
@@ -635,6 +721,7 @@ globalThis.addon = { data: { userProviderConfigV2: { active: { providerId: AGY_P
 globalThis.__agyBackendFixture = {
   prefs: { 'translate.thinkingDepth': 'minimum' },
   refreshes: [],
+  contextUpdates: [],
   efforts: { 'gemini-4-neon': ['low', 'medium', 'high', 'xhigh'], 'gpt-oss-120b-medium': [] },
   toolHooks: [],
   run: async (model, prompt, signal, onText, effort, server) => {
@@ -672,8 +759,8 @@ backendCode = backendCode.replace("from './protocol'", `from '${protocolUrl}'`);
 backendCode = backendCode.replace(/import \{ runAgy \} from '[^']+';/, 'const runAgy = globalThis.__agyBackendFixture.run;');
 backendCode = backendCode.replace(/import \{ getPref \} from '[^']+';/, 'const getPref = (key) => globalThis.__agyBackendFixture.prefs[key];');
 backendCode = backendCode.replace(
-  /import \{ agyEfforts, refreshAgyModels \} from '[^']+';/,
-  'const agyEfforts = (id) => globalThis.__agyBackendFixture.efforts[id] ?? []; const refreshAgyModels = async (...a) => { globalThis.__agyBackendFixture.refreshes.push(a); };'
+  /import \{ agyEfforts, refreshAgyModels, updateAgyModelContextWindow \} from '[^']+';/,
+  'const agyEfforts = (id) => globalThis.__agyBackendFixture.efforts[id] ?? []; const refreshAgyModels = async (...a) => { globalThis.__agyBackendFixture.refreshes.push(a); }; const updateAgyModelContextWindow = async (...a) => { globalThis.__agyBackendFixture.contextUpdates.push(a); };'
 );
 backendCode = backendCode.replace(
   /import \{ zoteroAgyToolServer \} from '[^']+';/,
@@ -800,6 +887,11 @@ globalThis.__agyToolFixture = {
       inputSchema: { parse: (v) => v },
       execute: async () => ({ page: 1, dataUrl: 'data:image/png;base64,YQ==' }),
     },
+    translate: {
+      description: 'Translate text',
+      inputSchema: { parse: (v) => v },
+      execute: async (v) => ({ textType: 'text', translatedText: v.translatedText }),
+    },
     add_paper: {
       description: 'Add paper',
       inputSchema: { parse: (v) => v },
@@ -809,7 +901,6 @@ globalThis.__agyToolFixture = {
   asSchema: () => ({ jsonSchema: { type: 'object' } }),
   start: (_s, info) => toolEvents.push(['start', info.toolName]),
   end: (_s, info) => toolEvents.push(['end', info.toolName]),
-  translation: (_s, v) => toolEvents.push(['translation', v]),
 };
 let toolsCode = stripTypeScriptTypes(await source('tools'));
 toolsCode = toolsCode.replace(/import \{ asSchema[^;]+;/, 'const asSchema = globalThis.__agyToolFixture.asSchema;');
@@ -819,7 +910,7 @@ toolsCode = toolsCode.replace(
 );
 toolsCode = toolsCode.replace(
   /import \{ onToolCallEndV2[^;]+;/,
-  'const { start: onToolCallStartV2, end: onToolCallEndV2, translation: onTranslationResultV2 } = globalThis.__agyToolFixture;'
+  'const { start: onToolCallStartV2, end: onToolCallEndV2 } = globalThis.__agyToolFixture;'
 );
 const { zoteroAgyToolServer } = await import(dataUrl(toolsCode));
 
@@ -832,6 +923,7 @@ test('zoteroAgyToolServer validates args, returns capture_page images, deduplica
   const rImg = await server.call('capture_page', {}, 't2');
   assert.equal(rImg.content[1].type, 'image');
   assert.equal(rImg.content[1].mimeType, 'image/png');
+  await server.call('translate', { translatedText: '对比学习' }, 't2b');
   await Promise.all([server.call('add_paper', { doi: '10.1/x' }, 't3'), server.call('add_paper', { doi: '10.1/x' }, 't4')]);
   assert.equal(addPaperRuns, 1);
   assert.deepEqual(toolEvents, [
@@ -839,6 +931,8 @@ test('zoteroAgyToolServer validates args, returns capture_page images, deduplica
     ['end', 'read'],
     ['start', 'capture_page'],
     ['end', 'capture_page'],
+    ['start', 'translate'],
+    ['end', 'translate'],
     ['start', 'add_paper'],
     ['end', 'add_paper'],
   ]);
@@ -888,15 +982,22 @@ test('enabling, refreshing and removing Antigravity preserves other providers an
     env: { openai: { API_KEY: 'existing-key' } },
   };
   const models = agyModelsFromSessionNew(sessionNewPayload);
-  await settings.publishAgyModels(models, 1048576);
+  await settings.publishAgyModels(models, 1048576, 'gemini-4-neon');
   assert.equal(savedConfig.addedModels.length, 6);
   const neon = savedConfig.addedModels.find((m) => m.id === 'gemini-4-neon');
+  const opus = savedConfig.addedModels.find((m) => m.id === 'claude-opus-5-5');
   assert.equal(neon.family, 'gemini');
   assert.deepEqual(neon.reasoningEfforts, ['low', 'medium', 'high', 'xhigh']);
   assert.equal(neon.limit.context, 1048576);
+  assert.equal(opus.limit.context, 0);
+  globalThis.addon.data.userProviderConfigV2 = savedConfig;
+  await settings.updateAgyModelContextWindow('claude-opus-5-5', 1000000);
+  assert.equal(savedConfig.addedModels.find((m) => m.id === 'claude-opus-5-5').limit.context, 1000000);
+  assert.equal(savedConfig.addedModels.find((m) => m.id === 'gemini-4-neon').limit.context, 1048576);
   neon.enabled = false;
-  await settings.publishAgyModels(models, 1048576);
+  await settings.publishAgyModels(models, 1048576, 'gemini-4-neon');
   assert.equal(savedConfig.addedModels.find((m) => m.id === 'gemini-4-neon').enabled, false);
+  assert.equal(savedConfig.addedModels.find((m) => m.id === 'claude-opus-5-5').limit.context, 1000000);
 
   globalThis.addon.data.userProviderConfigV2 = savedConfig;
   assert.deepEqual(settings.agyEfforts('gemini-4-neon'), ['low', 'medium', 'high', 'xhigh']);

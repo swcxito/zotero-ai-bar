@@ -25,7 +25,7 @@ export function agyEfforts(modelId?: string): string[] {
 }
 
 /** Publish exactly the models the official Antigravity CLI offers this account. */
-export async function publishAgyModels(list: AgyModel[], contextWindow = 0): Promise<void> {
+export async function publishAgyModels(list: AgyModel[], contextWindow = 0, contextModelId?: string): Promise<void> {
   const v2 = addon.data.userProviderConfigV2;
   if (!v2) throw new Error('Model settings have not loaded.');
   v2.addedProviders[AGY_PROVIDER_ID] = {
@@ -36,6 +36,7 @@ export async function publishAgyModels(list: AgyModel[], contextWindow = 0): Pro
   };
   const models: AddedModel[] = list.map(({ id, name, efforts }) => {
     const existing = v2.addedModels.find((m) => m.providerId === AGY_PROVIDER_ID && m.id === id);
+    const modelContext = !contextModelId || id === contextModelId ? contextWindow : 0;
     return {
       id,
       providerId: AGY_PROVIDER_ID,
@@ -49,10 +50,21 @@ export async function publishAgyModels(list: AgyModel[], contextWindow = 0): Pro
       modalities: { input: ['text', 'image'], output: ['text'] },
       open_weights: false,
       cost: { input: 0, output: 0 },
-      limit: { context: contextWindow || existing?.limit?.context || 0, output: 0 },
+      limit: { context: modelContext || existing?.limit?.context || 0, output: 0 },
     };
   });
   v2.addedModels = [...v2.addedModels.filter((m) => m.providerId !== AGY_PROVIDER_ID), ...models];
+  await saveV2Config(v2);
+}
+
+/** Updates a single Antigravity model's context window once a live turn reports it. */
+export async function updateAgyModelContextWindow(modelId: string, contextWindow: number): Promise<void> {
+  if (!modelId || !(contextWindow > 0)) return;
+  const v2 = addon.data.userProviderConfigV2;
+  if (!v2) return;
+  const target = v2.addedModels.find((m) => m.providerId === AGY_PROVIDER_ID && m.id === modelId);
+  if (!target || target.limit?.context === contextWindow) return;
+  target.limit = { context: contextWindow, output: target.limit?.output ?? 0 };
   await saveV2Config(v2);
 }
 
@@ -70,7 +82,7 @@ export function refreshAgyModels(version: string, force = false): Promise<void> 
       const info = await checkAgy();
       if (!addon.data.userProviderConfigV2?.addedProviders[AGY_PROVIDER_ID]) return;
       lastAgyInfo = { version: info.version, plan: info.plan };
-      await publishAgyModels(info.models, info.contextWindow);
+      await publishAgyModels(info.models, info.contextWindow, info.contextModelId);
       setPref('agy.modelsVersion', info.version);
     } finally {
       refreshing = undefined;
@@ -177,28 +189,6 @@ export function createAgySettings(doc: Document, win: Window, hide: () => void, 
   const connected = () => !!addon.data.userProviderConfigV2?.addedProviders[AGY_PROVIDER_ID];
   let operation: AbortController | undefined;
 
-  const modelsSection = doc.createElement('section');
-  modelsSection.id = 'agy-connected-settings';
-  modelsSection.className = 'flex flex-col gap-2';
-  const modelsTitle = doc.createElement('h3');
-  modelsTitle.className = 'text-xs font-semibold text-zinc-600 dark:text-zinc-300';
-  modelsTitle.textContent = getString('codex-models-label');
-  const modelList = doc.createElement('div');
-  modelList.id = AGY_MODEL_LIST_ID;
-  modelList.className = 'model-card-list flex flex-col gap-2';
-  const refreshButton = ztoolkit.UI.createElement(
-    doc,
-    'button',
-    InlineButton({
-      label: getString('codex-refresh-models'),
-      iconMarkup: Icons.Redo,
-      onClicked: () => void checkAndPublish(getPref('agy.runtimePath') || ''),
-    })
-  ) as HTMLButtonElement;
-  refreshButton.id = 'agy-refresh-models';
-  modelList.append(refreshButton);
-  modelsSection.append(modelsTitle, modelList);
-
   const settings = createSubscriptionRuntimeSettings(doc, win, {
     provider: 'agy',
     path: getPref('agy.runtimePath') || '',
@@ -221,6 +211,28 @@ export function createAgySettings(doc: Document, win: Window, hide: () => void, 
       hide();
     },
   });
+
+  const modelsSection = doc.createElement('section');
+  modelsSection.id = 'agy-connected-settings';
+  modelsSection.className = 'flex flex-col gap-2';
+  const modelsTitle = doc.createElement('h3');
+  modelsTitle.className = 'text-xs font-semibold text-zinc-600 dark:text-zinc-300';
+  modelsTitle.textContent = getString('codex-models-label');
+  const modelList = doc.createElement('div');
+  modelList.id = AGY_MODEL_LIST_ID;
+  modelList.className = 'model-card-list flex flex-col gap-2';
+  const refreshButton = ztoolkit.UI.createElement(
+    doc,
+    'button',
+    InlineButton({
+      label: getString('codex-refresh-models'),
+      iconMarkup: Icons.Redo,
+      onClicked: () => void checkAndPublish(settings.path.value.trim()),
+    })
+  ) as HTMLButtonElement;
+  refreshButton.id = 'agy-refresh-models';
+  modelList.append(refreshButton);
+  modelsSection.append(modelsTitle, modelList);
 
   function syncModels(isConnected: boolean, busy: boolean) {
     modelsSection.hidden = !isConnected;
@@ -269,7 +281,7 @@ export function createAgySettings(doc: Document, win: Window, hide: () => void, 
       signal.throwIfAborted();
       if (win.closed) return;
       lastAgyInfo = { version: info.version, plan: info.plan };
-      await publishAgyModels(info.models, info.contextWindow);
+      await publishAgyModels(info.models, info.contextWindow, info.contextModelId);
       setPref('agy.modelsVersion', info.version);
       settings.status.textContent = `agy ${info.version} · ${info.plan}`;
       settings.panel.open = false;

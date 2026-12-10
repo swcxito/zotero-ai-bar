@@ -94,7 +94,7 @@ export function startAgyMcpServer(toolServer: AgyToolServer): LoopbackMcpHandle 
         const payload = JSON.stringify(reply);
         const byteLength = new TextEncoder().encode(payload).byteLength;
         response.setStatusLine(request.httpVersion, 200, 'OK');
-        response.setHeader('Content-Type', 'application/json', false);
+        response.setHeader('Content-Type', 'application/json; charset=utf-8', false);
         response.setHeader('Content-Length', String(byteLength), false);
         writeUtf8Body(response, payload);
         response.finish();
