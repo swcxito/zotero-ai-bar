@@ -38,47 +38,49 @@
             >
               折叠卡片
             </button>
-            <div id="subscription-connect" class="relative flex items-center gap-1">
+            <div id="subscription-connect" class="relative flex items-stretch gap-1.5">
               <button
                 id="connect-chatgpt-button"
                 type="button"
-                class="relative z-10 flex items-center gap-2 rounded-full bg-black px-5 py-2.5 text-sm font-semibold text-white shadow-lg transition-all hover:bg-zinc-700 active:scale-95 dark:bg-zinc-100 dark:text-black dark:hover:bg-white"
+                data-subscription-provider="codex"
+                data-connected="false"
+                data-expanded="true"
+                class="subscription-connect-btn relative z-10 rounded-full bg-black text-sm font-semibold text-white shadow-lg hover:bg-zinc-700 dark:bg-zinc-100 dark:text-black dark:hover:bg-white"
               >
-                <span id="connect-chatgpt-icon" class="h-4 w-4"></span>
-                <span id="connect-chatgpt-label" class="connect-chatgpt-label" data-state="disconnected">
+                <span id="connect-chatgpt-icon" class="subscription-connect-icon"></span>
+                <span id="connect-chatgpt-label" class="subscription-connect-label" data-state="disconnected">
                   <span data-connect-label="disconnected" data-l10n-id="model-dialog-connect-chatgpt">连接 ChatGPT</span>
                   <span data-connect-label="connected" data-l10n-id="model-dialog-chatgpt-connected" aria-hidden="true">已连接</span>
                 </span>
               </button>
               <button
-                id="subscription-connect-toggle"
+                id="connect-agy-button"
                 type="button"
-                aria-controls="subscription-connect-options"
-                aria-expanded="false"
-                class="relative z-10 inline-flex h-9 w-9 items-center justify-center rounded-full bg-zinc-200 text-zinc-700 transition-colors hover:bg-zinc-300 dark:bg-zinc-700 dark:text-zinc-100 dark:hover:bg-zinc-600"
-              ></button>
-              <div
-                id="subscription-connect-options"
-                class="absolute right-0 top-full z-20 mt-2 min-w-max rounded-xl border border-zinc-200 bg-white p-1 shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
-                hidden
+                data-subscription-provider="agy"
+                data-connected="false"
+                data-expanded="false"
+                class="subscription-connect-btn relative z-10 rounded-full bg-black text-sm font-semibold text-white shadow-lg hover:bg-zinc-700 dark:bg-zinc-100 dark:text-black dark:hover:bg-white"
               >
-                <button
-                  id="connect-claude-code-button"
-                  type="button"
-                  class="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                  data-l10n-id="model-dialog-connect-claude-code"
-                >
-                  Connect Claude Code
-                </button>
-                <button
-                  id="connect-agy-button"
-                  type="button"
-                  class="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                  data-l10n-id="model-dialog-connect-agy"
-                >
-                  Connect Antigravity (agy)
-                </button>
-              </div>
+                <span id="connect-agy-icon" class="subscription-connect-icon"></span>
+                <span id="connect-agy-label" class="subscription-connect-label" data-state="disconnected">
+                  <span data-connect-label="disconnected" data-l10n-id="model-dialog-connect-agy">连接 Antigravity</span>
+                  <span data-connect-label="connected" data-l10n-id="model-dialog-chatgpt-connected" aria-hidden="true">已连接</span>
+                </span>
+              </button>
+              <button
+                id="connect-claude-code-button"
+                type="button"
+                data-subscription-provider="claude-code"
+                data-connected="false"
+                data-expanded="false"
+                class="subscription-connect-btn relative z-10 rounded-full bg-black text-sm font-semibold text-white shadow-lg hover:bg-zinc-700 dark:bg-zinc-100 dark:text-black dark:hover:bg-white"
+              >
+                <span id="connect-claude-code-icon" class="subscription-connect-icon"></span>
+                <span id="connect-claude-code-label" class="subscription-connect-label" data-state="disconnected">
+                  <span data-connect-label="disconnected" data-l10n-id="model-dialog-connect-claude-code">连接 Claude Code</span>
+                  <span data-connect-label="connected" data-l10n-id="model-dialog-chatgpt-connected" aria-hidden="true">已连接</span>
+                </span>
+              </button>
             </div>
             <button
               id="add-provider-button"

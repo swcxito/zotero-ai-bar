@@ -20,6 +20,7 @@ await build({
     'test/sharedInfrastructure.test.ts',
     'test/modelDialogLifecycle.test.ts',
     'test/nativeWebSearch.test.ts',
+    'test/subscriptionConnectState.test.ts',
   ],
   bundle: true,
   platform: 'node',
@@ -50,6 +51,7 @@ mocha.addFile(join(directory, 'test/attachmentAccess.test.js'));
 mocha.addFile(join(directory, 'test/sharedInfrastructure.test.js'));
 mocha.addFile(join(directory, 'test/modelDialogLifecycle.test.js'));
 mocha.addFile(join(directory, 'test/nativeWebSearch.test.js'));
+mocha.addFile(join(directory, 'test/subscriptionConnectState.test.js'));
 // mkdtemp is outside the ESM package, so the generated CommonJS .js files are loadable.
 mocha.run((failures) => {
   process.exitCode = failures ? 1 : 0;

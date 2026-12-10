@@ -112,20 +112,24 @@ describe('Codex in isolated Zotero', function () {
 
       const connect = doc.querySelector<HTMLButtonElement>('#connect-chatgpt-button')!;
       const connectLabel = doc.querySelector<HTMLElement>('#connect-chatgpt-label')!;
-      const dropdown = doc.querySelector<HTMLElement>('#subscription-connect-options')!;
-      const dropdownToggle = doc.querySelector<HTMLButtonElement>('#subscription-connect-toggle')!;
+      const connectAgy = doc.querySelector<HTMLButtonElement>('#connect-agy-button')!;
       const selectClaude = doc.querySelector<HTMLButtonElement>('#connect-claude-code-button')!;
       const disconnect = card.querySelector<HTMLButtonElement>('#codex-connection-action')!;
       const connectedSettings = card.querySelector<HTMLElement>('#codex-connected-settings')!;
       const panel = card.querySelector<HTMLDetailsElement>('#codex-connection-panel')!;
-      assert.equal(connect.parentElement, dropdownToggle.parentElement);
+      assert.deepEqual(
+        [...doc.querySelectorAll('#subscription-connect > button')].map((button) => button.id),
+        ['connect-chatgpt-button', 'connect-agy-button', 'connect-claude-code-button']
+      );
       assert.equal(connectLabel.dataset.state, 'disconnected');
+      assert.equal(connect.dataset.expanded, 'true');
+      assert.equal(connectAgy.dataset.expanded, 'false');
+      assert.equal(selectClaude.dataset.expanded, 'false');
       assert.isTrue(card.hidden);
       assert.isTrue(claudeCard.hidden);
-      assert.isTrue(dropdown.hidden);
       assert.isNotNull(panel.querySelector('#codex-install-cli-button'));
       assert.isFalse(panel.open);
-      assert.isFalse(connect.disabled);
+      assert.equal(connect.getAttribute('aria-disabled'), 'false');
       assert.equal(dialog!.getComputedStyle(connectedSettings).display, 'none');
       assert.equal(dialog!.getComputedStyle(card.querySelector('#codex-login-wait')!).display, 'none');
 
@@ -147,6 +151,13 @@ describe('Codex in isolated Zotero', function () {
       assert.equal(claudeAction.parentElement, claudePanel.parentElement);
       assert.equal(claudeAction.className, disconnect.className);
 
+      connectAgy.dispatchEvent(new dialog!.MouseEvent('mouseenter'));
+      assert.equal(connect.dataset.expanded, 'false');
+      assert.equal(connectAgy.dataset.expanded, 'true');
+      assert.equal(selectClaude.dataset.expanded, 'false');
+      connectAgy.dispatchEvent(new dialog!.MouseEvent('mouseleave'));
+      assert.equal(connectAgy.dataset.expanded, 'true', 'Leaving a hovered button keeps it expanded');
+
       let claudeAttempts = 0;
       const claudeCheck = claudeCard.querySelector('#claude-code-check-login')!;
       const interceptClaudeCheck = (event: Event) => {
@@ -154,16 +165,15 @@ describe('Codex in isolated Zotero', function () {
         claudeAttempts++;
       };
       claudeCheck.addEventListener('click', interceptClaudeCheck, { capture: true });
-      dropdownToggle.click();
-      assert.equal(dropdownToggle.getAttribute('aria-expanded'), 'true');
+      selectClaude.dispatchEvent(new dialog!.MouseEvent('mouseenter'));
+      assert.equal(selectClaude.dataset.expanded, 'true');
+      assert.equal(connectAgy.dataset.expanded, 'false');
       selectClaude.click();
-      assert.isTrue(dropdown.hidden);
       assert.isFalse(claudeCard.hidden);
       assert.isTrue(card.hidden);
       assert.equal(claudeAttempts, 1);
       claudeAction.click();
       assert.isTrue(claudeCard.hidden);
-      dropdownToggle.click();
       selectClaude.click();
       assert.isFalse(claudeCard.hidden);
       assert.equal(claudeAttempts, 2);
@@ -180,7 +190,7 @@ describe('Codex in isolated Zotero', function () {
         disconnect.click();
         assert.isTrue(card.hidden);
         assert.isTrue(connectSignal?.aborted);
-        for (let i = 0; i < 50 && connect.disabled; i++) await Zotero.Promise.delay(20);
+        for (let i = 0; i < 50 && connect.getAttribute('aria-busy') === 'true'; i++) await Zotero.Promise.delay(20);
         assert.isFalse(panel.open);
 
         let attempts = 0;
@@ -239,7 +249,7 @@ describe('Codex in isolated Zotero', function () {
       assert.strictEqual(doc.getElementById('codex-provider-card'), card, 'Connection updates the same card');
       assert.equal(connectLabel.dataset.state, 'connected');
       assert.equal(connect.dataset.connected, 'true');
-      assert.isTrue(connect.disabled);
+      assert.equal(connect.getAttribute('aria-disabled'), 'true');
       assert.isFalse(connectedSettings.hidden);
       assert.equal(disconnect.textContent, getString('subscription-disconnect'));
       assert.isTrue(card.classList.contains('provider-card'), 'Reuse the shared provider card');

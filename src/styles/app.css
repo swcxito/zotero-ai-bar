@@ -20,15 +20,75 @@
 @tailwind components;
 @tailwind utilities;
 
-.connect-chatgpt-label {
-  display: inline-grid;
-  grid-template-columns: max-content;
-  overflow: hidden;
-  min-width: 0;
-  transition: width 220ms ease;
+.subscription-connect-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  height: 2.5rem;
+  padding-block: 0;
+  padding-inline: 0.75rem;
+  white-space: nowrap;
+  transition:
+    background-color 220ms ease,
+    color 220ms ease,
+    box-shadow 220ms ease,
+    opacity 180ms ease,
+    padding-inline 380ms cubic-bezier(0.25, 0.8, 0.25, 1),
+    transform 150ms ease;
 }
 
-.connect-chatgpt-label > span {
+.subscription-connect-btn[data-expanded='true'] {
+  padding-inline: 1rem;
+}
+
+.subscription-connect-btn:active:not([aria-disabled='true']) {
+  transform: scale(0.95);
+}
+
+.subscription-connect-btn[aria-disabled='true'] {
+  cursor: default;
+}
+
+.subscription-connect-btn[aria-busy='true'] {
+  opacity: 0.6;
+}
+
+.subscription-connect-btn[data-connected='true'],
+.subscription-connect-btn[data-connected='true']:hover {
+  background-color: rgb(21 128 61);
+  color: rgb(255 255 255);
+}
+
+.subscription-connect-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+}
+
+.subscription-connect-label {
+  display: inline-grid;
+  grid-template-columns: max-content;
+  min-width: 0;
+  margin-inline-start: 0.5rem;
+  opacity: 1;
+  overflow: hidden;
+  transition:
+    width 380ms cubic-bezier(0.25, 0.8, 0.25, 1),
+    margin-inline-start 380ms cubic-bezier(0.25, 0.8, 0.25, 1),
+    opacity 300ms ease;
+}
+
+.subscription-connect-btn[data-expanded='false'] .subscription-connect-label {
+  width: 0 !important;
+  margin-inline-start: 0;
+  opacity: 0;
+}
+
+.subscription-connect-label > span {
   grid-area: 1 / 1;
   justify-self: start;
   width: max-content;
@@ -38,58 +98,25 @@
     transform 180ms ease;
 }
 
-.connect-chatgpt-label > [data-connect-label='connected'] {
+.subscription-connect-label > [data-connect-label='connected'] {
   opacity: 0;
   transform: translateY(5px);
 }
 
-.connect-chatgpt-label[data-state='connected'] > [data-connect-label='disconnected'] {
+.subscription-connect-label[data-state='connected'] > [data-connect-label='disconnected'] {
   opacity: 0;
   transform: translateY(-5px);
 }
 
-.connect-chatgpt-label[data-state='connected'] > [data-connect-label='connected'] {
+.subscription-connect-label[data-state='connected'] > [data-connect-label='connected'] {
   opacity: 1;
   transform: translateY(0);
 }
 
-#connect-chatgpt-button {
-  transition:
-    background-color 220ms ease,
-    color 220ms ease,
-    box-shadow 220ms ease,
-    opacity 180ms ease,
-    padding-inline 220ms ease,
-    transform 150ms ease;
-}
-
-#connect-chatgpt-button:disabled {
-  pointer-events: none;
-  background-color: rgb(63 63 70);
-}
-
-#connect-chatgpt-label[data-state='connected'] > [data-connect-label='connected'] {
-  color: rgb(134 239 172);
-}
-
-#connect-chatgpt-button[data-connected='true'] {
-  padding-inline: 1.125rem;
-}
-
-@media (prefers-color-scheme: dark) {
-  #connect-chatgpt-button:disabled {
-    background-color: rgb(212 212 216);
-  }
-
-  #connect-chatgpt-label[data-state='connected'] > [data-connect-label='connected'] {
-    color: rgb(21 128 61);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .connect-chatgpt-label > span,
-  .connect-chatgpt-label,
-  #connect-chatgpt-button {
+  .subscription-connect-btn,
+  .subscription-connect-label,
+  .subscription-connect-label > span {
     transition: none;
   }
 }

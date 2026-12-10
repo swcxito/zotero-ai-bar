@@ -109,10 +109,10 @@ html[data-zaibar-skin] .provider-card>div:first-child button:hover,html[data-zai
 html[data-zaibar-skin] .codex-head-details .inline-flex.border{background:var(--accent-soft)!important;color:var(--accent-soft-ink)!important;border-color:var(--accent)!important}
 html[data-zaibar-skin] #toggle-provider-cards{background:var(--soft)!important;color:var(--text)!important}
 html[data-zaibar-skin] #toggle-provider-cards:hover{background:var(--raised)!important}
-html[data-zaibar-skin] #connect-chatgpt-button{background:var(--connect-bg)!important;color:var(--connect-ink)!important;box-shadow:var(--card-shadow)!important}
-html[data-zaibar-skin] #connect-chatgpt-button:hover:not(:disabled){background:var(--connect-hover)!important}
-html[data-zaibar-skin] #connect-chatgpt-button[data-connected=true]{background:var(--connect-ok-bg)!important;color:var(--connect-ok-ink)!important}
-html[data-zaibar-skin] #connect-chatgpt-label[data-state=connected]>[data-connect-label=connected]{color:inherit!important}
+html[data-zaibar-skin] .subscription-connect-btn{background:var(--connect-bg)!important;color:var(--connect-ink)!important;box-shadow:var(--card-shadow)!important}
+html[data-zaibar-skin] .subscription-connect-btn:hover:not(:disabled):not([aria-disabled=true]){background:var(--connect-hover)!important}
+html[data-zaibar-skin] .subscription-connect-btn[data-connected=true]{background:var(--connect-ok-bg)!important;color:var(--connect-ok-ink)!important}
+html[data-zaibar-skin] .subscription-connect-label[data-state=connected]>[data-connect-label=connected]{color:inherit!important}
 html[data-zaibar-skin] :is(input,textarea)::placeholder,[data-zaibar-skin] :is(input,textarea)::placeholder{color:var(--muted)}
 html[data-zaibar-skin] #add-provider-button,html[data-zaibar-skin] .bg-rose-500,[data-zaibar-skin] .bg-rose-500{background:var(--accent)!important;color:var(--accent-ink)!important}
 html[data-zaibar-skin] :is(.hover\:bg-rose-400:hover,.hover\:bg-rose-600:hover),[data-zaibar-skin] :is(.hover\:bg-rose-400:hover,.hover\:bg-rose-600:hover){background:var(--accent-hover)!important;color:var(--accent-ink)!important}

@@ -192,6 +192,7 @@ export function findModelMetadata(
 const PROVIDER_ID_ICON_STEM: Record<string, string> = {
   openai: 'openai',
   anthropic: 'anthropic',
+  antigravity: 'antigravity',
   google: 'google_cloud',
   'google-vertex': 'google_cloud',
   'google-vertex-anthropic': 'google_cloud',
@@ -685,7 +686,7 @@ function hasLocalIcon(providerId: string): boolean {
 export function resolveProviderIcon(providerId: string): string {
   if (providerId === 'codex-subscription') return getV2LogoUrl('openai');
   if (providerId === 'claude-code-local') return getV2LogoUrl('anthropic');
-  if (providerId === 'agy-local') return getV2LogoUrl('google');
+  if (providerId === 'agy-local') return getV2LogoUrl('antigravity');
   if (hasLocalIcon(providerId)) return getV2LogoUrl(providerId);
   const cached = loadIconCache()[providerId];
   if (cached) return cached;

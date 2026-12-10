@@ -83,7 +83,7 @@ model-dialog-connect-chatgpt = 连接 ChatGPT
 model-dialog-chatgpt-connected = 已连接
 model-dialog-connect-options = 更多连接选项
 model-dialog-connect-claude-code = 连接 Claude Code
-model-dialog-connect-agy = 连接 Antigravity (agy)
+model-dialog-connect-agy = 连接 Antigravity
 model-dialog-model-label = 模型
 
 # Codex 订阅

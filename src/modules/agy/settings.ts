@@ -182,7 +182,13 @@ function createAgyModelRow(doc: Document, model: AddedModel, v2: UserProviderCon
 }
 
 /** Controls and model list for the Antigravity (agy) card in the model dialog, matching the Codex card layout. */
-export function createAgySettings(doc: Document, win: Window, hide: () => void, onHeaderChange?: () => void): HTMLElement {
+export function createAgySettings(
+  doc: Document,
+  win: Window,
+  hide: () => void,
+  onHeaderChange?: () => void,
+  onStateChange?: (state: { connected: boolean; busy: boolean }) => void
+): HTMLElement {
   const root = doc.createElement('div');
   root.id = 'agy-settings';
   root.className = 'flex flex-col gap-3 px-4 py-3 text-sm';
@@ -272,6 +278,7 @@ export function createAgySettings(doc: Document, win: Window, hide: () => void, 
     settings.setState(isConnected, busy);
     syncModels(isConnected, busy);
     onHeaderChange?.();
+    onStateChange?.({ connected: isConnected, busy });
   }
 
   async function checkAndPublish(path: string) {

@@ -51,10 +51,51 @@ import { codexHeadDetailsBlock, CODEX_HEAD_DETAILS_CLASS } from '../components/c
 import { Icons } from '../components/common';
 import { isWindowAlive } from '../utils/window';
 import { ModelDialogLifecycle, type ManagedModelDialog } from '../utils/modelDialogLifecycle';
+import {
+  SUBSCRIPTION_CONNECT_ORDER,
+  resolveInitialExpandedSubscription,
+  shouldIgnoreLayoutShiftHover,
+  type HoverExpandSnapshot,
+  type SubscriptionConnectKey,
+  type SubscriptionConnectStatus,
+} from '../utils/subscriptionConnectState';
 import type { UserProviderConfigV2, CommonProviders, AddedProvider, AddedModel, ProviderId, Provider } from '../utils/providers';
 
 /** Stable hook for the ChatGPT card's model list so refreshes can diff rows in place. */
 const CODEX_MODEL_LIST_ID = 'codex-model-list';
+
+const SUBSCRIPTION_BUTTON_META: Record<
+  SubscriptionConnectKey,
+  {
+    buttonId: string;
+    iconId: string;
+    labelId: string;
+    connectL10nId: 'model-dialog-connect-chatgpt' | 'model-dialog-connect-agy' | 'model-dialog-connect-claude-code';
+    displayName: string;
+  }
+> = {
+  codex: {
+    buttonId: 'connect-chatgpt-button',
+    iconId: 'connect-chatgpt-icon',
+    labelId: 'connect-chatgpt-label',
+    connectL10nId: 'model-dialog-connect-chatgpt',
+    displayName: 'ChatGPT',
+  },
+  agy: {
+    buttonId: 'connect-agy-button',
+    iconId: 'connect-agy-icon',
+    labelId: 'connect-agy-label',
+    connectL10nId: 'model-dialog-connect-agy',
+    displayName: 'Antigravity',
+  },
+  'claude-code': {
+    buttonId: 'connect-claude-code-button',
+    iconId: 'connect-claude-code-icon',
+    labelId: 'connect-claude-code-label',
+    connectL10nId: 'model-dialog-connect-claude-code',
+    displayName: 'Claude Code',
+  },
+};
 
 const modelDialogLifecycle = new ModelDialogLifecycle<Window>(
   (win) => !!isWindowAlive(win),
@@ -116,6 +157,14 @@ class ModelDialogV2 implements ManagedModelDialog<Window> {
   private codexOperation?: AbortController;
   private codexSettings?: ReturnType<typeof createSubscriptionRuntimeSettings>;
   private showCodexSetup = false;
+  private subscriptionStates: Record<SubscriptionConnectKey, SubscriptionConnectStatus> = {
+    codex: { connected: false, busy: false },
+    agy: { connected: false, busy: false },
+    'claude-code': { connected: false, busy: false },
+  };
+  private expandedSubscription: SubscriptionConnectKey = 'codex';
+  private subscriptionExpandedByUser = false;
+  private lastHoverExpand?: HoverExpandSnapshot;
 
   // Pinned to top when search is empty (order = display order)
   private static readonly PINNED_ORDER = ['openai', 'google', 'anthropic', 'alibaba-cn', 'deepseek', 'moonshotai-cn', 'xai', 'zhipuai'];
@@ -299,12 +348,17 @@ class ModelDialogV2 implements ManagedModelDialog<Window> {
     const claude = this.createSubscriptionCard(
       CLAUDE_CODE_PROVIDER_ID,
       'Claude Code',
-      createClaudeCodeSettings(this.doc, this.win, () => {
-        const card = this.doc.getElementById('claude-code-provider-card');
-        if (card) card.hidden = true;
-        this.updateProviderCardsToggle();
-        this.doc.getElementById('subscription-connect-toggle')?.focus();
-      })
+      createClaudeCodeSettings(
+        this.doc,
+        this.win,
+        () => {
+          const card = this.doc.getElementById('claude-code-provider-card');
+          if (card) card.hidden = true;
+          this.updateProviderCardsToggle();
+          this.doc.getElementById('connect-claude-code-button')?.focus();
+        },
+        (state) => this.updateSubscriptionConnectButton('claude-code', state.connected, state.busy)
+      )
     );
     claude.id = 'claude-code-provider-card';
     claude.hidden = !v2.addedProviders[CLAUDE_CODE_PROVIDER_ID];
@@ -329,9 +383,10 @@ class ModelDialogV2 implements ManagedModelDialog<Window> {
           const card = this.doc.getElementById('agy-provider-card');
           if (card) card.hidden = true;
           this.updateProviderCardsToggle();
-          this.doc.getElementById('subscription-connect-toggle')?.focus();
+          this.doc.getElementById('connect-agy-button')?.focus();
         },
-        updateAgyHeader
+        updateAgyHeader,
+        (state) => this.updateSubscriptionConnectButton('agy', state.connected, state.busy)
       ),
       [agyHeadDetailsBlock(!!v2.addedProviders[AGY_PROVIDER_ID])]
     );
@@ -345,11 +400,57 @@ class ModelDialogV2 implements ManagedModelDialog<Window> {
     this.renderCodexCard();
   }
 
+  private syncSubscriptionLabelWidth(key: SubscriptionConnectKey) {
+    const label = this.doc.getElementById(SUBSCRIPTION_BUTTON_META[key].labelId);
+    if (!label) return;
+    const connected = this.subscriptionStates[key].connected;
+    const activeLabel = label.querySelector<HTMLElement>(`[data-connect-label="${connected ? 'connected' : 'disconnected'}"]`);
+    if (!activeLabel) return;
+    const labelWidth = activeLabel.getBoundingClientRect().width;
+    if (labelWidth > 0) label.style.width = `${Math.ceil(labelWidth)}px`;
+  }
+
+  private setExpandedSubscription(target: SubscriptionConnectKey, byUser: boolean) {
+    if (byUser) this.subscriptionExpandedByUser = true;
+    this.expandedSubscription = target;
+    this.syncSubscriptionLabelWidth(target);
+    for (const key of SUBSCRIPTION_CONNECT_ORDER) {
+      const button = this.doc.getElementById(SUBSCRIPTION_BUTTON_META[key].buttonId);
+      if (button) button.dataset.expanded = String(key === target);
+    }
+  }
+
   private bindSubscriptionConnect() {
-    const connect = this.doc.getElementById('connect-chatgpt-button')!;
-    const icon = this.doc.getElementById('connect-chatgpt-icon')!;
-    ztoolkit.UI.appendElement(IconView({ iconMarkup: getModelIconPath('gpt'), sizeRem: 1 }), icon);
-    connect.addEventListener('click', () => {
+    const iconMarkups: Record<SubscriptionConnectKey, string> = {
+      codex: getModelIconPath('gpt'),
+      agy: getModelIconPath('antigravity'),
+      'claude-code': getModelIconPath('claude'),
+    };
+
+    for (const key of SUBSCRIPTION_CONNECT_ORDER) {
+      const meta = SUBSCRIPTION_BUTTON_META[key];
+      const button = this.doc.getElementById(meta.buttonId) as HTMLButtonElement | null;
+      const iconHost = this.doc.getElementById(meta.iconId);
+      if (iconHost && iconHost.childElementCount === 0) {
+        ztoolkit.UI.appendElement(IconView({ iconMarkup: iconMarkups[key], sizeRem: 1 }), iconHost);
+      }
+      if (!button) continue;
+      button.addEventListener('mouseenter', (event) => {
+        if (this.expandedSubscription === key) return;
+        const now = this.win.performance?.now?.() ?? Date.now();
+        if (shouldIgnoreLayoutShiftHover(this.lastHoverExpand, event, now)) return;
+        this.lastHoverExpand = { expandedAt: now, x: event.clientX, y: event.clientY };
+        this.setExpandedSubscription(key, true);
+      });
+      button.addEventListener('focus', () => {
+        this.setExpandedSubscription(key, true);
+      });
+    }
+
+    const connectChatgpt = this.doc.getElementById('connect-chatgpt-button')!;
+    connectChatgpt.addEventListener('click', () => {
+      if (this.subscriptionStates.codex.connected || this.subscriptionStates.codex.busy) return;
+      this.setExpandedSubscription('codex', true);
       this.showCodexSetup = true;
       this.renderCodexCard();
       const card = this.doc.getElementById('codex-provider-card')!;
@@ -357,32 +458,21 @@ class ModelDialogV2 implements ManagedModelDialog<Window> {
       void this.runCodexConnection((signal) => codexRuntime.connectAccount(signal));
     });
 
-    const toggle = this.doc.getElementById('subscription-connect-toggle')!;
-    const menu = this.doc.getElementById('subscription-connect-options')!;
-    const claudeOption = this.doc.getElementById('connect-claude-code-button')!;
-    const agyOption = this.doc.getElementById('connect-agy-button')!;
-    const label = getString('model-dialog-connect-options');
-    toggle.title = label;
-    toggle.setAttribute('aria-label', label);
-    ztoolkit.UI.appendElement(IconView({ iconMarkup: Icons.Chevron, sizeRem: 1 }), toggle);
-    const setMenuOpen = (open: boolean) => {
-      menu.hidden = !open;
-      toggle.setAttribute('aria-expanded', String(open));
-      if (open) claudeOption.focus();
-    };
-    toggle.addEventListener('click', () => setMenuOpen(menu.hasAttribute('hidden')));
-    this.doc.addEventListener('click', (event) => {
-      const path = event.composedPath();
-      if (!menu.hidden && !path.includes(menu) && !path.includes(toggle)) setMenuOpen(false);
+    const connectAgy = this.doc.getElementById('connect-agy-button')!;
+    connectAgy.addEventListener('click', () => {
+      if (this.subscriptionStates.agy.connected || this.subscriptionStates.agy.busy) return;
+      this.setExpandedSubscription('agy', true);
+      const card = this.doc.getElementById('agy-provider-card')!;
+      card.hidden = false;
+      if (card.dataset.collapsed === 'true') card.querySelector<HTMLButtonElement>('.provider-card-collapse')?.click();
+      this.updateProviderCardsToggle();
+      if (!addon.data.userProviderConfigV2?.addedProviders[AGY_PROVIDER_ID]) card.querySelector<HTMLButtonElement>('#agy-check-login')?.click();
     });
-    this.doc.addEventListener('keydown', (event) => {
-      if (event.key !== 'Escape' || menu.hidden) return;
-      setMenuOpen(false);
-      toggle.focus();
-    });
-    claudeOption.addEventListener('click', () => {
-      setMenuOpen(false);
-      toggle.focus();
+
+    const connectClaude = this.doc.getElementById('connect-claude-code-button')!;
+    connectClaude.addEventListener('click', () => {
+      if (this.subscriptionStates['claude-code'].connected || this.subscriptionStates['claude-code'].busy) return;
+      this.setExpandedSubscription('claude-code', true);
       const card = this.doc.getElementById('claude-code-provider-card')!;
       card.hidden = false;
       if (card.dataset.collapsed === 'true') card.querySelector<HTMLButtonElement>('.provider-card-collapse')?.click();
@@ -390,15 +480,19 @@ class ModelDialogV2 implements ManagedModelDialog<Window> {
       if (!addon.data.userProviderConfigV2?.addedProviders[CLAUDE_CODE_PROVIDER_ID])
         card.querySelector<HTMLButtonElement>('#claude-code-check-login')?.click();
     });
-    agyOption.addEventListener('click', () => {
-      setMenuOpen(false);
-      toggle.focus();
-      const card = this.doc.getElementById('agy-provider-card')!;
-      card.hidden = false;
-      if (card.dataset.collapsed === 'true') card.querySelector<HTMLButtonElement>('.provider-card-collapse')?.click();
-      this.updateProviderCardsToggle();
-      if (!addon.data.userProviderConfigV2?.addedProviders[AGY_PROVIDER_ID]) card.querySelector<HTMLButtonElement>('#agy-check-login')?.click();
-    });
+
+    const v2 = addon.data.userProviderConfigV2;
+    this.updateSubscriptionConnectButton('codex', !!codexRuntime.accountKey, !!this.codexOperation || codexRuntime.loginPending);
+    this.updateSubscriptionConnectButton('agy', !!v2?.addedProviders[AGY_PROVIDER_ID], this.subscriptionStates.agy.busy);
+    this.updateSubscriptionConnectButton('claude-code', !!v2?.addedProviders[CLAUDE_CODE_PROVIDER_ID], this.subscriptionStates['claude-code'].busy);
+    this.setExpandedSubscription(resolveInitialExpandedSubscription(this.subscriptionStates), false);
+    const l10nReady = (this.doc as Document & { l10n?: { ready?: Promise<unknown> } }).l10n?.ready;
+    if (l10nReady) {
+      void l10nReady.then(() => {
+        if (!isWindowAlive(this.win)) return;
+        for (const key of SUBSCRIPTION_CONNECT_ORDER) this.syncSubscriptionLabelWidth(key);
+      });
+    }
   }
 
   private createCodexConnectionPanel(): HTMLElement {
@@ -540,26 +634,28 @@ class ModelDialogV2 implements ManagedModelDialog<Window> {
     };
   }
 
-  private updateCodexConnectButton(connected: boolean, busy: boolean) {
-    const button = this.doc.getElementById('connect-chatgpt-button') as HTMLButtonElement | null;
-    const label = this.doc.getElementById('connect-chatgpt-label');
+  private updateSubscriptionConnectButton(key: SubscriptionConnectKey, connected: boolean, busy: boolean) {
+    this.subscriptionStates[key] = { connected, busy };
+    const meta = SUBSCRIPTION_BUTTON_META[key];
+    const button = this.doc.getElementById(meta.buttonId) as HTMLButtonElement | null;
+    const label = this.doc.getElementById(meta.labelId);
     const disconnectedLabel = label?.querySelector('[data-connect-label="disconnected"]');
     const connectedLabel = label?.querySelector('[data-connect-label="connected"]');
     label?.setAttribute('data-state', connected ? 'connected' : 'disconnected');
     disconnectedLabel?.setAttribute('aria-hidden', String(connected));
     connectedLabel?.setAttribute('aria-hidden', String(!connected));
-    const activeLabel = connected ? connectedLabel : disconnectedLabel;
-    if (label && activeLabel) {
-      const labelWidth = activeLabel.getBoundingClientRect().width;
-      if (labelWidth > 0) label.style.width = `${Math.ceil(labelWidth)}px`;
-    }
+    this.syncSubscriptionLabelWidth(key);
     if (button) {
       button.dataset.connected = String(connected);
-      button.setAttribute('aria-label', getString(connected ? 'model-dialog-chatgpt-connected' : 'model-dialog-connect-chatgpt'));
-      button.disabled = busy || connected;
+      button.setAttribute(
+        'aria-label',
+        connected ? `${meta.displayName} - ${getString('model-dialog-chatgpt-connected')}` : getString(meta.connectL10nId)
+      );
+      button.setAttribute('aria-disabled', String(busy || connected));
       button.setAttribute('aria-busy', String(busy));
-      button.style.opacity = busy ? '0.6' : '';
-      button.style.cursor = button.disabled ? 'default' : '';
+    }
+    if (!this.subscriptionExpandedByUser) {
+      this.setExpandedSubscription(resolveInitialExpandedSubscription(this.subscriptionStates), false);
     }
   }
 
@@ -569,7 +665,7 @@ class ModelDialogV2 implements ManagedModelDialog<Window> {
     const accountKey = codexRuntime.accountKey;
     const busy = !!this.codexOperation || codexRuntime.loginPending;
     card.hidden = !accountKey && !this.showCodexSetup;
-    this.updateCodexConnectButton(!!accountKey, busy);
+    this.updateSubscriptionConnectButton('codex', !!accountKey, busy);
     this.updateProviderCardsToggle();
     this.codexSettings?.setState(!!accountKey, busy);
     card.querySelector<HTMLElement>('#codex-login-wait')!.hidden = !codexRuntime.loginPending;

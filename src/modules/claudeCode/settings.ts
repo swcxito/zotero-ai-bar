@@ -93,12 +93,22 @@ export async function disconnectClaudeCode(): Promise<void> {
 }
 
 /** Controls for the Claude Code card in the model dialog. */
-export function createClaudeCodeSettings(doc: Document, win: Window, hide: () => void): HTMLElement {
+export function createClaudeCodeSettings(
+  doc: Document,
+  win: Window,
+  hide: () => void,
+  onStateChange?: (state: { connected: boolean; busy: boolean }) => void
+): HTMLElement {
   const root = doc.createElement('div');
   root.id = 'claude-code-settings';
   root.className = 'flex flex-col gap-3 px-4 py-3 text-sm';
   const connected = () => !!addon.data.userProviderConfigV2?.addedProviders[CLAUDE_CODE_PROVIDER_ID];
   let operation: AbortController | undefined;
+  const syncState = (busy: boolean) => {
+    const isConnected = connected();
+    settings.setState(isConnected, busy);
+    onStateChange?.({ connected: isConnected, busy });
+  };
   const settings = createSubscriptionRuntimeSettings(doc, win, {
     provider: 'claude-code',
     path: getPref('claudeCode.runtimePath') || '',
@@ -127,6 +137,7 @@ export function createClaudeCodeSettings(doc: Document, win: Window, hide: () =>
           await disconnectClaudeCode();
           settings.panel.open = false;
           settings.status.textContent = '';
+          syncState(false);
           hide();
         });
         return;
@@ -143,7 +154,7 @@ export function createClaudeCodeSettings(doc: Document, win: Window, hide: () =>
     operation = new AbortController();
     const { signal } = operation;
     settings.status.textContent = '';
-    settings.setState(connected(), true);
+    syncState(true);
     try {
       await action(signal);
     } catch (error) {
@@ -153,11 +164,11 @@ export function createClaudeCodeSettings(doc: Document, win: Window, hide: () =>
       }
     } finally {
       operation = undefined;
-      if (!win.closed) settings.setState(connected(), false);
+      if (!win.closed) syncState(false);
     }
   }
 
-  settings.setState(connected(), false);
+  syncState(false);
   root.append(settings.root);
   if (connected()) {
     void checkClaudeCode()
