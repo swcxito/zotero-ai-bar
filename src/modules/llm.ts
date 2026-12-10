@@ -30,6 +30,8 @@ import {
   onReasoningStartV2,
   onReasoningDeltaV2,
   onReasoningEndV2,
+  onToolCallStartV2,
+  onToolCallEndV2,
   onTranslationResultV2,
   onTranslationPartialV2,
 } from './chatUI';
@@ -38,6 +40,7 @@ import { createStreamRenderer } from '../utils/streamRenderer';
 import type { MarkdownRenderContext } from '../utils/markdown';
 import { getActiveModelContextLimit, PROVIDER_ENV_KEY_MAP, resolveApiUrl, type ModelSelect, type ProviderId } from '../utils/providers';
 import { buildTools } from './agentTools';
+import { resolveNativeWebSearchKind } from '../utils/nativeWebSearch';
 import { carryGlobalReaderContext } from '../utils/globalReaderContext';
 import {
   extractTranslationFallback,
@@ -210,7 +213,8 @@ export async function streamLLMV2(messagesOrPromise: ModelMessage[] | Promise<Mo
     const maxOutputTokensSetting = maxOutputTokens === undefined ? {} : { maxOutputTokens };
 
     const agentEnabled = session.effectiveChatMode === 'agent';
-    const tools = agentEnabled ? buildTools(session.kind) : undefined;
+    const nativeSearchTools = await buildNativeWebSearchTools(selection, agentEnabled);
+    const tools = agentEnabled ? { ...buildTools(session.kind), ...(nativeSearchTools ?? {}) } : nativeSearchTools;
     ztoolkit.log('[llm] agentEnabled:', agentEnabled, 'tools:', Object.keys(tools ?? {}));
     Zotero.debug('[zaibar-llm] agentEnabled=' + agentEnabled + ', toolCount=' + Object.keys(tools ?? {}).length);
 
@@ -282,7 +286,7 @@ export async function streamLLMV2(messagesOrPromise: ModelMessage[] | Promise<Mo
       }
     } else {
       Zotero.debug('[zaibar-llm] consuming full stream');
-      messages = await compactRequestMessages({ messages, session, model, outputAllowance: maxOutputTokens });
+      messages = await compactRequestMessages({ messages, session, model, tools, outputAllowance: maxOutputTokens });
       // The system message is built by us from item metadata + stable
       // instructions (no user input), so the prompt-injection risk the SDK
       // warns about doesn't apply here. Keep it in `messages` and explicitly
@@ -316,6 +320,7 @@ export async function streamLLMV2(messagesOrPromise: ModelMessage[] | Promise<Mo
           messages: messages,
           allowSystemInMessages: true,
           abortSignal: session.pending.abortController?.signal,
+          ...(tools ? { tools } : {}),
           ...modelSettings,
           ...maxOutputTokensSetting,
           providerOptions,
@@ -336,7 +341,7 @@ export async function streamLLMV2(messagesOrPromise: ModelMessage[] | Promise<Mo
                 await textRenderer.flush();
                 textRenderer.dispose();
                 segmentText = '';
-                textRenderer = createTextRenderer(fullText);
+                textRenderer = createTextRenderer(fullText ? `${fullText}\n\n` : '');
                 onReasoningStartV2(session);
                 break;
               case 'reasoning-delta':
@@ -345,7 +350,18 @@ export async function streamLLMV2(messagesOrPromise: ModelMessage[] | Promise<Mo
               case 'reasoning-end':
                 onReasoningEndV2(session);
                 break;
+              case 'tool-call':
+                await textRenderer.flush();
+                textRenderer.dispose();
+                segmentText = '';
+                textRenderer = createTextRenderer(fullText ? `${fullText}\n\n` : '');
+                onToolCallStartV2(session, part);
+                break;
+              case 'tool-result':
+                onToolCallEndV2(session, part);
+                break;
               case 'text-delta':
+                if (!segmentText && fullText && part.text) fullText += '\n\n';
                 fullText += part.text;
                 segmentText += part.text;
                 if (session.pending.messagePop) (session.pending.messagePop as HTMLElement).dataset.markdown = fullText;
@@ -1385,6 +1401,31 @@ async function loadSDK(npm: string): Promise<(cfg: Record<string, unknown>) => a
       return (SDK_CACHE['@ai-sdk/google'] ??= await import('@ai-sdk/google')).createGoogleGenerativeAI;
     default:
       return (SDK_CACHE['@ai-sdk/openai-compatible'] ??= await import('@ai-sdk/openai-compatible')).createOpenAICompatible;
+  }
+}
+
+async function buildNativeWebSearchTools(selection: ModelSelect, hasFunctionTools: boolean): Promise<Record<string, any> | undefined> {
+  const commonProvider = addon.data.commonProviders?.[selection.providerId];
+  const kind = resolveNativeWebSearchKind({
+    providerId: selection.providerId,
+    npm: commonProvider?.npm,
+    modelId: selection.modelId,
+    hasFunctionTools,
+  });
+  if (!kind) return undefined;
+  switch (kind) {
+    case 'google': {
+      const mod = (SDK_CACHE['@ai-sdk/google'] ??= await import('@ai-sdk/google'));
+      return { google_search: mod.google.tools.googleSearch({}) };
+    }
+    case 'openai': {
+      const mod = (SDK_CACHE['@ai-sdk/openai'] ??= await import('@ai-sdk/openai'));
+      return { web_search: mod.openai.tools.webSearch({}) };
+    }
+    case 'anthropic': {
+      const mod = (SDK_CACHE['@ai-sdk/anthropic'] ??= await import('@ai-sdk/anthropic'));
+      return { web_search: mod.anthropic.tools.webSearch_20250305({}) };
+    }
   }
 }
 

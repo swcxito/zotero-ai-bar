@@ -24,6 +24,8 @@ const ICON_MAP: Record<string, string> = {
   glob: Icons.FolderOpen,
   tree: Icons.Tree,
   search_papers: Icons.Search,
+  web_search: Icons.Search,
+  google_search: Icons.Search,
   add_paper: Icons.Add,
   ask_user: Icons.CircleQuestion,
   translate: Icons.Translate,
