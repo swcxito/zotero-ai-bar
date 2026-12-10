@@ -562,6 +562,7 @@ async function loadV2ModelsFile(): Promise<Record<string, Record<string, any>>> 
 
 /** 持久化：轻量引用 → Prefs，模型元数据 → File */
 export async function saveV2Config(v2: UserProviderConfigV2): Promise<void> {
+  if (addon.data.alive === false) return;
   const lightweight = {
     active: v2.active,
     env: v2.env,

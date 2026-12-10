@@ -49,30 +49,54 @@ import { CardModelRow, setCardModelName } from '../components/modelRow';
 import { InlineButton } from '../components/buttons/inlineButton';
 import { codexHeadDetailsBlock, CODEX_HEAD_DETAILS_CLASS } from '../components/codexCardHeader';
 import { Icons } from '../components/common';
+import { isWindowAlive } from '../utils/window';
+import { ModelDialogLifecycle, type ManagedModelDialog } from '../utils/modelDialogLifecycle';
 import type { UserProviderConfigV2, CommonProviders, AddedProvider, AddedModel, ProviderId, Provider } from '../utils/providers';
 
 /** Stable hook for the ChatGPT card's model list so refreshes can diff rows in place. */
 const CODEX_MODEL_LIST_ID = 'codex-model-list';
+
+const modelDialogLifecycle = new ModelDialogLifecycle<Window>(
+  (win) => !!isWindowAlive(win),
+  (win) => win.close()
+);
+
+function isAddonAlive(): boolean {
+  return addon.data.alive !== false;
+}
+
+export async function closeModelDialogsForShutdown(permanent = true): Promise<void> {
+  await modelDialogLifecycle.closeAllForShutdown(isAddonAlive, permanent);
+}
 
 function buildModelRows(v2: UserProviderConfigV2, providerId: string): { id: string; name: string; enabled: boolean }[] {
   return (v2.addedModels ?? []).filter((m) => m.providerId === providerId).map((m) => ({ id: m.id, name: m.name, enabled: m.enabled }));
 }
 
 export async function openDialog(onDialogClosed: () => void = () => {}) {
+  const existing = modelDialogLifecycle.getAliveWindow();
+  if (existing) {
+    existing.focus();
+    return;
+  }
+
   const windowArgs = {
     onBodyLoaded: onModelDialogLoad,
     onWindowClosed: onDialogClosed,
   };
 
-  Zotero.getMainWindow().openDialog(
+  const dialogWindow = Zotero.getMainWindow().openDialog(
     `chrome://${config.addonRef}/content/modelDialog.html`,
     `${config.addonRef}-model-dialog`,
     'chrome,centerscreen,resizable,status,dialog=no,width=800,height=600',
     windowArgs
   );
+  if (dialogWindow) {
+    modelDialogLifecycle.trackWindow(dialogWindow);
+  }
 }
 
-class ModelDialogV2 {
+class ModelDialogV2 implements ManagedModelDialog<Window> {
   private readonly doc: Document;
   private readonly root: HTMLElement | null;
   private readonly overlay: HTMLElement | null;
@@ -86,6 +110,9 @@ class ModelDialogV2 {
   private readonly modelList: HTMLElement | null;
   private liveFetchPromise: Promise<void> | null = null;
   private interacting = false;
+  private ready = false;
+  private saved = false;
+  private discarded = false;
   private codexOperation?: AbortController;
   private codexSettings?: ReturnType<typeof createSubscriptionRuntimeSettings>;
   private showCodexSetup = false;
@@ -111,14 +138,53 @@ class ModelDialogV2 {
     this.modelList = this.doc.querySelector('#model-select-list');
   }
 
+  get window(): Window {
+    return this.win;
+  }
+
+  isReady(): boolean {
+    return this.ready;
+  }
+
+  hasSaved(): boolean {
+    return this.saved;
+  }
+
+  isDiscarded(): boolean {
+    return this.discarded;
+  }
+
+  markDiscarded(): void {
+    this.discarded = true;
+  }
+
+  async saveForShutdown(): Promise<void> {
+    await this.saveSettings();
+  }
+
   private setBodyScrollLock(lock: boolean) {
     this.doc.body.style.overflow = lock ? 'hidden' : '';
   }
 
   async init() {
+    modelDialogLifecycle.register(this);
+    if (!isAddonAlive() || !isWindowAlive(this.win) || modelDialogLifecycle.isShuttingDown) {
+      this.discarded = true;
+      modelDialogLifecycle.unregister(this);
+      return;
+    }
+
     await ensureCommonProviders();
 
+    if (!isAddonAlive() || !isWindowAlive(this.win) || this.discarded || modelDialogLifecycle.isShuttingDown) {
+      this.discarded = true;
+      modelDialogLifecycle.unregister(this);
+      return;
+    }
+
     if (!(this.root && this.addProviderButton && this.overlay && this.searchInput && this.providerList)) {
+      this.discarded = true;
+      modelDialogLifecycle.unregister(this);
       return;
     }
 
@@ -168,9 +234,18 @@ class ModelDialogV2 {
         addon.data.liveProviders = undefined;
       });
 
+    this.ready = true;
+
     this.win.addEventListener('unload', async () => {
-      await this.saveSettings();
-      this.win.arguments[0].onWindowClosed();
+      modelDialogLifecycle.unregister(this);
+      if (modelDialogLifecycle.canSaveOnUnload(this, isAddonAlive())) {
+        await this.saveSettings();
+      }
+      try {
+        this.win.arguments?.[0]?.onWindowClosed?.();
+      } catch {
+        /* ignore during shutdown */
+      }
     });
   }
 
@@ -762,10 +837,13 @@ class ModelDialogV2 {
   // ---- Save ----
 
   private async saveSettings() {
+    if (!this.ready || this.saved || this.discarded || !isAddonAlive()) return;
     const container = this.root?.querySelector('#provider-block');
-    if (!container) return;
+    if (!container || !container.isConnected) return;
 
-    const v2 = addon.data.userProviderConfigV2!;
+    const v2 = addon.data.userProviderConfigV2;
+    if (!v2) return;
+    this.saved = true;
     const newEnv: UserProviderConfigV2['env'] = {};
     const newAddedModels: AddedModel[] = [];
     const newAddedProviders: Record<string, AddedProvider> = {};

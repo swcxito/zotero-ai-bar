@@ -18,6 +18,7 @@ await build({
     'test/markdownRenderCache.test.ts',
     'test/attachmentAccess.test.ts',
     'test/sharedInfrastructure.test.ts',
+    'test/modelDialogLifecycle.test.ts',
   ],
   bundle: true,
   platform: 'node',
@@ -46,6 +47,7 @@ mocha.addFile(join(directory, 'test/streamRenderer.test.js'));
 mocha.addFile(join(directory, 'test/markdownRenderCache.test.js'));
 mocha.addFile(join(directory, 'test/attachmentAccess.test.js'));
 mocha.addFile(join(directory, 'test/sharedInfrastructure.test.js'));
+mocha.addFile(join(directory, 'test/modelDialogLifecycle.test.js'));
 // mkdtemp is outside the ESM package, so the generated CommonJS .js files are loadable.
 mocha.run((failures) => {
   process.exitCode = failures ? 1 : 0;
