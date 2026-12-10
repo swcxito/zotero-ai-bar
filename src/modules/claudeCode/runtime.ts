@@ -13,6 +13,7 @@ import {
   CLAUDE_TOOL_SERVER,
   REQUIRED_CLAUDE_FLAGS,
   type ClaudeCodeModel,
+  type ClaudeToolEvent,
   type ClaudeToolServer,
 } from './protocol';
 
@@ -218,14 +219,19 @@ export async function runClaudeCode(
   signal: AbortSignal | undefined,
   onText: (text: string, segment: string) => Promise<void>,
   effort?: string,
-  server?: ClaudeToolServer
+  server?: ClaudeToolServer,
+  options?: { webSearch?: boolean; onToolEvent?: (event: ClaudeToolEvent) => Promise<void> | void }
 ): Promise<{ text: string; segment: string; usage: any; path: string; version: string }> {
   if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
   const info = await checkClaudeCode();
   const env = await networkEnvironment();
   if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-  const child = await launch(info.path, claudeArguments(model, effort, !!server), env);
+  const child = await launch(info.path, claudeArguments(model, effort, !!server, !!options?.webSearch), env);
   const parser = new ClaudeStream();
+  const queuedToolEvents: ClaudeToolEvent[] = [];
+  if (options?.onToolEvent) {
+    parser.onToolEvent = (event) => queuedToolEvents.push(event);
+  }
   let active = true;
   let stdinClosed = false;
   const closeStdin = async () => {
@@ -270,6 +276,10 @@ export async function runClaudeCode(
           parser.push(chunk);
           if (active && !signal?.aborted && (previous !== parser.text || previousSegment !== parser.segment))
             await onText(parser.text, parser.segment);
+          while (queuedToolEvents.length) {
+            const event = queuedToolEvents.shift()!;
+            if (active && !signal?.aborted) await options?.onToolEvent?.(event);
+          }
           if (parser.result) await closeStdin();
         }
       })(),

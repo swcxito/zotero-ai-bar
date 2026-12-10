@@ -226,6 +226,13 @@ test('Agent mode adds only the in-process Zotero MCP server, pre-approved, with 
   }
   assert.match(agent[agent.indexOf('--system-prompt') + 1], /mcp__zotero__<name>/);
   assert.match(plain[plain.indexOf('--system-prompt') + 1], /You have no tools/);
+  const plainWeb = claudeArguments('sonnet', 'high', false, true);
+  assert.ok(plainWeb.includes('--tools=WebSearch'));
+  assert.equal(plainWeb[plainWeb.indexOf('--allowedTools') + 1], 'WebSearch');
+  assert.match(plainWeb[plainWeb.indexOf('--system-prompt') + 1], /WebSearch/);
+  const agentWeb = claudeArguments('opus', 'high', true, true);
+  assert.ok(agentWeb.includes('--tools=WebSearch'));
+  assert.equal(agentWeb[agentWeb.indexOf('--allowedTools') + 1], 'WebSearch,mcp__zotero');
   assert.equal(CLAUDE_TOOL_SERVER, 'zotero');
   assert.deepEqual(JSON.parse(claudeInitializeRequest('i', ['zotero'])).request, { subtype: 'initialize', sdkMcpServers: ['zotero'] });
   assert.deepEqual(JSON.parse(claudeControlResponse('r', { a: 1 })), {
@@ -277,6 +284,31 @@ test('keeps each assistant message of an agent turn as its own segment, not just
   parser.push(line(result('Found it.')));
   assert.deepEqual(requests, ['req-1']);
   assert.equal(parser.finish(0), 'Let me search.\n\nFound it.');
+  const events = [];
+  const webStream = new ClaudeStream();
+  webStream.onToolEvent = (event) => events.push(event);
+  webStream.push(
+    line({ type: 'stream_event', event: { type: 'message_start' } }) +
+      line({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Searching...' } } }) +
+      line({
+        type: 'stream_event',
+        event: { type: 'content_block_start', content_block: { type: 'server_tool_use', id: 'ws_1', name: 'WebSearch', input: { query: 'Zotero' } } },
+      }) +
+      line({
+        type: 'stream_event',
+        event: {
+          type: 'content_block_start',
+          content_block: { type: 'web_search_tool_result', tool_use_id: 'ws_1', content: [{ url: 'https://zotero.org' }] },
+        },
+      }) +
+      line({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Found it.' } } }) +
+      line({ type: 'result', subtype: 'success', result: 'Found it.' })
+  );
+  assert.equal(webStream.finish(0), 'Searching...\n\nFound it.');
+  assert.deepEqual(events, [
+    { kind: 'start', id: 'ws_1', name: 'web_search', input: { query: 'Zotero' } },
+    { kind: 'end', id: 'ws_1', name: 'web_search', output: [{ url: 'https://zotero.org' }] },
+  ]);
 });
 
 test('discovery keeps request isolation but lets the account choose models', () => {
@@ -547,12 +579,13 @@ globalThis.__claudeBackendFixture = {
   refreshes: [],
   efforts: { sonnet: ['low', 'medium', 'high', 'max'], opus: ['low', 'medium', 'high', 'xhigh', 'max'], haiku: [] },
   toolHooks: [],
-  run: async (model, input, signal, onText, effort, server) => {
+  run: async (model, input, signal, onText, effort, server, options) => {
     capturedModel = model;
     capturedInput = input;
     capturedEffort = effort;
     globalThis.__claudeBackendFixture.server = server;
-    if (globalThis.__claudeBackendFixture.agentRun) return globalThis.__claudeBackendFixture.agentRun(onText);
+    globalThis.__claudeBackendFixture.runOptions = options;
+    if (globalThis.__claudeBackendFixture.agentRun) return globalThis.__claudeBackendFixture.agentRun(onText, options);
     if (fakeResponse instanceof Error) throw fakeResponse;
     await onText(fakeResponse.text, fakeResponse.text);
     return { segment: fakeResponse.text, ...fakeResponse };
@@ -565,6 +598,8 @@ globalThis.__claudeBackendFixture = {
   update: async (data) => uiEvents.push(['update', data.fullText, data.segmentText, data.force]),
   end: (_session, usage, aborted) => uiEvents.push(['end', usage, aborted]),
   error: (data) => uiEvents.push(['error', data.error]),
+  toolStart: (_session, info) => uiEvents.push(['toolStart', info.toolName, info.toolCallId]),
+  toolEnd: (_session, info) => uiEvents.push(['toolEnd', info.toolName, info.toolCallId]),
   translation: (_session, value) => uiEvents.push(['translation', value]),
   normalize: (value) => (value?.textType && value?.translatedText ? value : undefined),
 };
@@ -574,8 +609,8 @@ backendCode = backendCode.replace(
   'const normalizeTranslationResultCandidate = globalThis.__claudeBackendFixture.normalize;'
 );
 backendCode = backendCode.replace(
-  /import \{ onLLMStreamStartV2[^;]+;/,
-  'const { start: onLLMStreamStartV2, update: onLLMStreamUpdateV2, end: onLLMStreamEndV2, error: onLLMStreamErrorV2, translation: onTranslationResultV2 } = globalThis.__claudeBackendFixture;'
+  /import \{\s*onLLMStreamStartV2[\s\S]+?\} from '[^']+';/,
+  'const { start: onLLMStreamStartV2, update: onLLMStreamUpdateV2, end: onLLMStreamEndV2, error: onLLMStreamErrorV2, toolStart: onToolCallStartV2, toolEnd: onToolCallEndV2, translation: onTranslationResultV2 } = globalThis.__claudeBackendFixture;'
 );
 backendCode = backendCode.replace("from './protocol'", `from '${protocolUrl}'`);
 backendCode = backendCode.replace(/import \{ runClaudeCode \} from '[^']+';/, 'const runClaudeCode = globalThis.__claudeBackendFixture.run;');
@@ -687,12 +722,14 @@ test('Agent mode runs with the Zotero tools and renders text after a tool below 
   } finally {
     fixture.agentRun = undefined;
   }
-  // Normal mode and translations never get tools.
+  // Normal mode enables WebSearch without Zotero tools; translations disable both.
   await streamClaudeCode([{ role: 'user', content: 'q' }], session('normal'));
   assert.equal(fixture.server, undefined);
+  assert.equal(fixture.runOptions?.webSearch, true);
   fakeResponse = { text: '{"textType":"text","translatedText":"x"}' };
   await streamClaudeCode([{ role: 'user', content: 'w' }], session('agent'), { selectedText: 'w' });
   assert.equal(fixture.server, undefined);
+  assert.equal(fixture.runOptions?.webSearch, false);
 });
 
 test('backend cancellation uses aborted completion and leaves no success event', async () => {

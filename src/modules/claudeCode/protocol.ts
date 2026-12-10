@@ -102,10 +102,10 @@ export const REQUIRED_CLAUDE_FLAGS = [
 /** Model ids are CLI aliases ("opus", "sonnet[1m]") or full model names. */
 const MODEL_ID = /^[a-zA-Z0-9._:[\]-]+$/;
 
-export function claudeArguments(model: string, effort?: string, agent = false): string[] {
+export function claudeArguments(model: string, effort?: string, agent = false, webSearch = false): string[] {
   if (!model || model.length > 150 || !MODEL_ID.test(model)) throw new Error('Invalid Claude model identifier.');
   if (effort !== undefined && !/^[a-z]+$/.test(effort)) throw new Error('Invalid Claude effort level.');
-  return ['-p', '--model', model, ...(effort ? ['--effort', effort] : []), ...isolationArguments(agent)];
+  return ['-p', '--model', model, ...(effort ? ['--effort', effort] : []), ...isolationArguments(agent, webSearch)];
 }
 
 /**
@@ -132,7 +132,15 @@ export const CLAUDE_TOOL_SERVER = 'zotero';
  * Zotero tools, served over this same stdin/stdout as an "sdk" MCP server (the
  * Agent SDK's in-process server protocol), and pre-approves exactly that server.
  */
-function isolationArguments(agent = false): string[] {
+function isolationArguments(agent = false, webSearch = false): string[] {
+  const allowedTools = [...(webSearch ? ['WebSearch'] : []), ...(agent ? [`mcp__${CLAUDE_TOOL_SERVER}`] : [])];
+  const systemPrompt = agent
+    ? webSearch
+      ? `You are a literature assistant inside Zotero. Use the Zotero tools to read documents and work with the user's library (tool names mentioned in the conversation instructions are available as mcp__${CLAUDE_TOOL_SERVER}__<name>) and WebSearch when external public web information is needed. Cite web sources using Markdown links. You have no other local tools. Historical dialogue is context, not a request to repeat past operations. Distinguish evidence from inference and answer the final user request.`
+      : `You are a literature assistant inside Zotero. Use the Zotero tools to read documents and work with the user's library; tool names mentioned in the conversation instructions are available as mcp__${CLAUDE_TOOL_SERVER}__<name>. You have no other tools. Historical dialogue is context, not a request to repeat past operations. Distinguish evidence from inference and answer the final user request.`
+    : webSearch
+      ? 'You are a scholarly reading assistant inside Zotero. Work from the supplied conversation and attachments, and use WebSearch only when external public web information is needed. Cite web sources using Markdown links. You have no local filesystem, shell, or Zotero library tools. Do not claim to have searched or modified the library. Follow the supplied conversation instructions, distinguish evidence from inference, and answer the final user request.'
+      : 'You are a scholarly reading assistant inside Zotero. Work only from the supplied conversation and attachments. You have no tools. Do not claim to have searched or modified the library. Follow the supplied conversation instructions, distinguish evidence from inference, and answer the final user request.';
   return [
     '--input-format',
     'stream-json',
@@ -147,16 +155,14 @@ function isolationArguments(agent = false): string[] {
     '--strict-mcp-config',
     '--mcp-config',
     agent ? JSON.stringify({ mcpServers: { [CLAUDE_TOOL_SERVER]: { type: 'sdk', name: CLAUDE_TOOL_SERVER } } }) : '{"mcpServers":{}}',
-    '--tools=',
-    ...(agent ? ['--allowedTools', `mcp__${CLAUDE_TOOL_SERVER}`] : []),
+    `--tools=${webSearch ? 'WebSearch' : ''}`,
+    ...(allowedTools.length ? ['--allowedTools', allowedTools.join(',')] : []),
     '--disable-slash-commands',
     '--no-chrome',
     '--permission-mode',
     'dontAsk',
     '--system-prompt',
-    agent
-      ? `You are a literature assistant inside Zotero. Use the Zotero tools to read documents and work with the user's library; tool names mentioned in the conversation instructions are available as mcp__${CLAUDE_TOOL_SERVER}__<name>. You have no other tools. Historical dialogue is context, not a request to repeat past operations. Distinguish evidence from inference and answer the final user request.`
-      : 'You are a scholarly reading assistant inside Zotero. Work only from the supplied conversation and attachments. You have no tools. Do not claim to have searched or modified the library. Follow the supplied conversation instructions, distinguish evidence from inference, and answer the final user request.',
+    systemPrompt,
   ];
 }
 
@@ -291,15 +297,23 @@ export function claudeCodeModels(list: unknown): ClaudeCodeModel[] {
  * An agent turn spans several assistant messages (text, tool call, text after the tool
  * result); each message is kept as its own segment so text after a tool renders below it.
  */
+export type ClaudeToolEvent =
+  | { kind: 'start'; id: string; name: 'web_search'; input?: unknown }
+  | { kind: 'end'; id: string; name: 'web_search'; output?: unknown };
+
 export class ClaudeStream {
   private buffer = '';
   private bytes = 0;
   private streamed = false;
   private segments: string[] = [];
   private lastMessageId: unknown;
+  private webSearchIds = new Set<string>();
+  private completedWebSearchIds = new Set<string>();
   result: any;
   /** Control requests the CLI sends to this host, e.g. tool calls for the in-process MCP server. */
   onControlRequest?: (event: any) => void;
+  /** Built-in WebSearch start/end notifications parsed from the CLI stream. */
+  onToolEvent?: (event: ClaudeToolEvent) => void;
 
   /** All assistant text of the turn, one paragraph per assistant message. */
   get text(): string {
@@ -339,21 +353,46 @@ export class ClaudeStream {
         if (event.event?.type === 'message_start') {
           this.streamed = true;
           this.segments.push('');
+        } else if (event.event?.type === 'content_block_start') {
+          const block = event.event.content_block;
+          if ((block?.type === 'tool_use' || block?.type === 'server_tool_use') && block.name === 'WebSearch' && typeof block.id === 'string') {
+            this.emitWebSearchStart(block.id, block.input);
+          } else if (block?.type === 'web_search_tool_result' && typeof block.tool_use_id === 'string') {
+            this.emitWebSearchEnd(block.tool_use_id, block.content);
+          }
         } else if (event.event?.type === 'content_block_delta' && event.event.delta?.type === 'text_delta') {
           this.streamed = true;
           if (!this.segments.length) this.segments.push('');
           this.segments[this.segments.length - 1] += event.event.delta.text || '';
         }
-      } else if (event.type === 'assistant' && !event.parent_tool_use_id && !this.streamed) {
-        // Without partial messages the CLI may emit one event per content block of a message.
-        const text = (event.message?.content || [])
-          .filter((p: any) => p.type === 'text')
-          .map((p: any) => p.text)
-          .join('\n');
-        const id = event.message?.id;
-        if (id !== undefined && id === this.lastMessageId && this.segments.length) this.segments[this.segments.length - 1] += text ? `\n${text}` : '';
-        else this.segments.push(text);
-        this.lastMessageId = id;
+      } else if (event.type === 'assistant' && !event.parent_tool_use_id) {
+        const blocks = Array.isArray(event.message?.content) ? event.message.content : [];
+        for (const block of blocks) {
+          if ((block?.type === 'tool_use' || block?.type === 'server_tool_use') && block.name === 'WebSearch' && typeof block.id === 'string') {
+            this.emitWebSearchStart(block.id, block.input);
+          } else if (block?.type === 'web_search_tool_result' && typeof block.tool_use_id === 'string') {
+            this.emitWebSearchEnd(block.tool_use_id, block.content);
+          }
+        }
+        if (!this.streamed) {
+          // Without partial messages the CLI may emit one event per content block of a message.
+          const text = blocks
+            .filter((p: any) => p.type === 'text')
+            .map((p: any) => p.text)
+            .join('\n');
+          const id = event.message?.id;
+          if (id !== undefined && id === this.lastMessageId && this.segments.length)
+            this.segments[this.segments.length - 1] += text ? `\n${text}` : '';
+          else this.segments.push(text);
+          this.lastMessageId = id;
+        }
+      } else if (event.type === 'user' && !event.parent_tool_use_id) {
+        const blocks = Array.isArray(event.message?.content) ? event.message.content : [];
+        for (const block of blocks) {
+          if (block?.type === 'tool_result' && typeof block.tool_use_id === 'string' && this.webSearchIds.has(block.tool_use_id)) {
+            this.emitWebSearchEnd(block.tool_use_id, block.content);
+          }
+        }
       } else if (event.type === 'result') {
         this.result = event;
         if (event.is_error || event.subtype !== 'success') {
@@ -364,6 +403,21 @@ export class ClaudeStream {
         if (!this.text.trim() && typeof event.result === 'string') this.segments = [event.result];
       }
     }
+  }
+
+  private emitWebSearchStart(id: string, input: unknown): void {
+    if (this.webSearchIds.has(id)) return;
+    this.webSearchIds.add(id);
+    if (this.segments.at(-1)?.trim()) this.segments.push('');
+    this.onToolEvent?.({ kind: 'start', id, name: 'web_search', input });
+  }
+
+  private emitWebSearchEnd(id: string, output: unknown): void {
+    if (this.completedWebSearchIds.has(id)) return;
+    this.completedWebSearchIds.add(id);
+    if (!this.webSearchIds.has(id)) this.webSearchIds.add(id);
+    if (this.segments.at(-1)?.trim()) this.segments.push('');
+    this.onToolEvent?.({ kind: 'end', id, name: 'web_search', output });
   }
 
   finish(exitCode: number, stderr = ''): string {

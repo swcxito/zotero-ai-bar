@@ -1,7 +1,15 @@
 import type { ModelMessage } from 'ai';
 import type { Session, TokenUsage } from '../chatManager';
 import { normalizeTranslationResultCandidate, type TranslationRequestMeta } from '../../utils/translation';
-import { onLLMStreamStartV2, onLLMStreamUpdateV2, onLLMStreamEndV2, onLLMStreamErrorV2, onTranslationResultV2 } from '../chatUI';
+import {
+  onLLMStreamStartV2,
+  onLLMStreamUpdateV2,
+  onLLMStreamEndV2,
+  onLLMStreamErrorV2,
+  onToolCallEndV2,
+  onToolCallStartV2,
+  onTranslationResultV2,
+} from '../chatUI';
 import { getPref } from '../../utils/prefs';
 import { buildClaudeInput, claudeCodeModelSelection, claudeEffort, redactClaudeError } from './protocol';
 import { runClaudeCode } from './runtime';
@@ -35,25 +43,40 @@ export async function streamClaudeCode(
     // after a tool call renders below that tool's card. Before a tool card is
     // added, the text written so far is rendered in full (streaming renders are throttled).
     let unflushed: { fullText: string; segmentText: string } | undefined;
-    const server = agent
-      ? zoteroToolServer(session, signal, messages, async () => {
-          const pending = unflushed;
-          unflushed = undefined;
-          if (pending?.segmentText.trim() && !signal?.aborted) await onLLMStreamUpdateV2({ session, ...pending, force: true });
-        })
-      : undefined;
+    let segmented = agent;
+    const flushBeforeTool = async () => {
+      const pending = unflushed;
+      unflushed = undefined;
+      if (pending?.segmentText.trim() && !signal?.aborted) await onLLMStreamUpdateV2({ session, ...pending, force: true });
+    };
+    const server = agent ? zoteroToolServer(session, signal, messages, flushBeforeTool) : undefined;
     const result = await runClaudeCode(
       model,
       buildClaudeInput(messages, !!translation),
       signal,
       async (fullText, segmentText) => {
         if (translation || signal?.aborted) return;
-        if (!agent) return onLLMStreamUpdateV2({ session, fullText });
         unflushed = { fullText, segmentText };
+        if (!segmented) return onLLMStreamUpdateV2({ session, fullText });
         if (segmentText.trim()) await onLLMStreamUpdateV2({ session, fullText, segmentText });
       },
       effort,
-      server
+      server,
+      {
+        webSearch: !translation,
+        onToolEvent: translation
+          ? undefined
+          : async (event) => {
+              if (signal?.aborted) return;
+              segmented = true;
+              if (event.kind === 'start') {
+                await flushBeforeTool();
+                if (!signal?.aborted) onToolCallStartV2(session, { toolCallId: event.id, toolName: event.name, input: event.input ?? {} });
+              } else {
+                onToolCallEndV2(session, { toolCallId: event.id, toolName: event.name, output: event.output ?? {} });
+              }
+            },
+      }
     );
     if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
     // After a CLI upgrade the aliases point at new versions; update the menu names in the background.
@@ -78,7 +101,7 @@ export async function streamClaudeCode(
       const normalized = normalizeTranslationResultCandidate(parsed, translation.selectedText);
       if (!normalized) throw new Error('Claude Code returned an incomplete translation. Please retry.');
       onTranslationResultV2(session, normalized);
-    } else if (!agent) await onLLMStreamUpdateV2({ session, fullText: result.text, force: true });
+    } else if (!segmented) await onLLMStreamUpdateV2({ session, fullText: result.text, force: true });
     else if (result.segment.trim()) await onLLMStreamUpdateV2({ session, fullText: result.text, segmentText: result.segment, force: true });
     onLLMStreamEndV2(session, usage);
   } catch (error) {
