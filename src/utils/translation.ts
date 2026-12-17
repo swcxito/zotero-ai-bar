@@ -191,12 +191,57 @@ export function getTranslationModelKey(params: {
 
 export const TRANSLATION_SYSTEM_PROMPT = 'You are a dedicated translation engine.';
 
-export function buildStructuredTranslationPrompt(targetLanguage: string): string {
-  return [
-    `Translate the selected content into ${targetLanguage}.`,
-    'Classify the selected content as a single word, an abbreviation/acronym, or general text.',
-    'Use the surrounding context only to disambiguate the translation.',
-  ].join('\n');
+// Reader titles may contain HTML formatting or different PDF line breaks.
+// The title is used locally for routing only, never appended to the prompt.
+function titleKey(value: string): string {
+  return value
+    .normalize('NFKC')
+    .replace(/<[^>]+>/g, '')
+    .replace(/[\s\p{P}]/gu, '')
+    .toLowerCase();
+}
+
+/** Prefer the academic prompt for prose. Short phrases still use the user's non-word model settings. */
+export function usesLexicalPrompt(selectedText: string, sourceLabel?: string): boolean {
+  const text = selectedText.trim();
+  if (!text || text.length > 100) return false;
+  if (sourceLabel && titleKey(text) === titleKey(sourceLabel)) return false;
+  if (isSingleWordSelection(text) || /^(?:[A-Za-z]\.){2,}$/.test(text)) return true;
+
+  // Allow a soft PDF line wrap, but not paragraph breaks, lists or sentence punctuation.
+  if (/\n\s*\n|[。！？?!；;：:，、,•▪]|\.(?:\s|$)|^[-*]\s/u.test(text)) return false;
+  const words = text.split(/\s+/u);
+  if (words.length > 6 || !/\p{L}/u.test(text)) return false;
+  if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text)) {
+    return text.length <= 12 && !/本文|本研究|表明|发现|我们|可以|随着|了$/.test(text);
+  }
+  // Catch short clauses even when the selection ends just before the full stop.
+  return !/^(?:we|they|it|this study)\b|\b(?:is|are|was|were|has|have|had|does|did|can|could|may|might|will|would|should|must)\b/iu.test(text);
+}
+
+export function buildStructuredTranslationPrompt(targetLanguage: string, selectedText: string, sourceLabel?: string): string {
+  if (usesLexicalPrompt(selectedText, sourceLabel)) {
+    return `将选区译为 ${targetLanguage}，上下文只用于判定义项和词性。
+单词的 translatedText 只写该词在原句中的简明对译，不带入相邻词的含义。先判断它在固定搭配或专业术语中的作用，必要时在 explanation 中说明整个搭配的译法。主释义与解释须一致。给出原词音标和实际词性，其他常用义放入 otherMeanings，不重复主释义。
+缩写优先采用文中给出的全称，否则按学科和搭配判断。证据不足时明确标注不确定性，不编造唯一全称。
+多词短语按 text 整体翻译，只给出选区对应的自然译法，保留修饰关系。遵循指定输出格式。`;
+  }
+
+  return `将选中内容译为 ${targetLanguage}。只翻译选区，上下文仅用于消歧。先理解完整语义，再按目标语言的学术表达习惯组织译文，做到准确、通顺、简洁。
+
+【选义与术语】
+根据学科、研究对象和搭配确定词义。固定搭配整体理解，复合术语先找中心词，再辨明修饰关系，区分实体、工艺、属性及作用对象。采用本领域通行译名，同一概念保持一致。
+正文中的缩写沿用原文。选区未给出全称时，保留缩写，不自行补全。仅当单独选中缩写时，结合上下文提供全称和释义，无法确定时明确说明。
+
+【句式转换】
+先找主干，理清动作的主体、对象、指代及条件范围，再决定语序和分句。
+英译汉时，将表示动作的抽象名词或介词结构适当转为动词。长定语和插入成分可拆成分句，条件、原因可放在对应结果之前。并列讨论多个对象或阶段时，让各自的条件、现象和解释相互对应。被动句可转为主动句或无主句，减少连续的“的”和“对……进行……”。
+汉译英时，先确定主语和核心谓语。无主句可用研究对象作主语，根据表达重心选择语态。将联系紧密的短句用从句或非谓语结构衔接，区分已完成的实验与一般规律，选用恰当时态。
+只补出语义明确且译文必需的成分，省去重复表达，保留定义、对比和限定信息。正反转换时核对否定范围。
+
+【校核】
+保持推测、相关和因果的区别。核对比较基准、变化量与最终值、数值、单位、公式和引用。保留段落和列表层级，修复明确的 PDF 断词和异常换行。
+单词给出符合语境的简明释义，短语整体翻译，标题凝练并保留研究范围。遵循指定输出格式，正文译文不附解释或分析。`;
 }
 
 /**

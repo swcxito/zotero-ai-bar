@@ -841,7 +841,7 @@ export class ChatManager {
       ...params,
       sessionId,
       sessionKind,
-      userPrompt: buildStructuredTranslationPrompt(params.targetLanguage),
+      userPrompt: buildStructuredTranslationPrompt(params.targetLanguage, selectedText, params.sourceLabel),
       translationRequest: {
         selectedText,
         targetLanguage: params.targetLanguage,

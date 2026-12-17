@@ -1,5 +1,5 @@
 import { assert } from 'chai';
-import { getTranslationModelKey, isSingleWordSelection } from '../src/utils/translation';
+import { buildStructuredTranslationPrompt, getTranslationModelKey, isSingleWordSelection, usesLexicalPrompt } from '../src/utils/translation';
 
 describe('translation routing', function () {
   describe('single-word detection', function () {
@@ -27,6 +27,52 @@ describe('translation routing', function () {
       for (const text of ['two words', 'word.', '123', 'hello!', 'ภาษา!', '🙂']) {
         assert.isFalse(isSingleWordSelection(text), text);
       }
+    });
+  });
+
+  describe('translation prompt selection', function () {
+    it('routes words, abbreviations and short technical phrases to dictionary instructions', function () {
+      for (const text of [
+        'yield',
+        'ORX',
+        'μLED',
+        'U.S.',
+        'current-integrating summer',
+        'line of sight',
+        'injection of holes',
+        'series\nresistance',
+        '光致发光量子产率',
+      ]) {
+        assert.isTrue(usesLexicalPrompt(text), text);
+      }
+    });
+
+    it('routes prose, lists and titles to academic instructions', function () {
+      for (const text of [
+        'Gain increases.',
+        'The results are consistent',
+        'We measured gain',
+        '本文研究了光接收机',
+        '温度升高。',
+        'A\n\nB',
+        '• gain\n• loss',
+        'A review on high-resolution CMOS delay lines',
+      ]) {
+        assert.isFalse(usesLexicalPrompt(text), text);
+      }
+      assert.isFalse(usesLexicalPrompt('Optical\nReceivers', '<i>Optical</i> receivers'));
+      assert.isTrue(usesLexicalPrompt('optical receivers', 'A study of optical receivers'));
+    });
+
+    it('substitutes the target language without copying the source or title into instructions', function () {
+      const lexical = buildStructuredTranslationPrompt('日本語', 'ORX', 'Receiver design');
+      const academic = buildStructuredTranslationPrompt('zh-CN', 'Receiver design', 'Receiver design');
+      assert.include(lexical, 'otherMeanings');
+      assert.include(lexical, '日本語');
+      assert.notInclude(lexical, 'ORX');
+      assert.include(academic, '句式转换');
+      assert.include(academic, 'zh-CN');
+      assert.notInclude(academic, 'Receiver design');
     });
   });
 
