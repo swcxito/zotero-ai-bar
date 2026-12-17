@@ -151,7 +151,8 @@ describe('Codex in isolated Zotero', function () {
       assert.equal(claudeAction.parentElement, claudePanel.parentElement);
       assert.equal(claudeAction.className, disconnect.className);
 
-      connectAgy.dispatchEvent(new dialog!.MouseEvent('mouseenter'));
+      // Simulate pointer travel between buttons so the layout-shift guard sees a real move.
+      connectAgy.dispatchEvent(new dialog!.MouseEvent('mouseenter', { clientX: 100 }));
       assert.equal(connect.dataset.expanded, 'false');
       assert.equal(connectAgy.dataset.expanded, 'true');
       assert.equal(selectClaude.dataset.expanded, 'false');
@@ -165,7 +166,7 @@ describe('Codex in isolated Zotero', function () {
         claudeAttempts++;
       };
       claudeCheck.addEventListener('click', interceptClaudeCheck, { capture: true });
-      selectClaude.dispatchEvent(new dialog!.MouseEvent('mouseenter'));
+      selectClaude.dispatchEvent(new dialog!.MouseEvent('mouseenter', { clientX: 160 }));
       assert.equal(selectClaude.dataset.expanded, 'true');
       assert.equal(connectAgy.dataset.expanded, 'false');
       selectClaude.click();
