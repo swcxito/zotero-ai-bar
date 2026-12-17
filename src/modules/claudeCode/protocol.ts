@@ -24,6 +24,8 @@ export function claudeEnvironment(inherited: Record<string, string>): Record<str
   const allowed = new Set([
     'path',
     'home',
+    // The CLI reports a macOS login as signed out without it.
+    'user',
     'userprofile',
     'systemroot',
     'windir',

@@ -137,6 +137,7 @@ test('isolates execution without disabling official subscription authentication'
   assert.throws(() => claudeArguments('sonnet --bad'), /Invalid/);
   const env = claudeEnvironment({
     HOME: '/user',
+    USER: 'user',
     PATH: '/bin',
     HTTPS_PROXY: 'http://proxy',
     ANTHROPIC_API_KEY: 'key',
@@ -144,7 +145,7 @@ test('isolates execution without disabling official subscription authentication'
     CLAUDE_CODE_OAUTH_TOKEN: 'token',
     CLAUDECODE: '1',
   });
-  assert.deepEqual(env, { HOME: '/user', PATH: '/bin', HTTPS_PROXY: 'http://proxy' });
+  assert.deepEqual(env, { HOME: '/user', USER: 'user', PATH: '/bin', HTTPS_PROXY: 'http://proxy' });
 });
 
 test('publishes the versions the CLI reports for each alias, without listing default twice', () => {
