@@ -160,6 +160,13 @@ export function disableConfiguredMcp(config: Record<string, unknown>): Record<st
   return overrides;
 }
 
+/**
+ * Features use their dedicated flags: since Codex 0.178.0 the runtime exits at startup when `-c`
+ * names a feature missing from its config schema, even one printed by `codex features list`.
+ */
 export function policyArguments(policy: Record<string, unknown>): string[] {
-  return Object.entries(policy).flatMap(([key, value]) => ['-c', `${key}=${JSON.stringify(value)}`]);
+  const prefix = 'features.';
+  return Object.entries(policy).flatMap(([key, value]) =>
+    key.startsWith(prefix) ? [value ? '--enable' : '--disable', key.slice(prefix.length)] : ['-c', `${key}=${JSON.stringify(value)}`]
+  );
 }

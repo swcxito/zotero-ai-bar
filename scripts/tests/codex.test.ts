@@ -89,9 +89,11 @@ describe('Codex components', function () {
       assert.equal(policy.web_search, 'live');
       assert.equal(policy.sandbox_mode, 'read-only');
       assert.equal(policy.cli_auth_credentials_store, 'file');
-      assert.include(policyArguments(policy), 'features.shell_tool=false');
-      assert.include(policyArguments(policy), 'features.code_mode=true');
-      assert.include(policyArguments(policy), 'features.code_mode_host=true');
+      const args = policyArguments(policy).join(' ');
+      assert.include(args, '--disable shell_tool');
+      assert.include(args, '--enable code_mode');
+      assert.include(args, '--enable code_mode_host');
+      assert.notInclude(args, 'features.');
     });
 
     it('accepts versions at or above the audited minimum and rejects older versions', function () {
