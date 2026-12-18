@@ -1,6 +1,8 @@
 import type { ModelMessage } from 'ai';
 import { createCheckpointMessage, type ContextCheckpoint } from './contextCompaction';
 import { sanitizeCodexBinding, type CodexBinding } from './codex/policy';
+import type { TokenCounts } from './chatManager';
+import { persistedTokenCounts } from '../utils/tokenUsage';
 
 export type ConversationScope = `article:${number}` | 'global-agent';
 
@@ -11,6 +13,8 @@ export interface PersistedTurn {
   referenceText?: string;
   assistantMarkdown: string;
   sourceLabel?: string;
+  /** Token counts of the reply, so its usage badge is drawn again when the chat is reopened. */
+  usage?: TokenCounts;
 }
 
 export interface PersistedTextMessage {
@@ -271,7 +275,12 @@ function sanitizeConversation(value: any): PersistedConversation | undefined {
   const lastMessageAt = typeof value.lastMessageAt === 'number' ? value.lastMessageAt : createdAt;
   const updatedAt = typeof value.updatedAt === 'number' && Number.isFinite(value.updatedAt) ? Math.max(value.updatedAt, lastMessageAt) : undefined;
   const favorite = value.favorite === true;
-  const turns = Array.isArray(value.turns) ? value.turns.filter(isTurn) : [];
+  const turns = Array.isArray(value.turns)
+    ? value.turns.filter(isTurn).map(({ usage, ...turn }: PersistedTurn) => {
+        const counts = persistedTokenCounts(usage);
+        return counts ? { ...turn, usage: counts } : turn;
+      })
+    : [];
   const itemKey = value.kind === 'article' && typeof value.itemKey === 'string' && value.itemKey.trim() ? value.itemKey.trim() : undefined;
   const libraryType = value.kind === 'article' && (value.libraryType === 'user' || value.libraryType === 'group') ? value.libraryType : undefined;
   const groupId = value.kind === 'article' && libraryType === 'group' && typeof value.groupId === 'number' ? value.groupId : undefined;
