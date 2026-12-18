@@ -3,9 +3,13 @@
 This change adds an independent `claude-code-local` provider to Zotero AI Bar.
 It runs the user's unmodified, separately installed official Claude Code CLI.
 Sign in using the official CLI's own authentication flow. AI Bar does not read,
-copy, store or exchange OAuth tokens. This adapter checks for a `claude.ai`
-login and does not fall back to API-key billing. Claude's own subscription
-limits and any extra usage settings still apply.
+copy, store or exchange OAuth tokens. By default, this adapter checks for a
+`claude.ai` login and does not fall back to API-key billing. Users who have
+already configured a third-party endpoint, API key, Bedrock/Vertex/Foundry, or
+custom model mapping in `~/.claude/settings.json` or their CLI environment can
+opt in via **Allow existing third-party / custom CLI settings** in Runtime
+settings (disabled by default). Claude's own subscription limits, third-party
+billing, and any extra usage settings still apply.
 
 ## Requirements
 
@@ -96,9 +100,17 @@ Agent mode gives the model AI Bar's own Zotero tools (`ask_user`, `grep`,
 - Built-in tools, discovered MCP servers, hooks, slash commands, Chrome
   integration and auto memory are disabled for these reading requests.
 - `--bare` is deliberately not used: it disables subscription authentication.
-- The adapter does not inherit API keys or provider overrides. Login remains
-  managed by the official CLI. Normal OS, proxy, CA and Claude config-directory
-  environment variables are retained.
+- By default, the adapter does not inherit API keys or provider overrides and
+  passes `--setting-sources=`. Login remains managed by the official CLI. Normal
+  OS, proxy, CA and Claude config-directory environment variables are retained.
+- When **Allow existing third-party / custom CLI settings** is explicitly
+  enabled (`claudeCode.allowCustomSettings`), AI Bar switches to
+  `--setting-sources=user`, forwards inherited Claude/cloud provider environment
+  variables (`ANTHROPIC_*`, `CLAUDE_CODE_*`, `AWS_*`, `GOOGLE_*`, `AZURE_*`,
+  excluding `CLAUDECODE`), and accepts any authenticated CLI configuration
+  reported by `claude auth status --json`. Hooks, auto memory, built-in
+  filesystem/shell tools, slash commands, external MCP servers, and CLI session
+  persistence remain disabled.
 - Claude destination proxy settings are resolved through Zotero. HTTP/HTTPS
   proxies are supported; differing rules for the API and login destinations
   produce a diagnostic rather than silently choosing a route.

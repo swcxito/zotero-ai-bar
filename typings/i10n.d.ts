@@ -306,6 +306,7 @@ export type FluentMessageId =
   | 'subscription-cancel-connect'
   | 'subscription-check-login'
   | 'subscription-choose-program'
+  | 'subscription-claude-allow-custom-settings'
   | 'subscription-claude-description'
   | 'subscription-cli-installed'
   | 'subscription-codex-description'

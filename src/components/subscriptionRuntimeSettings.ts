@@ -6,6 +6,8 @@ interface RuntimeSettingsOptions {
   description: string;
   help?: 'codex-integration' | 'claude-code-integration';
   helpUrl?: string;
+  extra?: Node[];
+  extraBusyControls?: Array<HTMLInputElement | HTMLButtonElement>;
   checkLogin: (path: string) => void;
   install?: () => void;
   disconnectOrCancel: () => void;
@@ -72,12 +74,18 @@ export function createSubscriptionRuntimeSettings(doc: Document, win: Window, op
     Zotero.launchURL(help.href);
   });
   controls.append(check, choose, ...(install ? [install] : []), help);
-  panel.append(summary, description, status, path, controls);
+  panel.append(summary, description, status, path, ...(options.extra ?? []), controls);
 
   const end = button(`${provider}-connection-action`, '', options.disconnectOrCancel);
   end.classList.add('absolute', 'right-0', 'top-3', 'h-8');
   root.append(panel, end);
-  const busyControls: Array<HTMLInputElement | HTMLButtonElement> = [path, check, choose, ...(install ? [install] : [])];
+  const busyControls: Array<HTMLInputElement | HTMLButtonElement> = [
+    path,
+    check,
+    choose,
+    ...(install ? [install] : []),
+    ...(options.extraBusyControls ?? []),
+  ];
   return {
     root,
     panel,

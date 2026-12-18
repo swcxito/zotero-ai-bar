@@ -997,7 +997,10 @@ globalThis.__claudeSettingsFixture = {
   },
 };
 let settingsCode = stripTypeScriptTypes(await source('settings'));
-settingsCode = settingsCode.replace(/import \{ (getString|installSubscriptionCli|createSubscriptionRuntimeSettings) \} from '[^']+';/g, '');
+settingsCode = settingsCode.replace(
+  /import \{ (getString|getModelIconPath|installSubscriptionCli|createSubscriptionRuntimeSettings|CardModelRow, setCardModelName|InlineButton|Icons) \} from '[^']+';/g,
+  ''
+);
 settingsCode = settingsCode.replace(/import \{ saveV2Config[^;]+;/, 'const saveV2Config = globalThis.__claudeSettingsFixture.save;');
 settingsCode = settingsCode.replace(
   /import \{ getPref, setPref \} from '[^']+';/,
@@ -1408,4 +1411,220 @@ test('ClaudeLiveProcess clears its per-turn tool server after a turn finishes', 
   assert.equal(JSON.parse(replyLine).response.subtype, 'error');
   assert.equal(toolCalls, 0, 'previous turn tool server must not be invoked while idle');
   live.kill();
+});
+
+test('opt-in custom CLI settings allow user settings and provider env while keeping tool/hook isolation', () => {
+  const args = claudeArguments('deepseek-ai/DeepSeek-V3', undefined, false, false, true);
+  assert.ok(args.includes('--setting-sources=user'));
+  assert.ok(!args.includes('--setting-sources='));
+  assert.ok(args.includes('--tools='));
+  assert.ok(args.includes('--strict-mcp-config'));
+  assert.ok(args.includes('--no-session-persistence'));
+  assert.ok(args.includes('--disable-slash-commands'));
+  assert.ok(args.includes('--no-chrome'));
+  assert.deepEqual(JSON.parse(args[args.indexOf('--settings') + 1]), { disableAllHooks: true, autoMemoryEnabled: false });
+  assert.ok(claudeArguments('claude-3-5-sonnet@20241022', undefined, false, false, true).includes('claude-3-5-sonnet@20241022'));
+  assert.throws(() => claudeArguments('--bare', undefined, false, false, true), /Invalid/);
+  assert.ok(claudeDiscoveryArguments(true).includes('--setting-sources=user'));
+  assert.ok(!claudeDiscoveryArguments(true).includes('--model'));
+
+  const env = claudeEnvironment(
+    {
+      HOME: '/user',
+      PATH: '/bin',
+      ANTHROPIC_BASE_URL: 'https://relay.example/anthropic',
+      ANTHROPIC_AUTH_TOKEN: 'tok-123',
+      ANTHROPIC_API_KEY: 'sk-ant-123',
+      CLAUDE_CODE_USE_BEDROCK: '1',
+      AWS_REGION: 'us-east-1',
+      CLAUDECODE: '1',
+      CLAUDE_CODE_ENTRYPOINT: 'cli',
+      OPENAI_API_KEY: 'must-stay-out',
+      GITHUB_TOKEN: 'must-stay-out',
+    },
+    true
+  );
+  assert.deepEqual(env, {
+    HOME: '/user',
+    PATH: '/bin',
+    ANTHROPIC_BASE_URL: 'https://relay.example/anthropic',
+    ANTHROPIC_AUTH_TOKEN: 'tok-123',
+    ANTHROPIC_API_KEY: 'sk-ant-123',
+    CLAUDE_CODE_USE_BEDROCK: '1',
+    AWS_REGION: 'us-east-1',
+  });
+
+  assert.throws(
+    () => new ClaudeStream().push(line({ type: 'result', is_error: true, result: 'ANTHROPIC_AUTH_TOKEN=secret-token' })),
+    (error) => {
+      assert.doesNotMatch(error.message, /secret-token/);
+      return true;
+    }
+  );
+});
+
+test('opt-in custom CLI settings include custom models and label custom-mapped aliases clearly', () => {
+  const customList = [
+    {
+      value: 'default',
+      resolvedModel: 'deepseek-flash[1m]',
+      displayName: 'Default (recommended)',
+      description: 'Use the default model (currently deepseek-flash[1m])',
+      supportedEffortLevels: ['low', 'medium', 'high'],
+    },
+    {
+      value: 'opus',
+      resolvedModel: 'glm-5',
+      displayName: 'glm-5',
+      description: 'Custom Opus model',
+    },
+    {
+      value: 'sonnet',
+      resolvedModel: 'glm-4.7',
+      displayName: 'glm-4.7',
+      description: 'Custom Sonnet model',
+    },
+    {
+      value: 'haiku',
+      resolvedModel: 'glm-4.5-air',
+      displayName: 'glm-4.5-air',
+      description: 'Custom Haiku model',
+    },
+    {
+      value: 'deepseek-ai/DeepSeek-V3',
+      resolvedModel: 'deepseek-ai/DeepSeek-V3',
+      displayName: 'deepseek-ai/DeepSeek-V3',
+      description: 'Custom model',
+      supportedEffortLevels: ['low', 'high'],
+    },
+    { value: '--bad', displayName: 'bad', description: 'Custom model' },
+  ];
+  const models = claudeCodeModels(customList, true);
+  assert.deepEqual(
+    models.map((m) => [m.id, m.name]),
+    [
+      ['default', 'Claude Code · Default (deepseek-flash[1m])'],
+      ['opus', 'Claude Code · Opus (glm-5)'],
+      ['sonnet', 'Claude Code · Sonnet (glm-4.7)'],
+      ['haiku', 'Claude Code · Haiku (glm-4.5-air)'],
+      ['deepseek-ai/DeepSeek-V3', 'Claude Code · deepseek-ai/DeepSeek-V3'],
+    ]
+  );
+  assert.deepEqual(models[0].efforts, ['low', 'medium', 'high']);
+  assert.deepEqual(models[4].efforts, ['low', 'high']);
+});
+
+test('opt-in custom CLI settings allow third-party auth, pass user settings and env, and invalidate kept chat processes on toggle', async () => {
+  prefs['claudeCode.allowCustomSettings'] = true;
+  authMethod = 'oauth_token';
+  const info = await runtime.checkClaudeCode();
+  assert.equal(info.plan, 'pro');
+  assert.equal(calls.at(-1).environment.ANTHROPIC_API_KEY, 'must-not-leak');
+
+  const answer = await runtime.runClaudeCode('sonnet', 'hi\n', undefined, async () => {});
+  assert.equal(answer.text, 'answer');
+  const request = calls.find((c) => c.arguments.includes('--model'));
+  assert.ok(request.arguments.includes('--setting-sources=user'));
+  assert.equal(request.environment.ANTHROPIC_API_KEY, 'must-not-leak');
+
+  const models = await runtime.listClaudeCodeModels('/bin/claude');
+  assert.equal(models.length, 3);
+  const discovery = calls.at(-1);
+  assert.ok(discovery.arguments.includes('--setting-sources=user'));
+
+  // Toggling claudeCode.allowCustomSettings invalidates any kept live process in backend.ts.
+  const fixture = globalThis.__claudeBackendFixture;
+  globalThis.addon.data.userProviderConfigV2 = { active: { providerId: 'claude-code-local', modelId: 'sonnet' } };
+  stopClaudeLiveProcesses();
+  fixture.opens.length = 0;
+  fixture.prefs['claudeCode.allowCustomSettings'] = false;
+  const chat = session('normal');
+  fixture.onEnd = (s) => {
+    s.conversationHistory.push({ role: 'user', content: 'q' }, { role: 'assistant', content: 'done' });
+  };
+  await streamClaudeCode([{ role: 'user', content: 'q' }], chat);
+  assert.equal(fixture.opens.length, 1);
+  fixture.prefs['claudeCode.allowCustomSettings'] = true;
+  await streamClaudeCode([{ role: 'user', content: 'q' }], chat);
+  assert.equal(fixture.opens.length, 2, 'changing allowCustomSettings starts a fresh CLI process');
+  assert.ok(fixture.opens[0].dead, 'previous mode process was killed');
+  stopClaudeLiveProcesses();
+});
+
+test('custom CLI settings report non-subscription auth plan, reject loggedOut, and tolerate custom-endpoint proxy rules', async () => {
+  const originalImport = globalThis.ChromeUtils.importESModule;
+  const originalCc = globalThis.Cc;
+  const originalServices = globalThis.Services;
+  const originalComponents = globalThis.Components;
+  let authPayload = { loggedIn: true, authMethod: 'third_party', apiProvider: 'bedrock' };
+  let envVars = { HOME: '/user', ANTHROPIC_BASE_URL: 'https://relay.example/anthropic', ANTHROPIC_AUTH_TOKEN: 'tok' };
+  const resolvedUrls = [];
+  globalThis.Components = { results: { NS_ERROR_ABORT: 1 }, isSuccessCode: (s) => s === 0 };
+  globalThis.Services = { io: { newURI: (url) => ({ spec: url }) } };
+  globalThis.Cc = {
+    '@mozilla.org/network/protocol-proxy-service;1': {
+      getService: () => ({
+        proxyConfigType: 2,
+        asyncResolve: (uri, _flags, cb) => {
+          resolvedUrls.push(uri.spec);
+          if (uri.spec.includes('claude.ai')) cb.onProxyAvailable(null, null, { type: 'http', host: '127.0.0.1', port: 9999 }, 0);
+          else cb.onProxyAvailable(null, null, { type: 'http', host: '127.0.0.1', port: 7890 }, 0);
+          return { cancel: () => {} };
+        },
+      }),
+    },
+  };
+  globalThis.ChromeUtils.importESModule = (...args) => {
+    const mod = originalImport(...args);
+    return {
+      ...mod,
+      Subprocess: {
+        ...mod.Subprocess,
+        getEnvironment: () => envVars,
+        call: async (options) => {
+          const child = await mod.Subprocess.call(options);
+          if (options.arguments.includes('auth')) {
+            let sent = false;
+            child.stdout = {
+              readString: async () => {
+                if (sent) return '';
+                sent = true;
+                return JSON.stringify(authPayload);
+              },
+            };
+          }
+          return child;
+        },
+      },
+    };
+  };
+  try {
+    prefs['claudeCode.allowCustomSettings'] = true;
+    const bedrock = await runtime.checkClaudeCode();
+    assert.equal(bedrock.plan, 'bedrock');
+
+    authPayload = { loggedIn: true, authMethod: 'oauth_token', apiProvider: 'firstParty' };
+    const oauth = await runtime.checkClaudeCode();
+    assert.equal(oauth.plan, 'oauth_token');
+
+    await runtime.runClaudeCode('sonnet', 'hi\n', undefined, async () => {});
+    assert.deepEqual(resolvedUrls, ['https://relay.example/anthropic']);
+    assert.equal(calls.at(-1).environment.HTTPS_PROXY, 'http://127.0.0.1:7890');
+
+    // Without ANTHROPIC_BASE_URL in process env, custom mode resolves api.anthropic.com without failing on claude.ai PAC mismatch.
+    resolvedUrls.length = 0;
+    envVars = { HOME: '/user' };
+    await runtime.runClaudeCode('sonnet', 'hi\n', undefined, async () => {});
+    assert.deepEqual(resolvedUrls, ['https://api.anthropic.com/']);
+    assert.equal(calls.at(-1).environment.HTTPS_PROXY, 'http://127.0.0.1:7890');
+
+    // Unauthenticated CLI still fails even when custom settings are enabled.
+    authPayload = { loggedIn: false, authMethod: 'none', apiProvider: 'firstParty' };
+    await assert.rejects(runtime.checkClaudeCode(), /not configured or signed in/i);
+  } finally {
+    globalThis.ChromeUtils.importESModule = originalImport;
+    globalThis.Cc = originalCc;
+    globalThis.Services = originalServices;
+    globalThis.Components = originalComponents;
+  }
 });

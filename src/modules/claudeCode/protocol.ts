@@ -15,12 +15,24 @@ export function redactClaudeError(value: string): string {
   return value
     .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')
     .replace(/\bsk-[\w-]+/g, '[redacted]')
-    .replace(/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|password|secret)\s*[=:]\s*)[^\s,;]+/gi, '$1[redacted]')
+    .replace(/((?:api[_-]?key|auth[_-]?token|access[_-]?token|refresh[_-]?token|password|secret)\s*[=:]\s*)[^\s,;]+/gi, '$1[redacted]')
     .slice(0, 800);
 }
 
-/** Preserve the user's CLI environment and login; expose only normal OS/proxy variables. */
-export function claudeEnvironment(inherited: Record<string, string>): Record<string, string> {
+const CUSTOM_CLAUDE_ENV_EXCLUDED = new Set(['claudecode', 'claude_code_entrypoint']);
+const CUSTOM_CLAUDE_ENV_PATTERNS = [
+  /^anthropic_/,
+  /^claude_code_/,
+  /^aws_/,
+  /^google_application_credentials$/,
+  /^google_cloud_/,
+  /^cloud_ml_region$/,
+  /^vertex_/,
+  /^azure_/,
+];
+
+/** Preserve the user's CLI environment and login; expose only normal OS/proxy variables unless custom CLI settings are enabled. */
+export function claudeEnvironment(inherited: Record<string, string>, allowCustomSettings = false): Record<string, string> {
   const allowed = new Set([
     'path',
     'home',
@@ -45,7 +57,14 @@ export function claudeEnvironment(inherited: Record<string, string>): Record<str
     'node_extra_ca_certs',
     'claude_config_dir',
   ]);
-  return Object.fromEntries(Object.entries(inherited).filter(([key]) => allowed.has(key.toLowerCase())));
+  return Object.fromEntries(
+    Object.entries(inherited).filter(([key]) => {
+      const lower = key.toLowerCase();
+      if (allowed.has(lower)) return true;
+      if (!allowCustomSettings || CUSTOM_CLAUDE_ENV_EXCLUDED.has(lower)) return false;
+      return CUSTOM_CLAUDE_ENV_PATTERNS.some((pattern) => pattern.test(lower));
+    })
+  );
 }
 
 /**
@@ -119,13 +138,13 @@ export const REQUIRED_CLAUDE_FLAGS = [
   '--no-chrome',
 ];
 
-/** Model ids are CLI aliases ("opus", "sonnet[1m]") or full model names. */
-const MODEL_ID = /^[a-zA-Z0-9._:[\]-]+$/;
+/** Model ids are CLI aliases ("opus", "sonnet[1m]") or full/third-party model names. */
+const MODEL_ID = /^[a-zA-Z0-9][a-zA-Z0-9._/:@[\]-]*$/;
 
-export function claudeArguments(model: string, effort?: string, agent = false, webSearch = false): string[] {
+export function claudeArguments(model: string, effort?: string, agent = false, webSearch = false, allowCustomSettings = false): string[] {
   if (!model || model.length > 150 || !MODEL_ID.test(model)) throw new Error('Invalid Claude model identifier.');
   if (effort !== undefined && !/^[a-z]+$/.test(effort)) throw new Error('Invalid Claude effort level.');
-  return ['-p', '--model', model, ...(effort ? ['--effort', effort] : []), ...isolationArguments(agent, webSearch)];
+  return ['-p', '--model', model, ...(effort ? ['--effort', effort] : []), ...isolationArguments(agent, webSearch, allowCustomSettings)];
 }
 
 /**
@@ -137,8 +156,8 @@ export function claudeEffort(efforts: string[], desired: string | undefined): st
 }
 
 /** Same isolation as a request, without --model, so the model list is the account's own. */
-export function claudeDiscoveryArguments(): string[] {
-  return ['-p', ...isolationArguments()];
+export function claudeDiscoveryArguments(allowCustomSettings = false): string[] {
+  return ['-p', ...isolationArguments(false, false, allowCustomSettings)];
 }
 
 /** In-process MCP server name; the model sees its tools as mcp__zotero__<tool>. */
@@ -152,7 +171,7 @@ export const CLAUDE_TOOL_SERVER = 'zotero';
  * Zotero tools, served over this same stdin/stdout as an "sdk" MCP server (the
  * Agent SDK's in-process server protocol), and pre-approves exactly that server.
  */
-function isolationArguments(agent = false, webSearch = false): string[] {
+function isolationArguments(agent = false, webSearch = false, allowCustomSettings = false): string[] {
   const allowedTools = [...(webSearch ? ['WebSearch'] : []), ...(agent ? [`mcp__${CLAUDE_TOOL_SERVER}`] : [])];
   const systemPrompt = agent
     ? webSearch
@@ -169,7 +188,7 @@ function isolationArguments(agent = false, webSearch = false): string[] {
     '--verbose',
     '--include-partial-messages',
     '--no-session-persistence',
-    '--setting-sources=',
+    allowCustomSettings ? '--setting-sources=user' : '--setting-sources=',
     '--settings',
     JSON.stringify({ disableAllHooks: true, autoMemoryEnabled: false }),
     '--strict-mcp-config',
@@ -273,7 +292,7 @@ const INITIALIZE_REQUEST_ID = 'zaibar-models';
 export const CLAUDE_INITIALIZE_REQUEST = claudeInitializeRequest(INITIALIZE_REQUEST_ID);
 
 /** Returns the model list from the initialize response, or undefined for any other stream line. */
-export function claudeModelsFromLine(line: string): ClaudeCodeModel[] | undefined {
+export function claudeModelsFromLine(line: string, allowCustomSettings = false): ClaudeCodeModel[] | undefined {
   if (!line.trim()) return undefined;
   let event: any;
   try {
@@ -283,7 +302,7 @@ export function claudeModelsFromLine(line: string): ClaudeCodeModel[] | undefine
   }
   if (event?.type !== 'control_response' || event.response?.request_id !== INITIALIZE_REQUEST_ID) return undefined;
   if (event.response.subtype !== 'success') throw new Error(redactClaudeError(String(event.response.error || 'Claude Code could not list models.')));
-  return claudeCodeModels(event.response.response?.models);
+  return claudeCodeModels(event.response.response?.models, allowCustomSettings);
 }
 
 /**
@@ -292,20 +311,33 @@ export function claudeModelsFromLine(line: string): ClaudeCodeModel[] | undefine
  * "default" is the account's recommended model and is published under its own
  * alias ("sonnet"), so it is not listed twice.
  */
-export function claudeCodeModels(list: unknown): ClaudeCodeModel[] {
+export function claudeCodeModels(list: unknown, allowCustomSettings = false): ClaudeCodeModel[] {
   if (!Array.isArray(list)) return CLAUDE_FALLBACK_MODELS;
   const models = new Map<string, ClaudeCodeModel>();
   for (const entry of list) {
-    if (!entry || typeof entry.value !== 'string' || entry.description === 'Custom model') continue;
+    if (!entry || typeof entry.value !== 'string') continue;
+    if (entry.description === 'Custom model' && !allowCustomSettings) continue;
     const version = typeof entry.description === 'string' ? entry.description.split(' · ')[0].trim() : '';
     const named = /^[A-Za-z]+ \d/.test(version);
     let id: string = entry.value;
     const family = version.split(' ')[0].toLowerCase();
     if (id === 'default' && named && ['sonnet', 'opus', 'haiku'].includes(family)) id = family;
     if (id.length > 150 || !MODEL_ID.test(id) || models.has(id)) continue;
+    const display = String(entry.displayName || id).trim();
+    const resolved = typeof entry.resolvedModel === 'string' ? entry.resolvedModel.trim() : '';
+    let name: string;
+    if (named) {
+      name = `Claude ${version}`;
+    } else if (allowCustomSettings && id === 'default' && resolved) {
+      name = `Claude Code · Default (${resolved})`;
+    } else if (allowCustomSettings && ['opus', 'sonnet', 'haiku'].includes(id) && display && display.toLowerCase() !== id) {
+      name = `Claude Code · ${id.charAt(0).toUpperCase()}${id.slice(1)} (${display})`;
+    } else {
+      name = `Claude Code · ${display || id}`;
+    }
     models.set(id, {
       id,
-      name: named ? `Claude ${version}` : `Claude Code · ${String(entry.displayName || id)}`,
+      name,
       efforts: Array.isArray(entry.supportedEffortLevels) ? entry.supportedEffortLevels.filter((e: unknown) => typeof e === 'string') : [],
     });
   }

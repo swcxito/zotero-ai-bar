@@ -108,12 +108,16 @@ async function diagnostic(command: string, args: string[], env: Record<string, s
   }
 }
 
+function allowCustomClaudeSettings(): boolean {
+  return getPref('claudeCode.allowCustomSettings') === true;
+}
+
 /** Resolve the actual Claude destinations; do not reuse OpenAI-specific proxy resolution. */
-async function networkEnvironment(): Promise<Record<string, string>> {
-  const env = claudeEnvironment(subprocess().getEnvironment());
+async function networkEnvironment(allowCustomSettings = allowCustomClaudeSettings()): Promise<Record<string, string>> {
+  const env = claudeEnvironment(subprocess().getEnvironment(), allowCustomSettings);
   const service = Cc['@mozilla.org/network/protocol-proxy-service;1'].getService(Ci.nsIProtocolProxyService);
   const explicit = env.HTTPS_PROXY || env.https_proxy || env.ALL_PROXY || env.all_proxy;
-  if (service.proxyConfigType === 5 && explicit) return env;
+  if (service.proxyConfigType === 5 && (explicit || (allowCustomSettings && (env.HTTP_PROXY || env.http_proxy)))) return env;
   const resolve = (url: string) =>
     new Promise<string | undefined>((accept, reject) => {
       const timer = setTimeout(() => {
@@ -141,16 +145,40 @@ async function networkEnvironment(): Promise<Record<string, string>> {
         },
       } as nsIProtocolProxyCallback);
     });
+  if (allowCustomSettings) {
+    const customBaseUrl = env.ANTHROPIC_BASE_URL?.trim();
+    if (customBaseUrl && /^https?:\/\//i.test(customBaseUrl)) {
+      try {
+        const proxy = await resolve(customBaseUrl);
+        for (const key of Object.keys(env)) if (/^(https?_proxy|all_proxy)$/i.test(key)) delete env[key];
+        const proxyVar = customBaseUrl.toLowerCase().startsWith('http://') ? 'HTTP_PROXY' : 'HTTPS_PROXY';
+        return { ...env, ...(proxy ? { [proxyVar]: proxy } : {}) };
+      } catch {
+        return env;
+      }
+    }
+    try {
+      const api = await resolve('https://api.anthropic.com/');
+      for (const key of Object.keys(env)) if (/^(https?_proxy|all_proxy)$/i.test(key)) delete env[key];
+      return { ...env, ...(api ? { HTTPS_PROXY: api } : {}) };
+    } catch {
+      return env;
+    }
+  }
   const [api, auth] = await Promise.all([resolve('https://api.anthropic.com/'), resolve('https://claude.ai/')]);
   if (api !== auth) throw new Error('Claude API and login destinations need the same proxy setting for this integration.');
   for (const key of Object.keys(env)) if (/^(https?_proxy|all_proxy)$/i.test(key)) delete env[key];
   return { ...env, ...(api ? { HTTPS_PROXY: api } : {}) };
 }
 
-export async function checkClaudeCode(manual?: string, signal?: AbortSignal): Promise<{ path: string; version: string; plan: string }> {
+export async function checkClaudeCode(
+  manual?: string,
+  signal?: AbortSignal,
+  allowCustom = allowCustomClaudeSettings()
+): Promise<{ path: string; version: string; plan: string }> {
   signal?.throwIfAborted();
   const command = await findClaudeCode(manual);
-  const env = claudeEnvironment(subprocess().getEnvironment());
+  const env = claudeEnvironment(subprocess().getEnvironment(), allowCustom);
   const version = (await diagnostic(command, ['--version'], env, signal)).trim();
   if (!/Claude Code/i.test(version)) throw new Error('The selected executable is not recognized as official Claude Code.');
   const help = await diagnostic(command, ['--help'], env, signal);
@@ -161,21 +189,40 @@ export async function checkClaudeCode(manual?: string, signal?: AbortSignal): Pr
     status = JSON.parse(await diagnostic(command, ['auth', 'status', '--json'], env, signal));
   } catch {
     signal?.throwIfAborted();
-    throw new Error('Unable to check Claude Code login. Run claude and sign in with your Claude account, then retry.');
+    throw new Error(
+      allowCustom
+        ? 'Unable to check Claude Code configuration. Configure Claude Code in a terminal and verify `claude auth status --json`, then retry.'
+        : 'Unable to check Claude Code login. Run claude and sign in with your Claude account, then retry.'
+    );
   }
-  if (status.loggedIn !== true || status.authMethod !== 'claude.ai')
-    throw new Error('Sign in to the official Claude Code CLI using your Claude subscription. This provider does not use API-key billing.');
+  if (status.loggedIn !== true || (!allowCustom && status.authMethod !== 'claude.ai'))
+    throw new Error(
+      allowCustom
+        ? 'Claude Code is not configured or signed in. Sign in or configure your provider in Claude Code, then retry.'
+        : 'Sign in to the official Claude Code CLI using your Claude subscription, or enable custom CLI settings below to use your existing third-party/API configuration.'
+    );
   signal?.throwIfAborted();
   if (manual?.trim()) setPref('claudeCode.runtimePath', command);
-  return { path: command, version, plan: typeof status.subscriptionType === 'string' ? status.subscriptionType : 'Claude account' };
+  const plan =
+    typeof status.subscriptionType === 'string' && status.subscriptionType
+      ? status.subscriptionType
+      : status.authMethod === 'claude.ai'
+        ? 'Claude account'
+        : typeof status.apiProvider === 'string' && status.apiProvider && status.apiProvider !== 'firstParty'
+          ? status.apiProvider
+          : typeof status.authMethod === 'string' && status.authMethod
+            ? status.authMethod
+            : 'custom';
+  return { path: command, version, plan };
 }
 
 /** The models the official CLI offers this account (as in its /model picker). No model call is made. */
 export async function listClaudeCodeModels(command: string, signal?: AbortSignal): Promise<ClaudeCodeModel[]> {
   signal?.throwIfAborted();
-  const env = await networkEnvironment();
+  const custom = allowCustomClaudeSettings();
+  const env = await networkEnvironment(custom);
   signal?.throwIfAborted();
-  const child = await launch(command, claudeDiscoveryArguments(), env);
+  const child = await launch(command, claudeDiscoveryArguments(custom), env);
   const cancel = () => void child.kill(1000).catch(() => undefined);
   signal?.addEventListener('abort', cancel, { once: true });
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -193,7 +240,7 @@ export async function listClaudeCodeModels(command: string, signal?: AbortSignal
         const lines = buffer.split('\n');
         buffer = lines.pop() || '';
         for (const line of lines) {
-          const models = claudeModelsFromLine(line);
+          const models = claudeModelsFromLine(line, custom);
           if (models) return models;
         }
       }
@@ -239,12 +286,13 @@ export async function runClaudeCode(
 ): Promise<{ text: string; segment: string; usage: any; contextWindow?: number; path: string; version: string }> {
   if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
   const epoch = lifecycleEpoch;
-  const info = await checkClaudeCode(undefined, signal);
+  const custom = allowCustomClaudeSettings();
+  const info = await checkClaudeCode(undefined, signal, custom);
   if (epoch !== lifecycleEpoch) throw new Error('Claude Code stopped.');
-  const env = await networkEnvironment();
+  const env = await networkEnvironment(custom);
   if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
   if (epoch !== lifecycleEpoch) throw new Error('Claude Code stopped.');
-  const child = await launch(info.path, claudeArguments(model, effort, !!server, !!options?.webSearch), env);
+  const child = await launch(info.path, claudeArguments(model, effort, !!server, !!options?.webSearch, custom), env);
   if (epoch !== lifecycleEpoch) {
     void child.kill(1000).catch(() => undefined);
     children.delete(child);
@@ -403,12 +451,13 @@ export class ClaudeLiveProcess {
   ): Promise<ClaudeLiveProcess> {
     signal?.throwIfAborted();
     const epoch = lifecycleEpoch;
-    const info = await checkClaudeCode(undefined, signal);
+    const custom = allowCustomClaudeSettings();
+    const info = await checkClaudeCode(undefined, signal, custom);
     if (epoch !== lifecycleEpoch) throw new Error('Claude Code stopped.');
-    const env = await networkEnvironment();
+    const env = await networkEnvironment(custom);
     signal?.throwIfAborted();
     if (epoch !== lifecycleEpoch) throw new Error('Claude Code stopped.');
-    const child = await launch(info.path, claudeArguments(model, effort, agent, webSearch), env);
+    const child = await launch(info.path, claudeArguments(model, effort, agent, webSearch, custom), env);
     if (signal?.aborted || epoch !== lifecycleEpoch) {
       void child.kill(1000).catch(() => undefined);
       children.delete(child);

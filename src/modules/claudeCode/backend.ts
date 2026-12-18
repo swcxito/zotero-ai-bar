@@ -88,7 +88,8 @@ async function liveProcessFor(
 ): Promise<{ live: ClaudeLiveProcess; input: string }> {
   const epoch = liveProcessesEpoch;
   const system = messages[0]?.role === 'system' ? contextFingerprint(messages[0].content) : '';
-  const key = JSON.stringify([model, effort ?? '', agent, system]);
+  const allowCustom = getPref('claudeCode.allowCustomSettings') === true;
+  const key = JSON.stringify([model, effort ?? '', agent, system, allowCustom]);
   const existing = liveProcesses.get(session.id);
   if (existing?.matches(key, contextFingerprint(session.conversationHistory))) {
     // Refresh LRU recency and protect from concurrent eviction before run() starts.

@@ -108,6 +108,21 @@ describe('Codex in isolated Zotero', function () {
       assert.isNotNull(claudeCard.querySelector('#claude-code-settings input'));
       const claudePanel = claudeCard.querySelector<HTMLDetailsElement>('#claude-code-connection-panel')!;
       assert.lengthOf(claudePanel.querySelectorAll('button'), 3);
+      assert.isTrue(claudeCard.querySelector<HTMLElement>('#claude-code-connected-settings')!.hidden);
+      assert.isNotNull(claudeCard.querySelector<HTMLButtonElement>('#claude-code-refresh-models'));
+      const claudeCustomToggle = claudePanel.querySelector<HTMLInputElement>('#claude-code-allow-custom-settings')!;
+      assert.isNotNull(claudeCustomToggle);
+      assert.equal(claudeCustomToggle.type, 'checkbox');
+      const originalClaudeCustom = getPref('claudeCode.allowCustomSettings');
+      try {
+        assert.equal(claudeCustomToggle.checked, originalClaudeCustom === true);
+        claudeCustomToggle.checked = !claudeCustomToggle.checked;
+        claudeCustomToggle.dispatchEvent(new dialog!.Event('change', { bubbles: true }));
+        assert.equal(getPref('claudeCode.allowCustomSettings'), claudeCustomToggle.checked);
+      } finally {
+        setPref('claudeCode.allowCustomSettings', originalClaudeCustom === true);
+        claudeCustomToggle.checked = originalClaudeCustom === true;
+      }
       const claudeAction = claudeCard.querySelector<HTMLButtonElement>('#claude-code-connection-action')!;
 
       const connect = doc.querySelector<HTMLButtonElement>('#connect-chatgpt-button')!;

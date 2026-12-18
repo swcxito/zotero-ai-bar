@@ -245,6 +245,7 @@ subscription-choose-program = Choose executable
 subscription-cli-installed = CLI installation complete. Check login to connect.
 subscription-codex-description = Uses the local Codex CLI and reuses your ChatGPT login when available.
 subscription-claude-description = Uses the local Claude Code CLI. Sign in to Claude Code first.
+subscription-claude-allow-custom-settings = Allow existing third-party / custom CLI settings (reuses ~/.claude/settings.json and env)
 subscription-agy-card-title = Antigravity subscription
 subscription-agy-description = Uses the local Antigravity CLI (agy). Sign in via agy first.
 subscription-agy-not-logged-in = Not signed in to Antigravity
