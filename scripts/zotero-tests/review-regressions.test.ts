@@ -178,4 +178,44 @@ describe('review regressions in isolated Zotero', function () {
       navigator.dispose();
     }
   });
+
+  it('keeps the preferences model selector separated from the Edit Models button', async function () {
+    const pane = Zotero.PreferencePanes.pluginPanes.find((entry) => entry.pluginID === addon.data.config.addonID);
+    assert.isDefined(pane, 'plugin preference pane should be registered');
+    const prefWin = Zotero.Utilities.Internal.openPreferences(pane!.id);
+    assert.isNotNull(prefWin, 'preferences window should open');
+    try {
+      let container: HTMLElement | null = null;
+      let selector: HTMLSelectElement | null = null;
+      let editButton: HTMLElement | null = null;
+      for (let i = 0; i < 60; i++) {
+        const prefDoc = prefWin!.document;
+        container = prefDoc.getElementById('zaibar-model-selecter-container');
+        selector = prefDoc.getElementById('zaibar-model-selector') as HTMLSelectElement | null;
+        editButton = prefDoc.getElementById('zaibar-model-edit-button');
+        if (container && selector && editButton && editButton.getBoundingClientRect().width > 0) break;
+        await Zotero.Promise.delay(50);
+      }
+      assert.isNotNull(container);
+      assert.isNotNull(selector);
+      assert.isNotNull(editButton);
+
+      const longOption = prefWin!.document.createElement('option');
+      longOption.value = 'test::long';
+      longOption.textContent = 'Very Long Third-Party Model Name That Should Truncate Cleanly Without Pushing Or Overlapping Buttons (Provider)';
+      selector!.appendChild(longOption);
+      selector!.value = longOption.value;
+      await Zotero.Promise.delay(50);
+
+      const containerRect = container!.getBoundingClientRect();
+      const selectRect = selector!.getBoundingClientRect();
+      const buttonRect = editButton!.getBoundingClientRect();
+      assert.isAbove(selectRect.width, 40);
+      assert.isAbove(buttonRect.width, 20);
+      assert.isAtMost(selectRect.right + 4, buttonRect.left, 'model selector must not overlap Edit Models button');
+      assert.isAtMost(buttonRect.right, containerRect.right + 1, 'Edit Models button must stay within its row');
+    } finally {
+      prefWin?.close();
+    }
+  });
 });

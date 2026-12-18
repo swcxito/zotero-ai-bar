@@ -41,14 +41,19 @@
     <label>
       <html:h2 data-l10n-id="pref-model-setting" />
     </label>
-    <hbox align="center" id="__addonRef__-model-selecter-container" style="margin-top: 8px">
-      <label data-l10n-id="pref-model-select" />
-      <vbox flex="1">
-        <html:select class="select" id="__addonRef__-model-selector" style="width: 100%; min-width: 0" preference="llm.modelId">
+    <hbox align="center" id="__addonRef__-model-selecter-container" style="margin-top: 8px; gap: 8px">
+      <label data-l10n-id="pref-model-select" style="flex-shrink: 0" />
+      <vbox flex="1" style="min-width: 0">
+        <html:select
+          class="select"
+          id="__addonRef__-model-selector"
+          style="width: 100%; min-width: 0; margin: 0; box-sizing: border-box"
+          preference="llm.modelId"
+        >
           <!-- Options will be populated dynamically -->
         </html:select>
       </vbox>
-      <button id="__addonRef__-model-edit-button" data-l10n-id="pref-edit-models" />
+      <button id="__addonRef__-model-edit-button" data-l10n-id="pref-edit-models" style="margin: 0; flex-shrink: 0" />
     </hbox>
 
     <hbox align="center" style="margin: 15px 10px; gap: 10px">
@@ -312,10 +317,15 @@
         data-l10n-id="pref-use-translate-model"
         style="flex: 1"
       />
-      <label style="flex: 1">
+      <label style="flex: 1; min-width: 0">
         <label data-l10n-id="pref-translate-model-select" />
-        <vbox flex="1">
-          <html:select class="select" id="__addonRef__-translate-model-selector" style="width: 100%; min-width: 0" preference="translate.modelId">
+        <vbox flex="1" style="min-width: 0">
+          <html:select
+            class="select"
+            id="__addonRef__-translate-model-selector"
+            style="width: 100%; min-width: 0; margin: 0; box-sizing: border-box"
+            preference="translate.modelId"
+          >
             <html:option value="" data-l10n-id="pref-translate-model-default" />
           </html:select>
         </vbox>
