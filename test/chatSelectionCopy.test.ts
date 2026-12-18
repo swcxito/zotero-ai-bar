@@ -4,6 +4,8 @@ import {
   handleChatSelectionCopyShortcut,
   htmlToMarkdown,
   htmlToPlainText,
+  installChatSelectionCopyHandler,
+  registerChatSelectionCopyContainer,
   renderedElementToPlainText,
   selectionToHtml,
 } from '../src/utils/chatSelectionCopy';
@@ -187,6 +189,52 @@ describe('chat selection copy', function () {
     const handled = handleChatSelectionCopyShortcut(shortcut.event, null, () => assert.fail('must not copy'));
     assert.isFalse(handled);
     assert.isFalse(shortcut.prevented());
+  });
+
+  it('leaves Cmd+C to Zotero when focus has left a chat that still holds a selection', function () {
+    const doc = Zotero.getMainWindow().document;
+    const host = doc.createElement('div');
+    const outside = doc.createElement('button');
+    // Mount where the real side pane lives: text has to be laid out to be selectable.
+    const layoutRoot = doc.getElementById('tabs-deck')!.parentElement!;
+    host.style.cssText = 'display:block;width:200px;min-height:40px';
+    layoutRoot.append(host, outside);
+    try {
+      const shadow = host.attachShadow({ mode: 'open' });
+      const container = doc.createElement('div');
+      container.className = 'message-container';
+      container.innerHTML = '<p>earlier chat answer</p>';
+      shadow.append(container);
+      installChatSelectionCopyHandler(doc);
+      registerChatSelectionCopyContainer(container);
+      const textNode = container.querySelector('p')!.firstChild!;
+      const range = doc.createRange();
+      range.setStart(textNode, 0);
+      range.setEnd(textNode, textNode.textContent!.length);
+      doc.getSelection()!.removeAllRanges();
+      doc.getSelection()!.addRange(range);
+      const pressCopy = (target: Element) => {
+        const event = new (doc.defaultView as any).KeyboardEvent('keydown', {
+          key: 'c',
+          metaKey: true,
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+        });
+        target.dispatchEvent(event);
+        return event.defaultPrevented as boolean;
+      };
+
+      outside.focus();
+      assert.isFalse(pressCopy(outside), 'Copy elsewhere, e.g. in the PDF reader, must reach Zotero');
+
+      container.focus();
+      assert.isTrue(pressCopy(container), 'Copy inside the chat still takes the chat selection');
+    } finally {
+      doc.getSelection()?.removeAllRanges();
+      host.remove();
+      outside.remove();
+    }
   });
 
   it('does not replace native copy handling for editable controls', function () {
