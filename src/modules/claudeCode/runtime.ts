@@ -208,6 +208,16 @@ export async function listClaudeCodeModels(command: string, signal?: AbortSignal
   }
 }
 
+/** The largest context window the CLI reports in a result's per-model usage, or 0. */
+function resultContextWindow(result: any): number {
+  const modelUsages = result?.modelUsage && typeof result.modelUsage === 'object' ? Object.values(result.modelUsage) : [];
+  return modelUsages.reduce<number>(
+    (max, entry: any) =>
+      typeof entry?.contextWindow === 'number' && Number.isFinite(entry.contextWindow) && entry.contextWindow > max ? entry.contextWindow : max,
+    0
+  );
+}
+
 /**
  * With `server` (Agent mode) the CLI also gets AI Bar's Zotero tools as an in-process
  * MCP server: its tool calls arrive as control requests on stdout and are answered on
@@ -305,12 +315,7 @@ export async function runClaudeCode(
       }),
     ]);
     if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-    const modelUsages = parser.result?.modelUsage && typeof parser.result.modelUsage === 'object' ? Object.values(parser.result.modelUsage) : [];
-    const contextWindow = modelUsages.reduce<number>(
-      (max, entry: any) =>
-        typeof entry?.contextWindow === 'number' && Number.isFinite(entry.contextWindow) && entry.contextWindow > max ? entry.contextWindow : max,
-      0
-    );
+    const contextWindow = resultContextWindow(parser.result);
     return {
       text: parser.finish(status.exitCode, stderr),
       segment: parser.segment,
@@ -326,5 +331,231 @@ export async function runClaudeCode(
     signal?.removeEventListener('abort', abort);
     await child.kill(1000).catch(() => undefined);
     children.delete(child);
+  }
+}
+
+/** A kept CLI process is closed after this long without a turn; Claude's prompt cache lasts one hour. */
+const LIVE_IDLE_MS = 60 * 60 * 1000;
+
+type LiveTurn = {
+  parser: ClaudeStream;
+  signal?: AbortSignal;
+  onText: (text: string, segment: string) => Promise<void>;
+  onToolEvent?: (event: ClaudeToolEvent) => Promise<void> | void;
+  queuedToolEvents: ClaudeToolEvent[];
+  resolve: (result: { text: string; segment: string; usage: any; contextWindow?: number }) => void;
+  reject: (error: Error) => void;
+};
+
+/**
+ * One chat's Claude Code process, kept open between turns. The CLI keeps the
+ * conversation as separate messages, so each turn sends only the new user
+ * message and reads the earlier turns from the prompt cache. Any failure,
+ * cancellation or idle timeout ends the process; the next turn starts a new one
+ * and sends the whole conversation again.
+ */
+export class ClaudeLiveProcess {
+  /** History fingerprint the CLI conversation matches, set by the caller after each turn. */
+  context?: string;
+  dead = false;
+  private buffer = '';
+  private stderr = '';
+  private turn?: LiveTurn;
+  private server?: ClaudeToolServer;
+  private initialized = false;
+  private idle?: ReturnType<typeof setTimeout>;
+
+  readonly key: string;
+  readonly path: string;
+  readonly version: string;
+  private readonly agent: boolean;
+  private readonly child: any;
+
+  private constructor(key: string, path: string, version: string, agent: boolean, child: any) {
+    this.key = key;
+    this.path = path;
+    this.version = version;
+    this.agent = agent;
+    this.child = child;
+  }
+
+  static async open(key: string, model: string, effort: string | undefined, agent: boolean, webSearch: boolean): Promise<ClaudeLiveProcess> {
+    const info = await checkClaudeCode();
+    const env = await networkEnvironment();
+    const child = await launch(info.path, claudeArguments(model, effort, agent, webSearch), env);
+    const live = new ClaudeLiveProcess(key, info.path, info.version, agent, child);
+    void live.read();
+    void (async () => {
+      try {
+        for (;;) {
+          const chunk = await child.stderr.readString();
+          if (!chunk) break;
+          live.stderr = (live.stderr + chunk).slice(-64 * 1024);
+        }
+      } catch {
+        /* the exit status reports failures */
+      }
+    })();
+    live.idle = setTimeout(() => live.kill(), LIVE_IDLE_MS);
+    return live;
+  }
+
+  get busy(): boolean {
+    return !!this.turn;
+  }
+
+  /** Whether the next turn can continue here: same settings and system prompt, and the CLI holds exactly this history. */
+  matches(key: string, context: string): boolean {
+    return !this.dead && !this.turn && this.key === key && this.context === context;
+  }
+
+  kill(): void {
+    if (!this.dead) {
+      this.dead = true;
+      void this.child.kill(1000).catch(() => undefined);
+    }
+    clearTimeout(this.idle);
+    const turn = this.turn;
+    this.turn = undefined;
+    turn?.reject(new Error('Claude Code stopped.'));
+  }
+
+  run(
+    input: string,
+    signal: AbortSignal | undefined,
+    onText: (text: string, segment: string) => Promise<void>,
+    server?: ClaudeToolServer,
+    onToolEvent?: (event: ClaudeToolEvent) => Promise<void> | void
+  ): Promise<{ text: string; segment: string; usage: any; contextWindow?: number; path: string; version: string }> {
+    if (this.dead || this.turn) return Promise.reject(new Error('Claude Code process is not available.'));
+    if (signal?.aborted) return Promise.reject(new DOMException('Cancelled', 'AbortError'));
+    clearTimeout(this.idle);
+    this.server = server;
+    return new Promise((resolve, reject) => {
+      const timers: { request?: ReturnType<typeof setTimeout> } = {};
+      const abort = () => turn.reject(new DOMException('Cancelled', 'AbortError'));
+      const cleanup = () => {
+        clearTimeout(timers.request);
+        signal?.removeEventListener('abort', abort);
+        this.turn = undefined;
+      };
+      const parser = new ClaudeStream();
+      const turn: LiveTurn = {
+        parser,
+        signal,
+        onText,
+        onToolEvent,
+        queuedToolEvents: [],
+        resolve: (result) => {
+          cleanup();
+          if (!this.dead) this.idle = setTimeout(() => this.kill(), LIVE_IDLE_MS);
+          resolve({ ...result, path: this.path, version: this.version });
+        },
+        reject: (error) => {
+          cleanup();
+          this.kill();
+          reject(error);
+        },
+      };
+      if (onToolEvent) parser.onToolEvent = (event) => turn.queuedToolEvents.push(event);
+      this.turn = turn;
+      signal?.addEventListener('abort', abort, { once: true });
+      timers.request = setTimeout(() => turn.reject(new Error('Claude Code request timed out after 10 minutes.')), 600000);
+      void (async () => {
+        try {
+          if (this.agent && !this.initialized) {
+            this.initialized = true;
+            await this.child.stdin.write(claudeInitializeRequest('zaibar-init', [CLAUDE_TOOL_SERVER]));
+          }
+          await this.child.stdin.write(input);
+        } catch {
+          /* an early exit is reported with its status and stderr */
+        }
+      })();
+    });
+  }
+
+  private async read(): Promise<void> {
+    try {
+      for (;;) {
+        const chunk = await this.child.stdout.readString();
+        if (!chunk) break;
+        await this.handle(chunk);
+      }
+    } catch (error) {
+      this.turn?.reject(error as Error);
+    }
+    const status = await this.child.wait().catch(() => ({ exitCode: -1 }));
+    this.dead = true;
+    clearTimeout(this.idle);
+    children.delete(this.child);
+    const turn = this.turn;
+    if (!turn) return;
+    try {
+      turn.parser.finish(status.exitCode, this.stderr);
+      turn.reject(new Error('Claude Code stopped without a final result. Please retry.'));
+    } catch (error) {
+      turn.reject(error as Error);
+    }
+  }
+
+  private async handle(chunk: string): Promise<void> {
+    this.buffer += chunk;
+    const lines = this.buffer.split('\n');
+    this.buffer = lines.pop() || '';
+    const turn = this.turn;
+    const previous = turn ? [turn.parser.text, turn.parser.segment] : undefined;
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      // Tool calls for AI Bar's MCP server can arrive before the first turn's text.
+      let event: any;
+      try {
+        event = JSON.parse(line);
+      } catch {
+        event = undefined;
+      }
+      if (event?.type === 'control_request') {
+        this.control(event);
+        continue;
+      }
+      if (!turn || turn !== this.turn || turn.parser.result) continue;
+      try {
+        turn.parser.push(line + '\n');
+      } catch (error) {
+        turn.reject(error as Error);
+        return;
+      }
+    }
+    if (!turn || turn !== this.turn) return;
+    const { parser } = turn;
+    if (!turn.signal?.aborted && previous && (previous[0] !== parser.text || previous[1] !== parser.segment))
+      await turn.onText(parser.text, parser.segment);
+    while (turn.queuedToolEvents.length) {
+      const event = turn.queuedToolEvents.shift()!;
+      if (!turn.signal?.aborted) await turn.onToolEvent?.(event);
+    }
+    if (parser.result && turn === this.turn) {
+      if (!parser.text.trim()) turn.reject(new Error('Claude Code returned no text.'));
+      else {
+        const contextWindow = resultContextWindow(parser.result);
+        turn.resolve({ text: parser.text, segment: parser.segment, usage: parser.result.usage, ...(contextWindow > 0 ? { contextWindow } : {}) });
+      }
+    }
+  }
+
+  /** Not awaited: a tool such as ask_user can wait for the user while the stream continues. */
+  private control(event: any): void {
+    void (async () => {
+      const id = String(event.request_id);
+      let reply: string;
+      try {
+        if (!this.server || event.request?.subtype !== 'mcp_message' || event.request.server_name !== CLAUDE_TOOL_SERVER)
+          throw new Error('Unsupported control request.');
+        reply = claudeControlResponse(id, { mcp_response: await claudeMcpReply(event.request.message, this.server) });
+      } catch (error) {
+        reply = claudeControlError(id, (error as Error).message || 'Tool call failed.');
+      }
+      if (!this.dead) await this.child.stdin.write(reply).catch(() => undefined);
+    })();
   }
 }
