@@ -591,6 +591,30 @@ globalThis.__claudeBackendFixture = {
     await onText(fakeResponse.text, fakeResponse.text);
     return { segment: fakeResponse.text, ...fakeResponse };
   },
+  // Stand-in for ClaudeLiveProcess: records launches and forwards turns to `run`.
+  opens: [],
+  Live: class {
+    static async open(key, model, effort) {
+      const live = new this();
+      Object.assign(live, { key, model, effort, dead: false, context: undefined });
+      globalThis.__claudeBackendFixture.opens.push(live);
+      return live;
+    }
+    matches(key, context) {
+      return !this.dead && this.key === key && this.context === context;
+    }
+    kill() {
+      this.dead = true;
+    }
+    async run(input, signal, onText, server, onToolEvent) {
+      try {
+        return await globalThis.__claudeBackendFixture.run(this.model, input, signal, onText, this.effort, server, { webSearch: true, onToolEvent });
+      } catch (error) {
+        this.dead = true;
+        throw error;
+      }
+    }
+  },
   tools: (session, signal, messages, beforeTool) => {
     globalThis.__claudeBackendFixture.toolHooks.push(beforeTool);
     return { tools: [{ name: 'read' }], call: async () => ({ content: [] }) };
@@ -614,7 +638,11 @@ backendCode = backendCode.replace(
   'const { start: onLLMStreamStartV2, update: onLLMStreamUpdateV2, end: onLLMStreamEndV2, error: onLLMStreamErrorV2, toolStart: onToolCallStartV2, toolEnd: onToolCallEndV2, translation: onTranslationResultV2 } = globalThis.__claudeBackendFixture;'
 );
 backendCode = backendCode.replace("from './protocol'", `from '${protocolUrl}'`);
-backendCode = backendCode.replace(/import \{ runClaudeCode \} from '[^']+';/, 'const runClaudeCode = globalThis.__claudeBackendFixture.run;');
+backendCode = backendCode.replace(
+  /import \{ ClaudeLiveProcess, runClaudeCode \} from '[^']+';/,
+  'const runClaudeCode = globalThis.__claudeBackendFixture.run; const ClaudeLiveProcess = globalThis.__claudeBackendFixture.Live;'
+);
+backendCode = backendCode.replace(/import \{ contextFingerprint \} from '[^']+';/, 'const contextFingerprint = (value) => JSON.stringify(value);');
 backendCode = backendCode.replace(/import \{ getPref \} from '[^']+';/, 'const getPref = (key) => globalThis.__claudeBackendFixture.prefs[key];');
 backendCode = backendCode.replace(
   /import \{ claudeCodeEfforts, refreshClaudeCodeModels \} from '[^']+';/,
@@ -625,7 +653,10 @@ backendCode = backendCode.replace(
   'const zoteroToolServer = (...a) => globalThis.__claudeBackendFixture.tools(...a);'
 );
 const { streamClaudeCode } = await import(dataUrl(backendCode));
+let sessionCount = 0;
 const session = (mode = 'normal', extra = {}) => ({
+  id: `chat-${++sessionCount}`,
+  conversationHistory: [],
   pending: { abortController: new AbortController() },
   effectiveChatMode: mode,
   thinkingEffort: 'none',
@@ -737,6 +768,83 @@ test('backend cancellation uses aborted completion and leaves no success event',
   fakeResponse = new DOMException('Cancelled', 'AbortError');
   await streamClaudeCode([{ role: 'user', content: 'question' }], session());
   assert.deepEqual(uiEvents.at(-1), ['end', undefined, true]);
+});
+
+test('later turns of a chat reuse its CLI process and send only the new message', async () => {
+  const fixture = globalThis.__claudeBackendFixture;
+  const chat = session('normal');
+  const system = { role: 'system', content: 'You read papers.' };
+  await streamClaudeCode([system, { role: 'user', content: 'first question' }], chat);
+  const opened = fixture.opens.length;
+  assert.match(capturedInput, /\[Conversation role: system\][\s\S]*first question/);
+  await streamClaudeCode(
+    [system, { role: 'user', content: 'first question' }, { role: 'assistant', content: 'answer' }, { role: 'user', content: 'second question' }],
+    chat
+  );
+  assert.equal(fixture.opens.length, opened, 'no new process');
+  assert.deepEqual(JSON.parse(capturedInput).message.content, [{ type: 'text', text: 'second question' }]);
+  assert.equal(uiEvents.at(-1)[0], 'end');
+});
+
+test('a chat starts a new CLI process with the whole history when settings, system prompt or history change', async () => {
+  const fixture = globalThis.__claudeBackendFixture;
+  const chat = session('normal', { claudeThinkingEffort: 'low' });
+  const turn = (system = 'You read papers.') => [
+    { role: 'system', content: system },
+    { role: 'user', content: 'q' },
+  ];
+  await streamClaudeCode(turn(), chat);
+  let opened = fixture.opens.length;
+  const restarted = () => {
+    assert.equal(fixture.opens.length, ++opened, 'a new process');
+    assert.ok(fixture.opens.at(-2).dead, 'the old process is closed');
+    assert.match(capturedInput, /Zotero AI Bar, in chronological order/, 'the whole conversation is sent');
+  };
+  chat.claudeThinkingEffort = 'high';
+  await streamClaudeCode(turn(), chat);
+  restarted();
+  chat.effectiveChatMode = 'agent';
+  await streamClaudeCode(turn(), chat);
+  restarted();
+  await streamClaudeCode(turn('You read papers in full.'), chat);
+  restarted();
+  chat.conversationHistory = [{ role: 'user', content: 'edited' }];
+  await streamClaudeCode(turn('You read papers in full.'), chat);
+  restarted();
+});
+
+test('after a failed or cancelled turn the next turn starts a new CLI process', async () => {
+  const fixture = globalThis.__claudeBackendFixture;
+  const chat = session('normal');
+  // Each request gets its own abort controller, as in AI Bar.
+  const ask = () => {
+    chat.pending.abortController = new AbortController();
+    return streamClaudeCode([{ role: 'user', content: 'q' }], chat);
+  };
+  await ask();
+  const opened = fixture.opens.length;
+  fakeResponse = new Error('quota reached');
+  await ask();
+  assert.equal(uiEvents.at(-1)[0], 'error');
+  fakeResponse = { text: 'answer', usage: {}, path: '/bin/claude', version: '2.1.302' };
+  await ask();
+  assert.equal(fixture.opens.length, opened + 1);
+  fakeResponse = new DOMException('Cancelled', 'AbortError');
+  await ask();
+  fakeResponse = { text: 'answer', usage: {}, path: '/bin/claude', version: '2.1.302' };
+  await ask();
+  assert.equal(fixture.opens.length, opened + 2);
+});
+
+test('translation never uses or replaces the chat process', async () => {
+  const fixture = globalThis.__claudeBackendFixture;
+  const chat = session('normal');
+  await streamClaudeCode([{ role: 'user', content: 'q' }], chat);
+  const live = fixture.opens.at(-1);
+  fakeResponse = { text: '{"textType":"text","translatedText":"x"}' };
+  await streamClaudeCode([{ role: 'user', content: 'w' }], chat, { selectedText: 'w' });
+  assert.equal(fixture.opens.at(-1), live);
+  assert.ok(!live.dead);
 });
 
 test('invalid translation is reported instead of saving an empty successful answer', async () => {
@@ -968,4 +1076,136 @@ test('tool server: an identical add_paper runs once, a turn is capped at 30 call
   executions = [];
   assert.equal((await tools.zoteroToolServer({}, controller.signal, []).call('read', { itemId: 1 }, 'x')).isError, true);
   assert.deepEqual(executions, []);
+});
+
+test('a kept process answers later turns from the new message only, on the same CLI', async () => {
+  output = [
+    { waitFor: 'first' },
+    line(delta('one')),
+    line(result('one')),
+    { waitFor: 'second' },
+    line(messageStart) + line(delta('two')),
+    line({ ...result('two'), modelUsage: { 'claude-sonnet-5': { contextWindow: 200000 }, 'claude-haiku-4-5': { contextWindow: 100000 } } }),
+  ];
+  stall = true;
+  const live = await runtime.ClaudeLiveProcess.open('key', 'sonnet', undefined, false, true);
+  const first = await live.run('first\n', undefined, async () => {});
+  live.context = 'history-1';
+  assert.ok(live.matches('key', 'history-1'));
+  const updates = [];
+  const second = await live.run('second\n', undefined, async (text) => updates.push(text));
+  assert.equal(first.text, 'one');
+  assert.equal(second.text, 'two');
+  assert.equal(second.contextWindow, 200000, 'the context ring gets the window size, as with a one-off process');
+  assert.equal(first.contextWindow, undefined);
+  assert.deepEqual(updates, ['two']);
+  const requests = calls.filter((c) => c.arguments.includes('--model'));
+  assert.equal(requests.length, 1, 'one CLI process for both turns');
+  assert.deepEqual(requests[0].writes, ['first\n', 'second\n']);
+  assert.ok(!requests[0].stdinClosed, 'stdin stays open between turns');
+  assert.ok(requests[0].arguments.includes('--no-session-persistence'));
+  live.kill();
+  assert.ok(live.dead);
+  assert.ok(!live.matches('key', 'history-1'));
+});
+
+test('a kept process is reused only for the same settings and history', async () => {
+  output = [{ waitFor: 'first' }, ...output];
+  stall = true;
+  const live = await runtime.ClaudeLiveProcess.open('key', 'sonnet', undefined, false, true);
+  await live.run('first\n', undefined, async () => {});
+  live.context = 'history-1';
+  assert.ok(live.matches('key', 'history-1'));
+  assert.ok(!live.matches('other-model', 'history-1'), 'model, effort, mode or system prompt changed');
+  assert.ok(!live.matches('key', 'history-edited'), 'history was cleared, edited or regenerated');
+  live.kill();
+});
+
+test('cancelling a kept process ends it, so the next turn starts over', async () => {
+  const controller = new AbortController();
+  output = [{ waitFor: 'first' }, line(delta('partial'))];
+  stall = true;
+  const live = await runtime.ClaudeLiveProcess.open('key', 'sonnet', undefined, false, true);
+  await assert.rejects(
+    live.run('first\n', controller.signal, async () => controller.abort()),
+    { name: 'AbortError' }
+  );
+  assert.ok(live.dead);
+  assert.ok(stopCount >= 1);
+  await assert.rejects(
+    live.run('second\n', undefined, async () => {}),
+    /not available/
+  );
+});
+
+test('a kept process that exits mid-turn reports the failure and is not reused', async () => {
+  output = [{ waitFor: 'first' }, line(delta('partial'))];
+  const live = await runtime.ClaudeLiveProcess.open('key', 'sonnet', undefined, false, true);
+  await assert.rejects(
+    live.run('first\n', undefined, async () => {}),
+    /without a final result/
+  );
+  assert.ok(live.dead);
+  assert.ok(!live.matches('key', undefined));
+});
+
+test('a failed result ends the kept process', async () => {
+  output = [{ waitFor: 'first' }, line({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'quota reached' })];
+  stall = true;
+  const live = await runtime.ClaudeLiveProcess.open('key', 'sonnet', undefined, false, true);
+  await assert.rejects(
+    live.run('first\n', undefined, async () => {}),
+    /quota reached/
+  );
+  assert.ok(live.dead);
+});
+
+test('a kept process refuses a second turn while one is running', async () => {
+  output = [{ waitFor: 'first' }, line(delta('partial'))];
+  stall = true;
+  const live = await runtime.ClaudeLiveProcess.open('key', 'sonnet', undefined, false, true);
+  const running = live.run('first\n', undefined, async () => {});
+  await assert.rejects(
+    live.run('second\n', undefined, async () => {}),
+    /not available/
+  );
+  live.kill();
+  await assert.rejects(running, /stopped/);
+});
+
+test('Agent tools keep working across turns of a kept process', async () => {
+  const toolCall = (id, toolUseId) =>
+    mcpRequest(id, {
+      method: 'tools/call',
+      params: { name: 'read', arguments: { itemId: 1 }, _meta: { 'claudecode/toolUseId': toolUseId } },
+      jsonrpc: '2.0',
+      id: 2,
+    });
+  output = [
+    { waitFor: 'first' },
+    line(toolCall('req-1', 'toolu_1')),
+    { waitFor: '"request_id":"req-1"' },
+    line(delta('one')),
+    line(result('one')),
+    { waitFor: 'second' },
+    line(toolCall('req-2', 'toolu_2')),
+    { waitFor: '"request_id":"req-2"' },
+    line(messageStart) + line(delta('two')),
+    line(result('two')),
+  ];
+  stall = true;
+  const server = (text) => ({
+    tools: [{ name: 'read', description: 'Read', inputSchema: { type: 'object' } }],
+    call: async () => ({ content: [{ type: 'text', text }] }),
+  });
+  const live = await runtime.ClaudeLiveProcess.open('key', 'opus', undefined, true, true);
+  assert.equal((await live.run('first\n', undefined, async () => {}, server('turn one'))).text, 'one');
+  assert.equal((await live.run('second\n', undefined, async () => {}, server('turn two'))).text, 'two');
+  const request = calls.find((c) => c.arguments.includes('--model'));
+  assert.deepEqual(JSON.parse(request.writes[0]).request, { subtype: 'initialize', sdkMcpServers: ['zotero'] });
+  assert.equal(request.writes.filter((w) => w.includes('"initialize"')).length, 1, 'initialized once');
+  const reply = (id) => JSON.parse(request.writes.find((w) => w.includes(id))).response.response.mcp_response.result.content[0].text;
+  assert.equal(reply('req-1'), 'turn one');
+  assert.equal(reply('req-2'), 'turn two', "each turn's tools answer that turn");
+  live.kill();
 });

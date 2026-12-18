@@ -48,7 +48,10 @@ export function claudeEnvironment(inherited: Record<string, string>): Record<str
   return Object.fromEntries(Object.entries(inherited).filter(([key]) => allowed.has(key.toLowerCase())));
 }
 
-/** Every turn uses AI Bar's current history, so clear/retry/edit never resumes a stale CLI session. */
+/**
+ * A new CLI process gets AI Bar's whole current history in one message, so clear,
+ * retry and edit never resume a stale CLI conversation (see ClaudeLiveProcess).
+ */
 export function buildClaudeInput(messages: ClaudeInputMessage[], translation = false): string {
   const content: any[] = [
     {
@@ -62,30 +65,45 @@ export function buildClaudeInput(messages: ClaudeInputMessage[], translation = f
   ];
   for (const message of messages) {
     content.push({ type: 'text', text: `\n[Conversation role: ${message.role}]\n` });
-    if (typeof message.content === 'string') {
-      content.push({ type: 'text', text: message.content });
-      continue;
-    }
-    if (!Array.isArray(message.content)) throw new Error('Unsupported message content.');
-    for (const part of message.content) {
-      if (part.type === 'text' && typeof part.text === 'string') content.push({ type: 'text', text: part.text });
-      else if (part.type === 'image') {
-        const match = typeof part.image === 'string' && /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=\r\n]+)$/.exec(part.image);
-        if (!match) throw new Error('Claude Code requires attached image data. Reattach the image; local paths and remote URLs are not sent.');
-        content.push({ type: 'image', source: { type: 'base64', media_type: match[1], data: match[2].replace(/[\r\n]/g, '') } });
-      } else if (part.type === 'tool-result') {
-        content.push({ type: 'text', text: `[Historical tool result] ${JSON.stringify(part.output ?? part.result)}` });
-      } else if (part.type === 'tool-call') {
-        content.push({ type: 'text', text: `[Historical tool call, do not execute] ${part.toolName}` });
-      } else if (part.type !== 'reasoning') {
-        throw new Error(`Unsupported attachment type: ${String(part.type)}. Use text or a page screenshot.`);
-      }
-    }
+    content.push(...messageContent(message));
   }
+  return userLine(content);
+}
+
+/** A later turn in a kept Claude Code process: only the new user message, as its own message. */
+export function buildClaudeFollowUp(message: ClaudeInputMessage): string {
+  return userLine(messageContent(message));
+}
+
+function userLine(content: any[]): string {
   const input = JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n';
   if (new TextEncoder().encode(input).byteLength > 9 * 1024 * 1024)
     throw new Error('Paper context is too large. Reduce history or attach fewer pages.');
   return input;
+}
+
+function messageContent(message: ClaudeInputMessage): any[] {
+  const content: any[] = [];
+  if (typeof message.content === 'string') {
+    content.push({ type: 'text', text: message.content });
+    return content;
+  }
+  if (!Array.isArray(message.content)) throw new Error('Unsupported message content.');
+  for (const part of message.content) {
+    if (part.type === 'text' && typeof part.text === 'string') content.push({ type: 'text', text: part.text });
+    else if (part.type === 'image') {
+      const match = typeof part.image === 'string' && /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=\r\n]+)$/.exec(part.image);
+      if (!match) throw new Error('Claude Code requires attached image data. Reattach the image; local paths and remote URLs are not sent.');
+      content.push({ type: 'image', source: { type: 'base64', media_type: match[1], data: match[2].replace(/[\r\n]/g, '') } });
+    } else if (part.type === 'tool-result') {
+      content.push({ type: 'text', text: `[Historical tool result] ${JSON.stringify(part.output ?? part.result)}` });
+    } else if (part.type === 'tool-call') {
+      content.push({ type: 'text', text: `[Historical tool call, do not execute] ${part.toolName}` });
+    } else if (part.type !== 'reasoning') {
+      throw new Error(`Unsupported attachment type: ${String(part.type)}. Use text or a page screenshot.`);
+    }
+  }
+  return content;
 }
 
 export const REQUIRED_CLAUDE_FLAGS = [
