@@ -168,6 +168,8 @@ describe('Codex chat backend', function () {
       completionTokens: 30,
       totalTokens: 130,
       cumulative: { promptTokens: 100, completionTokens: 30, totalTokens: 130 },
+      context: { promptTokens: 100, completionTokens: 30, totalTokens: 130 },
+      contextWindow: 200000,
     });
     prepareTurn(session);
     state.server.tokenUsageUpdates = [
@@ -180,6 +182,8 @@ describe('Codex chat backend', function () {
       completionTokens: 90,
       totalTokens: 440,
       cumulative: { promptTokens: 450, completionTokens: 120, totalTokens: 570 },
+      context: { promptTokens: 200, completionTokens: 50, totalTokens: 250 },
+      contextWindow: 200000,
     });
     assert.deepEqual(session.lastUsage, state.ends[1].usage);
   });
@@ -205,6 +209,7 @@ describe('Codex chat backend', function () {
       completionTokens: 60,
       totalTokens: 360,
       cumulative: { promptTokens: 600, completionTokens: 120, totalTokens: 720 },
+      context: { promptTokens: 100, completionTokens: 20, totalTokens: 120 },
     });
   });
 

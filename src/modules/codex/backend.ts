@@ -501,6 +501,12 @@ export async function streamCodex(
         const total = normalizeTokenCounts(params.tokenUsage?.total);
         if (total.totalTokens === undefined) return;
         const last = normalizeTokenCounts(params.tokenUsage?.last);
+        const reportedWindow = params.tokenUsage?.modelContextWindow;
+        if (typeof reportedWindow === 'number' && Number.isFinite(reportedWindow) && reportedWindow > 0) {
+          session.codexContextWindow = reportedWindow;
+        }
+        const contextWindow = session.codexContextWindow;
+        const hasContext = last.totalTokens !== undefined || last.promptTokens !== undefined;
         const difference = (value: number | undefined, before: number | undefined) =>
           value !== undefined && before !== undefined ? Math.max(0, value - before) : undefined;
         // A resumed/forked thread may already have usage. Establish its baseline
@@ -515,6 +521,8 @@ export async function streamCodex(
           completionTokens: difference(total.completionTokens, usageBaseline.completionTokens),
           totalTokens: difference(total.totalTokens, usageBaseline.totalTokens),
           cumulative: total,
+          ...(hasContext ? { context: last } : {}),
+          ...(contextWindow ? { contextWindow } : {}),
         };
         if (consumptionBefore) {
           const add = (before: number | undefined, value: number | undefined) =>

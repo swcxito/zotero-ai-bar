@@ -24,24 +24,27 @@ export async function publishClaudeCodeModels(list: ClaudeCodeModel[] = CLAUDE_F
     env: [],
     doc: 'https://code.claude.com/docs/en/overview',
   };
-  const models: AddedModel[] = list.map(({ id, name, efforts }) => ({
-    id,
-    providerId: CLAUDE_CODE_PROVIDER_ID,
-    name,
-    enabled: v2.addedModels.find((m) => m.providerId === CLAUDE_CODE_PROVIDER_ID && m.id === id)?.enabled ?? true,
-    family: `claude-${name
-      .replace(/^Claude (Code · )?/, '')
-      .split(' ')[0]
-      .toLowerCase()}` as AddedModel['family'],
-    reasoning: efforts.length > 0,
-    reasoningEfforts: efforts,
-    temperature: false,
-    structured_output: false,
-    modalities: { input: ['text', 'image'], output: ['text'] },
-    open_weights: false,
-    cost: { input: 0, output: 0 },
-    limit: { context: 0, output: 0 },
-  }));
+  const models: AddedModel[] = list.map(({ id, name, efforts }) => {
+    const existing = v2.addedModels.find((m) => m.providerId === CLAUDE_CODE_PROVIDER_ID && m.id === id);
+    return {
+      id,
+      providerId: CLAUDE_CODE_PROVIDER_ID,
+      name,
+      enabled: existing?.enabled ?? true,
+      family: `claude-${name
+        .replace(/^Claude (Code · )?/, '')
+        .split(' ')[0]
+        .toLowerCase()}` as AddedModel['family'],
+      reasoning: efforts.length > 0,
+      reasoningEfforts: efforts,
+      temperature: false,
+      structured_output: false,
+      modalities: { input: ['text', 'image'], output: ['text'] },
+      open_weights: false,
+      cost: { input: 0, output: 0 },
+      limit: { context: existing?.limit?.context || 0, output: existing?.limit?.output || 0 },
+    };
+  });
   v2.addedModels = [...v2.addedModels.filter((m) => m.providerId !== CLAUDE_CODE_PROVIDER_ID), ...models];
   await saveV2Config(v2);
 }

@@ -118,6 +118,8 @@ export class Session {
   codexTokenTotal?: { threadId: string; usage: TokenCounts };
   /** Conversation consumption includes stopped/retried turns across remote threads. */
   codexConsumption?: TokenCounts;
+  /** Latest model context window size reported by Codex for this session. */
+  codexContextWindow?: number;
   pending: {
     shouldAutoScroll?: boolean;
     messagePop?: Element;
@@ -232,6 +234,10 @@ export interface TokenCounts {
 export interface TokenUsage extends TokenCounts {
   /** Codex thread's cumulative consumption, separate from context occupancy. */
   cumulative?: TokenCounts;
+  /** Latest single-request context occupancy (e.g. Codex `last`), separate from multi-step totals. */
+  context?: TokenCounts;
+  /** Model context window size reported by a runtime (e.g. Codex `modelContextWindow`, Claude Code `modelUsage`). */
+  contextWindow?: number;
 }
 
 type ChatRequestParams = (
@@ -408,6 +414,7 @@ export class ChatManager {
     session.lastUsage = undefined;
     session.codexTokenTotal = undefined;
     session.codexConsumption = undefined;
+    session.codexContextWindow = undefined;
     session.codex = conversation?.codex ? { ...conversation.codex } : undefined;
     if (!conversation) {
       session.conversationId = this.createConversationId();

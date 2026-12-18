@@ -86,7 +86,12 @@ html[data-zaibar-skin] body,html[data-zaibar-skin] #root,[data-zaibar-skin].mess
 :is([data-zaibar-skin].input-area-wrapper,[data-zaibar-skin] .input-area-wrapper) :is(.input-chat-mode-btn,.input-thinking-btn).text-rose-500{color:var(--accent-soft-ink)!important}
 :is([data-zaibar-skin].input-area-wrapper,[data-zaibar-skin] .input-area-wrapper) :is(.input-chat-mode-btn,.input-screenshot-btn,.input-thinking-btn,.model-info-container):is(:hover,.is-open):not([aria-disabled=true]){background:var(--soft)!important;color:var(--accent-soft-ink)!important}
 :is([data-zaibar-skin].input-area-wrapper,[data-zaibar-skin] .input-area-wrapper) :is(.input-context-tokens,.input-disclaimer){color:var(--faint)!important}
+:is([data-zaibar-skin].input-area-wrapper,[data-zaibar-skin] .input-area-wrapper) .input-context-tokens:is(:hover,:focus-visible){background:var(--soft)!important;color:var(--muted)!important}
+:is([data-zaibar-skin].input-area-wrapper,[data-zaibar-skin] .input-area-wrapper) .input-context-tokens[data-level=danger] .input-context-ring-progress{stroke:var(--accent)!important}
 :is([data-zaibar-skin].input-area-wrapper,[data-zaibar-skin] .input-area-wrapper) .input-status-btn{border-radius:var(--small-radius)!important}
+[data-zaibar-skin] .input-context-popover{background:var(--surface)!important;color:var(--text)!important;border-color:var(--za-control-line)!important;border-radius:var(--small-radius)!important;box-shadow:var(--shadow)!important;font-family:var(--font)}
+[data-zaibar-skin] .input-context-popover-usage{color:var(--text)!important;opacity:.9}
+[data-zaibar-skin] .input-context-popover-io{color:var(--muted)!important;opacity:1}
 [data-zaibar-skin] .chat-reference-card{color:var(--muted)!important;border-color:var(--line)!important}
 [data-zaibar-skin] .zaibar-history-panel [data-conversation-id]{background:var(--surface)!important;border-color:var(--line)!important;border-radius:var(--small-radius)!important;box-shadow:var(--card-shadow)}
 [data-zaibar-skin] .zaibar-history-panel [data-conversation-id]:hover{border-color:var(--accent)!important}

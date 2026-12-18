@@ -267,11 +267,13 @@ describe('API text streaming in isolated Zotero', function () {
       completionTokens: 90,
       totalTokens: 440,
       cumulative: { promptTokens: 450, completionTokens: 120, totalTokens: 570 },
+      context: { promptTokens: 200, completionTokens: 50, totalTokens: 250 },
+      contextWindow: 1000,
     };
     onTokenUsageUpdateV2(session, usage);
-    assert.equal(indicator.textContent, `${getString('token-usage-cumulative')}: 570`);
-    assert.notInclude(indicator.textContent!, '%');
-    assert.include(indicator.title, '450');
+    assert.equal(indicator.textContent, `${getString('token-usage-context')}: 250 / 1.0K · 25%`);
+    assert.include(indicator.title, '200');
+    assert.include(indicator.title, '50');
     onLLMStreamEndV2(session, usage);
     assert.equal(pop.querySelector('.chat-token-usage')!.textContent, '↑350 ↓90');
     assert.equal(session.lastUsage!.cumulative!.totalTokens, 570);

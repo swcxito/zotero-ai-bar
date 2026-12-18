@@ -34,7 +34,8 @@ import { startCaptureMode } from '../modules/capture';
 import { getReaderByTabId } from '../modules/tabObserver';
 import { setSendBtnEnabled, setSendButtonMode } from './buttons/sendButton';
 import { checkModelSupportsImage, getActiveModelContextLimit, promptModelImageUnsupported } from '../utils/providers';
-import { contextTokenInfo } from '../utils/tokenUsage';
+import { createContextRingIndicator } from './contextRing';
+import { contextTokenInfo, type ContextTokenInfo } from '../utils/tokenUsage';
 import { createUserMessageBubble } from './userBubble';
 import { readChatTextDraft, writeChatTextDraft } from '../utils/chatDraft';
 import { applyChatInputFontSize } from '../utils/chatFontSize';
@@ -57,7 +58,7 @@ export interface InputAreaAPI {
   dispose: () => void;
   setContext: (context: InputAreaContext) => void;
   setStreaming: (sessionId: string, isStreaming: boolean) => void;
-  setContextTokens: (sessionId: string, text: string, title: string) => void;
+  setContextTokens: (sessionId: string, info: ContextTokenInfo, contextLimit?: number) => void;
 }
 
 /**
@@ -502,11 +503,9 @@ export function InputArea(
   const statusSpacer = doc.createElement('div');
   statusSpacer.classList.add('flex-1', 'min-w-0');
 
-  const contextTokens = doc.createElement('span');
-  contextTokens.classList.add('input-context-tokens', 'text-xs', 'text-slate-400', 'dark:text-neutral-500', 'whitespace-nowrap', 'px-1.5');
-  contextTokens.textContent = '';
+  const contextRing = createContextRingIndicator(doc, wrapper);
 
-  statusRow.append(chatModeBtn, statusSpacer, contextTokens, modelInfoBtn, thinkingBtn);
+  statusRow.append(chatModeBtn, statusSpacer, contextRing.element, modelInfoBtn, thinkingBtn);
 
   const disclaimer = doc.createElement('div');
   disclaimer.classList.add('input-disclaimer', 'text-[11px]', 'leading-4', 'text-center', 'text-slate-400', 'dark:text-neutral-500', 'select-none');
@@ -838,9 +837,15 @@ export function InputArea(
   );
   const removeThinkingDropdown = () => thinkingMenu.close();
   const removeChatModeDropdown = () => modeMenu.close();
+  function syncContextRing() {
+    const contextLimit = getActiveModelContextLimit();
+    contextRing.update(contextTokenInfo(session.lastUsage, contextLimit), contextLimit);
+  }
+
   modelInfoBtn.addEventListener(MODEL_CHANGE_EVENT, () => {
     thinkingMenu.close();
     updateThinkingBtnAppearance();
+    syncContextRing();
   });
 
   screenshotBtn.addEventListener('click', () => {
@@ -889,6 +894,7 @@ export function InputArea(
       if (resizeFrame !== undefined) doc.defaultView?.cancelAnimationFrame(resizeFrame);
       streamingBySession.clear();
       disposeMenusWithin(wrapper);
+      contextRing.dispose();
       unregisterModelInfoAnchors(wrapper);
       for (const reader of clipboardReaders) {
         reader.onload = reader.onloadend = null;
@@ -926,9 +932,7 @@ export function InputArea(
       // its label and whose clipping would hide its dropdown.
       setCapabilityVisible(screenshotBtn, allowScreenshot);
       updateSelectionHint(addon.data.selection.text, (addon.data.selection.currentReader as any)?.tabID);
-      const tokenInfo = contextTokenInfo(session.lastUsage, getActiveModelContextLimit());
-      contextTokens.textContent = tokenInfo.text;
-      contextTokens.title = tokenInfo.title;
+      syncContextRing();
       renderSendState(streamingBySession.get(activeSectionId) ?? !!session.pending.userMessage);
     },
     setStreaming(sessionId, isStreaming) {
@@ -936,11 +940,10 @@ export function InputArea(
       streamingBySession.set(sessionId, isStreaming);
       if (sessionId === activeSectionId) renderSendState(isStreaming);
     },
-    setContextTokens(sessionId, text, title) {
+    setContextTokens(sessionId, info, contextLimit) {
       if (disposed) return;
       if (sessionId === activeSectionId) {
-        contextTokens.textContent = text;
-        contextTokens.title = title;
+        contextRing.update(info, contextLimit);
       }
     },
   };

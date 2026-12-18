@@ -34,7 +34,7 @@ import { getString } from '../utils/locale';
 import { createImageViewer } from '../components/imagePreview';
 import { getReaderByTabId } from './tabObserver';
 import { buildErrorMessage } from './llm';
-import { getActiveModelContextLimit } from '../utils/providers';
+import { getActiveModelContextLimit, saveV2Config } from '../utils/providers';
 import { contextTokenInfo, formatTokenCount, normalizeUsage } from '../utils/tokenUsage';
 import { openCitation } from './citationAction';
 import { getItemFullTextByPage } from '../utils/zoteroItemAccess';
@@ -833,8 +833,23 @@ export function onLLMStreamEndV2(session: Session, usage?: TokenUsage, aborted?:
   }
 }
 
+function cacheActiveModelContextWindow(contextWindow: number | undefined): void {
+  if (!contextWindow || !(contextWindow > 0)) return;
+  const v2 = addon.data.userProviderConfigV2;
+  const active = v2?.active;
+  if (!v2 || !active) return;
+  const target = v2.addedModels.find((m) => m.providerId === active.providerId && m.id === active.modelId);
+  if (!target || target.limit?.context === contextWindow) return;
+  if (target.limit?.context && target.limit.context > 0 && active.providerId !== 'codex-subscription' && active.providerId !== 'claude-code-local') {
+    return;
+  }
+  target.limit = { context: contextWindow, output: target.limit?.output ?? 0 };
+  void saveV2Config(v2).catch(() => undefined);
+}
+
 export function onTokenUsageUpdateV2(session: Session, usage: TokenUsage): void {
   session.lastUsage = normalizeUsage(usage);
+  cacheActiveModelContextWindow(session.lastUsage.contextWindow);
   updateContextTokenIndicator(session.id, session.lastUsage);
 }
 
@@ -875,14 +890,15 @@ function appendUsageBadge(actions: HTMLElement, usage: any): void {
 
 function updateContextTokenIndicator(sessionId: string, usage: TokenUsage): void {
   // Total context = previous turn's input + output (what the next request would carry).
-  const { text, title } = contextTokenInfo(usage, getActiveModelContextLimit());
+  const contextLimit = getActiveModelContextLimit();
+  const info = contextTokenInfo(usage, contextLimit);
   for (const wrapper of addon.data.sharedInputAreas) {
-    (wrapper as any)._inputAreaAPI?.setContextTokens?.(sessionId, text, title);
+    (wrapper as any)._inputAreaAPI?.setContextTokens?.(sessionId, info, contextLimit);
   }
   const indicator = querySessionElement(sessionId, '.input-context-tokens') as HTMLElement | null;
-  if (indicator) {
-    indicator.textContent = text;
-    indicator.title = title;
+  if (indicator && !indicator.querySelector('.input-context-ring')) {
+    indicator.textContent = info.text;
+    indicator.title = info.title;
   }
 }
 

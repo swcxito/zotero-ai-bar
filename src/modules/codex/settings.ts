@@ -29,21 +29,30 @@ export async function publishModels(): Promise<void> {
     env: [],
     doc: 'https://learn.chatgpt.com/docs/app-server',
   };
-  const models: AddedModel[] = codexRuntime.models.map((model) => ({
-    providerId: CODEX_PROVIDER_ID,
-    id: model.model,
-    name: model.displayName || model.model,
-    enabled: v2.addedModels.find((existing) => existing.providerId === CODEX_PROVIDER_ID && existing.id === model.model)?.enabled ?? true,
-    family: 'gpt',
-    reasoning: true,
-    reasoningEfforts: model.supportedReasoningEfforts.map((e) => e.reasoningEffort),
-    structured_output: true,
-    temperature: false,
-    modalities: { input: model.inputModalities?.includes('image') ? ['text', 'image'] : ['text'], output: ['text'] },
-    open_weights: false,
-    cost: { input: 0, output: 0 },
-    limit: { context: 0, output: 0 },
-  }));
+  const models: AddedModel[] = codexRuntime.models.map((model) => {
+    const existing = v2.addedModels.find((entry) => entry.providerId === CODEX_PROVIDER_ID && entry.id === model.model);
+    const reportedContext =
+      typeof (model as any).contextWindow === 'number' && (model as any).contextWindow > 0
+        ? (model as any).contextWindow
+        : typeof (model as any).context_window === 'number' && (model as any).context_window > 0
+          ? (model as any).context_window
+          : 0;
+    return {
+      providerId: CODEX_PROVIDER_ID,
+      id: model.model,
+      name: model.displayName || model.model,
+      enabled: existing?.enabled ?? true,
+      family: 'gpt',
+      reasoning: true,
+      reasoningEfforts: model.supportedReasoningEfforts.map((e) => e.reasoningEffort),
+      structured_output: true,
+      temperature: false,
+      modalities: { input: model.inputModalities?.includes('image') ? ['text', 'image'] : ['text'], output: ['text'] },
+      open_weights: false,
+      cost: { input: 0, output: 0 },
+      limit: { context: reportedContext || existing?.limit?.context || 0, output: existing?.limit?.output || 0 },
+    };
+  });
   v2.addedModels = [...v2.addedModels.filter((model) => model.providerId !== CODEX_PROVIDER_ID), ...models];
   await saveV2Config(v2);
   lastPublished = key;

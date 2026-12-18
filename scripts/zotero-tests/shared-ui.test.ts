@@ -1,5 +1,8 @@
 import { assert } from 'chai';
 import { InputArea, type InputAreaAPI } from '../../src/components/inputArea';
+import { CONTEXT_RING_CIRCUMFERENCE } from '../../src/components/contextRing';
+import { contextTokenInfo } from '../../src/utils/tokenUsage';
+import { getString } from '../../src/utils/locale';
 import { setButtonIcon } from '../../src/components/buttonIcon';
 import { registerModelInfoAnchor, refreshAllModelInfoAnchors, unregisterModelInfoAnchors } from '../../src/components/modelInfo';
 import { renderMarkdown } from '../../src/utils/markdown';
@@ -367,6 +370,90 @@ describe('shared UI behavior in isolated Zotero', function () {
     } finally {
       api.dispose();
       addon.chatManager.sessionsMap.delete(id);
+    }
+  });
+
+  it('renders the context usage ring to the left of the model selector and updates arc and hover details', function () {
+    const id = `context-ring-${Date.now()}`;
+    const freshId = `context-ring-empty-${Date.now()}`;
+    const wrapper = InputArea(doc, id);
+    shell.appendChild(wrapper);
+    const api = (wrapper as any)._inputAreaAPI as InputAreaAPI;
+    try {
+      const ring = wrapper.querySelector<HTMLElement>('.input-context-tokens')!;
+      const model = wrapper.querySelector<HTMLElement>('.model-info-container')!;
+      const svg = ring.querySelector('svg.input-context-ring')!;
+      const progress = ring.querySelector<SVGElement>('.input-context-ring-progress')!;
+
+      assert.strictEqual(ring.nextElementSibling, model, 'context ring must sit immediately left of the model selector');
+      assert.equal(svg.namespaceURI, 'http://www.w3.org/2000/svg');
+      assert.equal(progress.namespaceURI, 'http://www.w3.org/2000/svg');
+      assert.lengthOf(svg.querySelectorAll('circle'), 2, 'ring must render only track and progress circles without a center dot');
+      assert.equal(ring.dataset.state, 'empty');
+      assert.equal(progress.style.opacity, '0');
+
+      api.setContextTokens(id, contextTokenInfo({ promptTokens: 200, completionTokens: 50, totalTokens: 250 }, 1000), 1000);
+      assert.equal(ring.dataset.state, 'active');
+      assert.equal(ring.dataset.level, 'normal');
+      assert.equal(ring.getAttribute('aria-valuenow'), '25');
+      assert.equal(progress.style.opacity, '1');
+      assert.closeTo(Number(progress.getAttribute('stroke-dashoffset')), CONTEXT_RING_CIRCUMFERENCE * 0.75, 0.05);
+
+      ring.dispatchEvent(new doc.defaultView!.MouseEvent('mouseenter'));
+      const popover = wrapper.querySelector<HTMLElement>('.input-context-popover')!;
+      assert.isNotNull(popover);
+      assert.equal(popover.querySelector('.input-context-popover-title')?.textContent, getString('token-usage-context-title'));
+      assert.equal(
+        popover.querySelector('.input-context-popover-usage')?.textContent,
+        getString('token-usage-used', { args: { usage: '250 / 1.0K' } })
+      );
+      assert.equal(popover.querySelector('.input-context-popover-value')?.textContent, '25%');
+      assert.include(popover.querySelector('.input-context-popover-io')?.textContent ?? '', '200');
+      assert.include(popover.querySelector('.input-context-popover-io')?.textContent ?? '', '50');
+      ring.dispatchEvent(new doc.defaultView!.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      assert.isNull(wrapper.querySelector('.input-context-popover'));
+
+      api.setContextTokens(id, contextTokenInfo({ totalTokens: 850 }, 1000), 1000);
+      assert.equal(ring.dataset.level, 'warning');
+      api.setContextTokens(id, contextTokenInfo({ totalTokens: 960 }, 1000), 1000);
+      assert.equal(ring.dataset.level, 'danger');
+
+      api.setContextTokens(
+        id,
+        contextTokenInfo(
+          {
+            promptTokens: 350,
+            completionTokens: 90,
+            totalTokens: 440,
+            cumulative: { promptTokens: 450, completionTokens: 120, totalTokens: 570 },
+            context: { promptTokens: 200, completionTokens: 50, totalTokens: 250 },
+            contextWindow: 1000,
+          },
+          undefined
+        ),
+        undefined
+      );
+      assert.equal(ring.dataset.state, 'active');
+      assert.equal(progress.style.opacity, '1');
+      ring.dispatchEvent(new doc.defaultView!.MouseEvent('mouseenter'));
+      const codexPopover = wrapper.querySelector<HTMLElement>('.input-context-popover')!;
+      assert.equal(codexPopover.querySelector('.input-context-popover-title')?.textContent, getString('token-usage-context-title'));
+      assert.equal(
+        codexPopover.querySelector('.input-context-popover-usage')?.textContent,
+        getString('token-usage-used', { args: { usage: '250 / 1.0K' } })
+      );
+      assert.equal(codexPopover.querySelector('.input-context-popover-value')?.textContent, '25%');
+      assert.include(codexPopover.querySelector('.input-context-popover-io')?.textContent ?? '', '200');
+      assert.include(codexPopover.querySelector('.input-context-popover-io')?.textContent ?? '', '50');
+
+      api.setContext({ sessionId: freshId, sessionKind: 'article' });
+      assert.equal(ring.dataset.state, 'empty');
+      assert.equal(progress.style.opacity, '0');
+    } finally {
+      api.dispose();
+      assert.isNull(wrapper.querySelector('.input-context-popover'));
+      addon.chatManager.sessionsMap.delete(id);
+      addon.chatManager.sessionsMap.delete(freshId);
     }
   });
 

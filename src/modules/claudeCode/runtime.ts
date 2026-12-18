@@ -221,7 +221,7 @@ export async function runClaudeCode(
   effort?: string,
   server?: ClaudeToolServer,
   options?: { webSearch?: boolean; onToolEvent?: (event: ClaudeToolEvent) => Promise<void> | void }
-): Promise<{ text: string; segment: string; usage: any; path: string; version: string }> {
+): Promise<{ text: string; segment: string; usage: any; contextWindow?: number; path: string; version: string }> {
   if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
   const info = await checkClaudeCode();
   const env = await networkEnvironment();
@@ -305,10 +305,17 @@ export async function runClaudeCode(
       }),
     ]);
     if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+    const modelUsages = parser.result?.modelUsage && typeof parser.result.modelUsage === 'object' ? Object.values(parser.result.modelUsage) : [];
+    const contextWindow = modelUsages.reduce<number>(
+      (max, entry: any) =>
+        typeof entry?.contextWindow === 'number' && Number.isFinite(entry.contextWindow) && entry.contextWindow > max ? entry.contextWindow : max,
+      0
+    );
     return {
       text: parser.finish(status.exitCode, stderr),
       segment: parser.segment,
       usage: parser.result?.usage,
+      ...(contextWindow > 0 ? { contextWindow } : {}),
       path: info.path,
       version: info.version,
     };

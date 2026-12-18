@@ -85,7 +85,12 @@ export async function streamClaudeCode(
       const promptTokens =
         (result.usage.input_tokens || 0) + (result.usage.cache_read_input_tokens || 0) + (result.usage.cache_creation_input_tokens || 0);
       const completionTokens = result.usage.output_tokens || 0;
-      usage = { promptTokens, completionTokens, totalTokens: promptTokens + completionTokens };
+      usage = {
+        promptTokens,
+        completionTokens,
+        totalTokens: promptTokens + completionTokens,
+        ...(result.contextWindow && result.contextWindow > 0 ? { contextWindow: result.contextWindow } : {}),
+      };
     }
     if (translation) {
       const text = result.text
