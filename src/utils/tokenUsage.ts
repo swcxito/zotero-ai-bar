@@ -7,7 +7,23 @@ export function normalizeTokenCounts(raw: any): TokenCounts {
   const completionTokens = count(raw?.outputTokens) ?? count(raw?.completionTokens);
   const totalTokens =
     count(raw?.totalTokens) ?? (promptTokens !== undefined && completionTokens !== undefined ? promptTokens + completionTokens : undefined);
-  return { promptTokens, completionTokens, totalTokens };
+  const cachedTokens =
+    count(raw?.cachedTokens) ?? count(raw?.cachedInputTokens) ?? count(raw?.inputTokenDetails?.cacheReadTokens) ?? count(raw?.cacheReadTokens);
+  const cacheWriteTokens = count(raw?.cacheWriteTokens) ?? count(raw?.cacheWriteInputTokens) ?? count(raw?.inputTokenDetails?.cacheWriteTokens);
+  return {
+    promptTokens,
+    completionTokens,
+    totalTokens,
+    ...(cachedTokens !== undefined && { cachedTokens }),
+    ...(cacheWriteTokens !== undefined && { cacheWriteTokens }),
+  };
+}
+
+/** Keep only valid per-turn counts when saving or loading a reply. */
+export function persistedTokenCounts(raw: unknown): TokenCounts | undefined {
+  const counts = normalizeTokenCounts(raw);
+  const entries = Object.entries(counts).filter(([, value]) => value !== undefined);
+  return entries.length ? Object.fromEntries(entries) : undefined;
 }
 
 export function normalizeUsage(raw: any): TokenUsage {

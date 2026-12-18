@@ -266,7 +266,9 @@ describe('API text streaming in isolated Zotero', function () {
       promptTokens: 350,
       completionTokens: 90,
       totalTokens: 440,
-      cumulative: { promptTokens: 450, completionTokens: 120, totalTokens: 570 },
+      cachedTokens: 280,
+      cacheWriteTokens: 35,
+      cumulative: { promptTokens: 450, completionTokens: 120, totalTokens: 570, cachedTokens: 300 },
       context: { promptTokens: 200, completionTokens: 50, totalTokens: 250 },
       contextWindow: 1000,
     };
@@ -275,7 +277,11 @@ describe('API text streaming in isolated Zotero', function () {
     assert.include(indicator.title, '200');
     assert.include(indicator.title, '50');
     onLLMStreamEndV2(session, usage);
-    assert.equal(pop.querySelector('.chat-token-usage')!.textContent, '↑350 ↓90');
+    const badge = pop.querySelector<HTMLElement>('.chat-token-usage')!;
+    const cachedShare = getString('token-usage-cached-short', { args: { percent: 80 } });
+    assert.equal(badge.textContent, `↑350 (${cachedShare}) ↓90`);
+    assert.include(badge.title, `${getString('token-usage-cache-read')}: 280`);
+    assert.include(badge.title, `${getString('token-usage-cache-write')}: 35`);
     assert.equal(session.lastUsage!.cumulative!.totalTokens, 570);
     assert.equal(contextTokenInfo(session.lastUsage, 1000).text, indicator.textContent, 'Remounted inputs restore the session usage');
   });

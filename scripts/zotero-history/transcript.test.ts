@@ -2,6 +2,7 @@ import { assert } from 'chai';
 import { Session } from '../../src/modules/chatManager';
 import { renderPersistedTranscript } from '../../src/modules/chatUI';
 import { ChatHistoryStore, type PersistedTurn } from '../../src/modules/chatHistoryStore';
+import { getString } from '../../src/utils/locale';
 
 describe('History transcript rendering in real Zotero', function () {
   let container: HTMLElement;
@@ -86,7 +87,8 @@ describe('History transcript rendering in real Zotero', function () {
     assert.lengthOf(container.children, 0);
   });
 
-  it('restores one copy per turn after writing and reading the actual history file', async function () {
+  it('restores replies and their cache badge after writing and reading the actual history file', async function () {
+    session.persistedTurns[1].usage = { promptTokens: 400, completionTokens: 120, totalTokens: 520, cachedTokens: 300, cacheWriteTokens: 40 };
     const store = new ChatHistoryStore();
     await store.initialize();
     const id = `history-roundtrip-${Date.now()}`;
@@ -110,6 +112,13 @@ describe('History transcript rendering in real Zotero', function () {
       await Promise.all([renderPersistedTranscript(session, container), renderPersistedTranscript(session, container, true)]);
       assert.deepEqual(answers(), ['Answer first', 'Answer second']);
       assert.lengthOf(restored.get(id)!.turns, 2);
+      const badges = container.querySelectorAll<HTMLElement>('.chat-token-usage');
+      assert.lengthOf(badges, 1, 'the older reply has no saved usage');
+      assert.equal(badges[0].closest('[data-markdown]')?.getAttribute('data-markdown'), 'Answer second');
+      const cachedShare = getString('token-usage-cached-short', { args: { percent: 75 } });
+      assert.equal(badges[0].textContent, `↑400 (${cachedShare}) ↓120`);
+      assert.include(badges[0].title, `${getString('token-usage-cache-read')}: 300`);
+      assert.include(badges[0].title, `${getString('token-usage-cache-write')}: 40`);
     } finally {
       store.delete(id);
       await store.flush();
