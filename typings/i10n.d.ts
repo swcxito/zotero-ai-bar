@@ -308,6 +308,7 @@ export type FluentMessageId =
   | 'subscription-choose-program'
   | 'subscription-claude-allow-custom-settings'
   | 'subscription-claude-description'
+  | 'subscription-claude-not-logged-in'
   | 'subscription-cli-installed'
   | 'subscription-codex-description'
   | 'subscription-disconnect'

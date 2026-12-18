@@ -101,10 +101,17 @@ describe('Codex in isolated Zotero', function () {
       const doc = dialog!.document;
       const card = doc.getElementById('codex-provider-card')!;
       const claudeCard = doc.getElementById('claude-code-settings')!.closest<HTMLElement>('.provider-card')!;
+      const agyCard = doc.getElementById('agy-provider-card')!;
       const grid = doc.getElementById('provider-block');
       assert.equal(card.parentElement, grid);
       assert.equal(claudeCard.parentElement, grid);
+      assert.equal(agyCard.parentElement, grid);
       assert.include(claudeCard.firstElementChild!.textContent!, 'Claude Code');
+      assert.equal(claudeCard.querySelector('.claude-code-head-details')?.textContent, getString('subscription-claude-not-logged-in'));
+      for (const externalCard of [card, claudeCard, agyCard]) {
+        assert.equal(externalCard.dataset.collapsed, 'true', `${externalCard.id} should start collapsed`);
+        assert.isTrue(externalCard.lastElementChild!.classList.contains('grid-rows-[0fr]'));
+      }
       assert.isNotNull(claudeCard.querySelector('#claude-code-settings input'));
       const claudePanel = claudeCard.querySelector<HTMLDetailsElement>('#claude-code-connection-panel')!;
       assert.lengthOf(claudePanel.querySelectorAll('button'), 3);

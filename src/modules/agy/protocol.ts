@@ -343,6 +343,12 @@ export function agyTierFromSessionNew(result: any): string {
   return typeof tierName === 'string' && tierName.trim() ? tierName.trim() : 'Antigravity account';
 }
 
+/** Extracts the signed-in account email from `agy login --status` output, if present. */
+export function agyEmailFromLoginStatus(output: string): string | undefined {
+  const match = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/.exec(output);
+  return match ? match[0] : undefined;
+}
+
 /**
  * Resolves an ACP `session/request_permission` request.
  * Only explicitly allowlisted Zotero MCP tools (`mcp_zotero_<name>`) are permitted in Agent mode;

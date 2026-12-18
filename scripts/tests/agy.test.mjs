@@ -287,8 +287,9 @@ globalThis.ChromeUtils = {
         calls.push(options);
         const args = options.arguments;
         const isHelp = args.includes('--help');
+        const isLoginStatus = args.includes('login') && args.includes('--status');
         options.writes = [];
-        const queue = [];
+        const queue = isLoginStatus ? ['Signed in as alice@example.com (Google OAuth).\n'] : [];
         // Real `agy acp --help` (Go flag package) prints usage to stderr with exit code 0.
         const errQueue = isHelp ? [REQUIRED_AGY_ACP_FLAGS.join(' ')] : [];
         let wake;
@@ -309,7 +310,7 @@ globalThis.ChromeUtils = {
             fn();
           }
         };
-        if (isHelp) closed = true;
+        if (isHelp || isLoginStatus) closed = true;
 
         const child = {
           stdin: {
@@ -417,6 +418,7 @@ test('checkAgy validates binary identity, tier, models and strips API keys', asy
   const info = await runtime.checkAgy();
   assert.equal(info.version, '1.5.18');
   assert.equal(info.plan, 'Google AI Pro');
+  assert.equal(info.email, 'alice@example.com');
   assert.equal(info.models.length, 5);
   assert.equal(info.contextWindow, 1048576);
   assert.equal(info.contextModelId, 'gemini-4-neon');
@@ -952,7 +954,14 @@ globalThis.__agySettingsFixture = {
   },
   check: async () => {
     checkCalls++;
-    return { path: '/bin/agy', version: '1.5.19', plan: 'Google AI Pro', models: agyModelsFromSessionNew(sessionNewPayload), contextWindow: 1048576 };
+    return {
+      path: '/bin/agy',
+      version: '1.5.19',
+      plan: 'Google AI Pro',
+      email: 'alice@example.com',
+      models: agyModelsFromSessionNew(sessionNewPayload),
+      contextWindow: 1048576,
+    };
   },
 };
 let settingsCode = stripTypeScriptTypes(await source('settings'));
@@ -960,6 +969,10 @@ settingsCode = settingsCode.replace(/import \{ (getString|createSubscriptionRunt
 settingsCode = settingsCode.replace(
   /import \{ (analyzeModelName, getModelIconPath|CardModelRow, setCardModelName|InlineButton|Icons) \} from '[^']+';/g,
   ''
+);
+settingsCode = settingsCode.replace(
+  /import \{ maskAccountEmail \} from '[^']+';/,
+  'const maskAccountEmail = (email) => `${email[0]}***${email.slice(email.indexOf("@"))}`;'
 );
 settingsCode = settingsCode.replace(/import \{ saveV2Config[^;]+;/, 'const saveV2Config = globalThis.__agySettingsFixture.save;');
 settingsCode = settingsCode.replace(
@@ -1010,6 +1023,10 @@ test('enabling, refreshing and removing Antigravity preserves other providers an
   assert.equal(prefs['agy.modelsVersion'], '1.5.19');
   await settings.refreshAgyModels('1.5.19');
   assert.equal(checkCalls, 1);
+  const head = settings.agyHeadDetailsBlock(true);
+  assert.equal(head.children[0].children[0].properties.textContent, 'a***@example.com');
+  assert.equal(head.children[0].children[1].properties.textContent, 'Google AI Pro');
+  assert.equal(head.children[1].properties.textContent, 'agy 1.5.19');
 
   savedConfig.active = { providerId: AGY_PROVIDER_ID, modelId: 'gemini-4-neon' };
   await settings.disconnectAgy();

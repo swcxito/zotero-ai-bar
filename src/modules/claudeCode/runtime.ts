@@ -175,7 +175,7 @@ export async function checkClaudeCode(
   manual?: string,
   signal?: AbortSignal,
   allowCustom = allowCustomClaudeSettings()
-): Promise<{ path: string; version: string; plan: string }> {
+): Promise<{ path: string; version: string; plan: string; email?: string }> {
   signal?.throwIfAborted();
   const command = await findClaudeCode(manual);
   const env = claudeEnvironment(subprocess().getEnvironment(), allowCustom);
@@ -213,7 +213,8 @@ export async function checkClaudeCode(
           : typeof status.authMethod === 'string' && status.authMethod
             ? status.authMethod
             : 'custom';
-  return { path: command, version, plan };
+  const email = typeof status.email === 'string' && status.email.includes('@') ? status.email.trim() : undefined;
+  return { path: command, version, plan, ...(email ? { email } : {}) };
 }
 
 /** The models the official CLI offers this account (as in its /model picker). No model call is made. */

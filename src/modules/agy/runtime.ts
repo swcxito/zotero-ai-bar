@@ -6,6 +6,7 @@ import {
   REQUIRED_AGY_ACP_FLAGS,
   agyAcpArguments,
   agyAgentSystemPrompt,
+  agyEmailFromLoginStatus,
   agyEnvironment,
   agyModelsFromSessionNew,
   agyPermissionResult,
@@ -246,6 +247,7 @@ export interface AgyCheckResult {
   path: string;
   version: string;
   plan: string;
+  email?: string;
   models: AgyModel[];
   contextWindow: number;
   contextModelId?: string;
@@ -264,7 +266,12 @@ export async function checkAgy(manual?: string, signal?: AbortSignal): Promise<A
   signal?.throwIfAborted();
   const command = await findAgy(manual);
   const baseEnv = agyEnvironment(subprocess().getEnvironment());
-  const help = await diagnostic(command, ['acp', '--help'], baseEnv, signal);
+  const [help, email] = await Promise.all([
+    diagnostic(command, ['acp', '--help'], baseEnv, signal),
+    diagnostic(command, ['login', '--status'], baseEnv, signal)
+      .then((output) => agyEmailFromLoginStatus(output))
+      .catch(() => undefined),
+  ]);
   if (REQUIRED_AGY_ACP_FLAGS.some((flag) => !help.includes(flag))) {
     throw new Error('Update Antigravity CLI: required ACP isolation options are missing.');
   }
@@ -304,6 +311,7 @@ export async function checkAgy(manual?: string, signal?: AbortSignal): Promise<A
       path: command,
       version: acp.version,
       plan: agyTierFromSessionNew(created),
+      ...(email ? { email } : {}),
       models,
       contextWindow,
       contextModelId,

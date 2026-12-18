@@ -34,6 +34,7 @@ export interface ProviderCardV2Props {
   onAddModel?: (cb: (id: string, name: string) => void) => void;
   onDelete?: () => void;
   onCollapseChange?: (collapsed: boolean) => void;
+  defaultCollapsed?: boolean;
   content?: Node;
   headerDetails?: CardHeadProps['details'];
   titleClassList?: string[];
@@ -53,6 +54,7 @@ export function ProviderCard({
   onAddModel,
   onDelete,
   onCollapseChange = () => {},
+  defaultCollapsed = false,
   content,
   headerDetails,
   titleClassList,
@@ -76,10 +78,17 @@ export function ProviderCard({
       'provider-card',
     ],
   });
-  (card as HTMLElement).dataset.collapsed = 'false';
+  let isCollapsed = defaultCollapsed;
+  (card as HTMLElement).dataset.collapsed = String(isCollapsed);
 
   const cardBody = ztoolkit.UI.createElement(doc, 'div', {
-    classList: ['grid', 'transition-all', 'duration-300', 'ease-in-out', 'grid-rows-[1fr]', 'opacity-100'],
+    classList: [
+      'grid',
+      'transition-all',
+      'duration-300',
+      'ease-in-out',
+      ...(isCollapsed ? ['grid-rows-[0fr]', 'opacity-0'] : ['grid-rows-[1fr]', 'opacity-100']),
+    ],
     children: [
       {
         tag: 'div',
@@ -151,8 +160,6 @@ export function ProviderCard({
     })
   );
 
-  let isCollapsed = false;
-
   function onToggleCollapse(e: Event) {
     const collapseBtn = e.currentTarget as HTMLElement;
     if (cardBody && collapseBtn) {
@@ -223,6 +230,7 @@ export function ProviderCard({
           onDelete();
         }),
       onToggleCollapse,
+      defaultCollapsed: isCollapsed,
       details: headerDetails,
       titleClassList,
     })

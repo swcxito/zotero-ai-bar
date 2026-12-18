@@ -245,6 +245,7 @@ subscription-choose-program = 选择程序
 subscription-cli-installed = CLI 安装完成。点击「检查登录」继续连接。
 subscription-codex-description = 使用本地 Codex CLI，优先复用已有的 ChatGPT 登录。
 subscription-claude-description = 使用本地 Claude Code CLI。请先在 Claude Code 中登录。
+subscription-claude-not-logged-in = 尚未登录 Claude Code
 subscription-claude-allow-custom-settings = 允许使用现有第三方 / 自定义配置（复用 ~/.claude/settings.json 与环境变量）
 subscription-agy-card-title = Antigravity 订阅
 subscription-agy-description = 使用本地 Antigravity CLI（agy）。请先在终端运行 agy 完成登录。

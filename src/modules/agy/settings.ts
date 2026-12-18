@@ -5,6 +5,7 @@ import { getString } from '../../utils/locale';
 import { analyzeModelName, getModelIconPath } from '../../utils/modelAnalyzer';
 import { createSubscriptionRuntimeSettings } from '../../components/subscriptionRuntimeSettings';
 import { CardModelRow, setCardModelName } from '../../components/modelRow';
+import { maskAccountEmail } from '../../components/codexCardHeader';
 import { InlineButton } from '../../components/buttons/inlineButton';
 import { Icons } from '../../components/common';
 import { AGY_PROVIDER_ID, agyModelFamily, redactAgyError, type AgyModel } from './protocol';
@@ -14,7 +15,7 @@ const AGY_HELP_URL = 'https://antigravity.google/docs/cli/reference';
 export const AGY_HEAD_DETAILS_CLASS = 'agy-head-details';
 const AGY_MODEL_LIST_ID = 'agy-model-list';
 
-let lastAgyInfo: { version?: string; plan?: string } = {};
+let lastAgyInfo: { version?: string; plan?: string; email?: string } = {};
 
 /** Effort levels reported for an Antigravity model (the active one by default); [] when it has none. */
 export function agyEfforts(modelId?: string): string[] {
@@ -81,7 +82,7 @@ export function refreshAgyModels(version: string, force = false): Promise<void> 
     try {
       const info = await checkAgy();
       if (!addon.data.userProviderConfigV2?.addedProviders[AGY_PROVIDER_ID]) return;
-      lastAgyInfo = { version: info.version, plan: info.plan };
+      lastAgyInfo = { version: info.version, plan: info.plan, email: info.email };
       await publishAgyModels(info.models, info.contextWindow, info.contextModelId);
       setPref('agy.modelsVersion', info.version);
     } finally {
@@ -125,31 +126,37 @@ export function agyHeadDetailsBlock(connected: boolean): TagElementProps {
   }
   const version = lastAgyInfo.version || getPref('agy.modelsVersion')?.trim();
   const plan = lastAgyInfo.plan;
+  const email = lastAgyInfo.email;
   const children: TagElementProps[] = [];
+  const accountChildren: TagElementProps[] = [];
+  if (email) {
+    accountChildren.push({ tag: 'span', classList: ['break-all'], properties: { textContent: maskAccountEmail(email) } });
+  }
   if (plan) {
+    accountChildren.push({
+      tag: 'span',
+      classList: [
+        'inline-flex',
+        'box-border',
+        'h-4',
+        'shrink-0',
+        'items-center',
+        'rounded-full',
+        'border',
+        'px-2',
+        'text-xs',
+        'leading-none',
+        'font-medium',
+        ...tierBadgeColors(plan),
+      ],
+      properties: { textContent: plan },
+    });
+  }
+  if (accountChildren.length) {
     children.push({
       tag: 'div',
       classList: ['flex', 'flex-wrap', 'items-center', 'gap-x-3', 'gap-y-1', 'text-xs', 'text-zinc-600', 'dark:text-zinc-300'],
-      children: [
-        {
-          tag: 'span',
-          classList: [
-            'inline-flex',
-            'box-border',
-            'h-4',
-            'shrink-0',
-            'items-center',
-            'rounded-full',
-            'border',
-            'px-2',
-            'text-xs',
-            'leading-none',
-            'font-medium',
-            ...tierBadgeColors(plan),
-          ],
-          properties: { textContent: plan },
-        },
-      ],
+      children: accountChildren,
     });
   }
   children.push({
@@ -287,7 +294,7 @@ export function createAgySettings(
       const info = await checkAgy(undefined, signal);
       signal.throwIfAborted();
       if (win.closed) return;
-      lastAgyInfo = { version: info.version, plan: info.plan };
+      lastAgyInfo = { version: info.version, plan: info.plan, email: info.email };
       await publishAgyModels(info.models, info.contextWindow, info.contextModelId);
       setPref('agy.modelsVersion', info.version);
       settings.status.textContent = `agy ${info.version} · ${info.plan}`;

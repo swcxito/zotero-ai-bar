@@ -40,7 +40,7 @@ import { CODEX_PROVIDER_ID } from './codex/policy';
 import { publishModels, disconnectCodex, codexSettingsListeners } from './codex/settings';
 import { codexRuntime } from './codex/runtime';
 import { renderAppsPanel } from './codex/appsPanel';
-import { createClaudeCodeSettings } from './claudeCode/settings';
+import { createClaudeCodeSettings, claudeCodeHeadDetailsBlock, CLAUDE_CODE_HEAD_DETAILS_CLASS } from './claudeCode/settings';
 import { CLAUDE_CODE_PROVIDER_ID } from './claudeCode/protocol';
 import { createAgySettings, agyHeadDetailsBlock, AGY_HEAD_DETAILS_CLASS } from './agy/settings';
 import { AGY_PROVIDER_ID } from './agy/protocol';
@@ -345,6 +345,17 @@ class ModelDialogV2 implements ManagedModelDialog<Window> {
     if (!container) return;
 
     const v2 = addon.data.userProviderConfigV2!;
+    const updateClaudeHeader = () => {
+      const card = this.doc.getElementById('claude-code-provider-card');
+      const details = card?.querySelector(`.${CLAUDE_CODE_HEAD_DETAILS_CLASS}`);
+      if (!details) return;
+      const next = ztoolkit.UI.createElement(
+        this.doc,
+        'div',
+        claudeCodeHeadDetailsBlock(!!addon.data.userProviderConfigV2?.addedProviders[CLAUDE_CODE_PROVIDER_ID])
+      );
+      if (next.textContent !== details.textContent) details.replaceWith(next);
+    };
     const claude = this.createSubscriptionCard(
       CLAUDE_CODE_PROVIDER_ID,
       'Claude Code',
@@ -357,8 +368,10 @@ class ModelDialogV2 implements ManagedModelDialog<Window> {
           this.updateProviderCardsToggle();
           this.doc.getElementById('connect-claude-code-button')?.focus();
         },
+        updateClaudeHeader,
         (state) => this.updateSubscriptionConnectButton('claude-code', state.connected, state.busy)
-      )
+      ),
+      [claudeCodeHeadDetailsBlock(!!v2.addedProviders[CLAUDE_CODE_PROVIDER_ID])]
     );
     claude.id = 'claude-code-provider-card';
     claude.hidden = !v2.addedProviders[CLAUDE_CODE_PROVIDER_ID];
@@ -579,6 +592,7 @@ class ModelDialogV2 implements ManagedModelDialog<Window> {
       models: [],
       doc: this.doc,
       content,
+      defaultCollapsed: true,
       onCollapseChange: () => this.updateProviderCardsToggle(),
     }) as HTMLElement;
     card.dataset.subscription = providerId;

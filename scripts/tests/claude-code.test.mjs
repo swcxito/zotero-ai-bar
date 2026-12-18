@@ -998,8 +998,13 @@ globalThis.__claudeSettingsFixture = {
 };
 let settingsCode = stripTypeScriptTypes(await source('settings'));
 settingsCode = settingsCode.replace(
-  /import \{ (getString|getModelIconPath|installSubscriptionCli|createSubscriptionRuntimeSettings|CardModelRow, setCardModelName|InlineButton|Icons) \} from '[^']+';/g,
+  /import \{ (getModelIconPath|installSubscriptionCli|createSubscriptionRuntimeSettings|CardModelRow, setCardModelName|InlineButton|Icons) \} from '[^']+';/g,
   ''
+);
+settingsCode = settingsCode.replace(/import \{ getString \} from '[^']+';/, 'const getString = (key) => key;');
+settingsCode = settingsCode.replace(
+  /import \{ maskAccountEmail \} from '[^']+';/,
+  'const maskAccountEmail = (email) => `${email[0]}***${email.slice(email.indexOf("@"))}`;'
 );
 settingsCode = settingsCode.replace(/import \{ saveV2Config[^;]+;/, 'const saveV2Config = globalThis.__claudeSettingsFixture.save;');
 settingsCode = settingsCode.replace(
@@ -1074,6 +1079,9 @@ test('re-reads the model list only when the CLI version changes', async () => {
   globalThis.__claudeSettingsFixture.list = list;
   await settings.refreshClaudeCodeModels('/bin/claude', '2.1.168', true);
   assert.equal(listCalls, 3);
+  assert.equal(settings.claudeCodeHeadDetailsBlock(false).properties.textContent, 'subscription-claude-not-logged-in');
+  prefs['claudeCode.modelsVersion'] = '2.1.352 (Claude Code)';
+  assert.equal(settings.claudeCodeHeadDetailsBlock(true).children.at(-1).properties.textContent, 'claude-code 2.1.352');
 });
 
 // Agent tool server: the shared Zotero handlers with UI and Zotero access stubbed.

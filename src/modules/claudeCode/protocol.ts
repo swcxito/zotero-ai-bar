@@ -11,6 +11,15 @@ export function claudeCodeModelSelection(key: string | undefined, active?: { pro
   return active?.providerId === CLAUDE_CODE_PROVIDER_ID ? active.modelId : undefined;
 }
 
+/** Formats raw `claude --version` output (e.g. "2.1.352 (Claude Code)") as "claude-code 2.1.352". */
+export function formatClaudeCodeVersion(raw?: string): string {
+  const trimmed = raw?.trim();
+  if (!trimmed) return 'claude-code';
+  const withoutParen = trimmed.replace(/\s*\([^)]*\)\s*$/, '').trim();
+  if (/^claude(?:-code)?\s+/i.test(withoutParen)) return withoutParen;
+  return withoutParen ? `claude-code ${withoutParen}` : 'claude-code';
+}
+
 export function redactClaudeError(value: string): string {
   return value
     .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')

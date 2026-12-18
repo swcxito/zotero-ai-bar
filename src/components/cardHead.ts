@@ -30,6 +30,7 @@ export interface CardHeadProps {
   isCustom: boolean;
   onDeleteClicked?: () => void;
   onToggleCollapse: (e: Event) => void;
+  defaultCollapsed?: boolean;
   titleClassList?: string[];
   details?: TagElementProps[];
 }
@@ -73,6 +74,7 @@ export function CardHead({
   isCustom,
   onDeleteClicked,
   onToggleCollapse,
+  defaultCollapsed = false,
   titleClassList,
   details,
 }: CardHeadProps): ElementProps {
@@ -220,7 +222,7 @@ export function CardHead({
                   'hover:bg-white/50',
                   'dark:hover:bg-zinc-800',
                 ],
-                iconExtraClasses: ['transition-transform', 'duration-300', 'ease-in-out'],
+                iconExtraClasses: ['transition-transform', 'duration-300', 'ease-in-out', ...(defaultCollapsed ? ['rotate-90'] : [])],
                 onClick: (e) => onToggleCollapse(e),
               }),
             ],
