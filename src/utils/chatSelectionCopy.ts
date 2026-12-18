@@ -166,8 +166,24 @@ function selectedChatContent(doc: Document, state: ChatSelectionCopyState): Sele
   return undefined;
 }
 
+// A chat selection survives when the user moves on to select text elsewhere,
+// such as in the PDF reader. Copy it only while keyboard focus is in the chat.
+function focusIsInChat(doc: Document, state: ChatSelectionCopyState): boolean {
+  let focused = doc.activeElement;
+  while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+  if (!focused) return false;
+  for (const container of state.containers) {
+    if (container.isConnected && container.contains(focused)) return true;
+  }
+  return false;
+}
+
 function selectedChatText(doc: Document, state: ChatSelectionCopyState): string | undefined {
   return selectedChatContent(doc, state)?.text;
+}
+
+function copyableChatText(doc: Document, state: ChatSelectionCopyState): string | undefined {
+  return focusIsInChat(doc, state) ? selectedChatText(doc, state) : undefined;
 }
 
 function writePlainText(text: string): void {
@@ -479,7 +495,7 @@ export function installChatSelectionCopyHandler(doc: Document): void {
     if (state.shortcutHandled) return;
     const eventTarget = event.composedPath?.()[0] ?? event.target;
     if (isEditableTarget(eventTarget)) return;
-    const text = selectedChatText(doc, state);
+    const text = copyableChatText(doc, state);
     if (text) {
       consumeCopyEvent(event, text);
       state.shortcutHandled = event.type !== 'keyup';
@@ -488,7 +504,7 @@ export function installChatSelectionCopyHandler(doc: Document): void {
   state.copyHandler = (event) => {
     const eventTarget = event.composedPath?.()[0] ?? event.target;
     if (isEditableTarget(eventTarget)) return;
-    const text = selectedChatText(doc, state);
+    const text = copyableChatText(doc, state);
     if (!text) return;
     if (event.clipboardData) {
       event.clipboardData.setData('text/plain', text);
@@ -499,7 +515,7 @@ export function installChatSelectionCopyHandler(doc: Document): void {
     }
   };
   state.commandHandler = (event) => {
-    const text = selectedChatText(doc, state);
+    const text = copyableChatText(doc, state);
     if (!text) return;
     consumeCopyEvent(event, text);
     event.stopImmediatePropagation();
