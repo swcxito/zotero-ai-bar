@@ -17,12 +17,60 @@ import { contextFingerprint } from '../codex/policy';
 import { claudeCodeEfforts, refreshClaudeCodeModels } from './settings';
 import { zoteroToolServer } from './tools';
 
-/** Chat sessions' kept CLI processes, by session id. Translation always uses a one-off process. */
+/** Chat sessions' kept CLI processes, in LRU order by session id. Translation always uses a one-off process. */
 const liveProcesses = new Map<string, ClaudeLiveProcess>();
+/** Processes currently allocated to an active turn (including before `live.run()` starts), never evicted by LRU. */
+const inFlightLiveProcesses = new Set<ClaudeLiveProcess>();
+/** Cap concurrent idle CLI processes so opening many paper tabs does not accumulate gigabytes of idle runtimes. */
+const MAX_LIVE_PROCESSES = 3;
+let liveProcessesEpoch = 0;
 
 export function stopClaudeLiveProcesses(): void {
+  liveProcessesEpoch++;
   for (const live of liveProcesses.values()) live.kill();
   liveProcesses.clear();
+  for (const live of inFlightLiveProcesses) live.kill();
+  inFlightLiveProcesses.clear();
+}
+
+function pruneLiveProcesses(): void {
+  for (const [id, live] of liveProcesses) {
+    if (live.dead) liveProcesses.delete(id);
+  }
+}
+
+function evictIdleLiveProcesses(maxCount: number): void {
+  pruneLiveProcesses();
+  if (liveProcesses.size <= maxCount) return;
+  for (const [id, live] of liveProcesses) {
+    if (liveProcesses.size <= maxCount) break;
+    if (live.busy || inFlightLiveProcesses.has(live)) continue;
+    live.kill();
+    liveProcesses.delete(id);
+  }
+}
+
+/**
+ * Verify that `onLLMStreamEndV2` only appended this turn's own user/assistant
+ * messages onto `historyBefore` (and did not merge remote WebDAV turns or rewrite
+ * earlier history that the kept CLI process never saw).
+ */
+function historyAppendedOnlyCurrentTurn(
+  historyBeforeLength: number,
+  historyBeforeFingerprint: string,
+  userMessageBefore: ModelMessage | undefined,
+  historyAfter: ModelMessage[]
+): boolean {
+  if (historyAfter.length < historyBeforeLength) return false;
+  if (contextFingerprint(historyAfter.slice(0, historyBeforeLength)) !== historyBeforeFingerprint) return false;
+  const tail = historyAfter.slice(historyBeforeLength);
+  if (tail.length === 0) return true;
+  if (tail.length > 2) return false;
+  if (userMessageBefore) {
+    if (contextFingerprint(tail[0]) !== contextFingerprint(userMessageBefore)) return false;
+    return tail.length === 1 || tail[1]?.role === 'assistant';
+  }
+  return tail.length === 1 && tail[0]?.role === 'assistant';
 }
 
 /**
@@ -35,18 +83,38 @@ async function liveProcessFor(
   messages: ModelMessage[],
   model: string,
   effort: string | undefined,
-  agent: boolean
+  agent: boolean,
+  signal?: AbortSignal
 ): Promise<{ live: ClaudeLiveProcess; input: string }> {
+  const epoch = liveProcessesEpoch;
   const system = messages[0]?.role === 'system' ? contextFingerprint(messages[0].content) : '';
   const key = JSON.stringify([model, effort ?? '', agent, system]);
   const existing = liveProcesses.get(session.id);
-  if (existing?.matches(key, contextFingerprint(session.conversationHistory)))
+  if (existing?.matches(key, contextFingerprint(session.conversationHistory))) {
+    // Refresh LRU recency and protect from concurrent eviction before run() starts.
+    liveProcesses.delete(session.id);
+    liveProcesses.set(session.id, existing);
+    inFlightLiveProcesses.add(existing);
     return { live: existing, input: buildClaudeFollowUp(messages.at(-1)! as any) };
+  }
   existing?.kill();
   liveProcesses.delete(session.id);
   const input = buildClaudeInput(messages);
-  const live = await ClaudeLiveProcess.open(key, model, effort, agent, true);
+  evictIdleLiveProcesses(MAX_LIVE_PROCESSES - 1);
+  const live = await ClaudeLiveProcess.open(key, model, effort, agent, true, signal);
+  if (signal?.aborted || epoch !== liveProcessesEpoch) {
+    live.kill();
+    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+    throw new Error('Claude Code stopped.');
+  }
+  const raced = liveProcesses.get(session.id);
+  if (raced && raced !== live) {
+    raced.kill();
+    liveProcesses.delete(session.id);
+  }
+  inFlightLiveProcesses.add(live);
   liveProcesses.set(session.id, live);
+  evictIdleLiveProcesses(MAX_LIVE_PROCESSES);
   return { live, input };
 }
 
@@ -59,6 +127,7 @@ export async function streamClaudeCode(
   const signal = controller?.signal;
   let usage: TokenUsage | undefined;
   let liveTurn: ClaudeLiveProcess | undefined;
+  let liveCommitted = false;
   try {
     onLLMStreamStartV2(session);
     const messages = await messagesPromise;
@@ -102,19 +171,18 @@ export async function streamClaudeCode(
       }
     };
     let result: Awaited<ReturnType<typeof runClaudeCode>>;
+    const historyBefore = session.conversationHistory.slice();
+    const historyBeforeFingerprint = contextFingerprint(historyBefore);
+    const lastMessage = messages.at(-1);
+    const userMessageBefore = session.pending.userMessage ?? (lastMessage?.role === 'user' ? lastMessage : undefined);
     if (translation) {
       const input = buildClaudeInput(messages, true);
       result = await runClaudeCode(model, input, signal, onText, effort, server, { webSearch: false });
     } else {
-      const { live, input } = await liveProcessFor(session, messages, model, effort, agent);
-      if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-      try {
-        result = await live.run(input, signal, onText, server, onToolEvent);
-      } catch (error) {
-        if (liveProcesses.get(session.id) === live) liveProcesses.delete(session.id);
-        throw error;
-      }
+      const { live, input } = await liveProcessFor(session, messages, model, effort, agent, signal);
       liveTurn = live;
+      if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+      result = await live.run(input, signal, onText, server, onToolEvent);
     }
     if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
     // After a CLI upgrade the aliases point at new versions; update the menu names in the background.
@@ -147,14 +215,30 @@ export async function streamClaudeCode(
     } else if (!segmented) await onLLMStreamUpdateV2({ session, fullText: result.text, force: true });
     else if (result.segment.trim()) await onLLMStreamUpdateV2({ session, fullText: result.text, segmentText: result.segment, force: true });
     onLLMStreamEndV2(session, usage);
-    // The kept process now holds the history AI Bar has just recorded.
-    if (liveTurn) liveTurn.context = contextFingerprint(session.conversationHistory);
+    // Keep the process only if AI Bar's recorded history still matches what the CLI saw.
+    // Remote history merges (e.g. WebDAV sync while the turn ran) invalidate the CLI's context.
+    if (liveTurn) {
+      if (historyAppendedOnlyCurrentTurn(historyBefore.length, historyBeforeFingerprint, userMessageBefore, session.conversationHistory)) {
+        liveTurn.context = contextFingerprint(session.conversationHistory);
+        liveCommitted = true;
+      } else {
+        liveTurn.kill();
+        if (liveProcesses.get(session.id) === liveTurn) liveProcesses.delete(session.id);
+      }
+    }
   } catch (error) {
+    if (liveTurn && !liveCommitted) {
+      liveTurn.kill();
+      if (liveProcesses.get(session.id) === liveTurn) liveProcesses.delete(session.id);
+    }
     if (signal?.aborted || (error as Error).name === 'AbortError' || (error as Error).name === 'FullTextRequestCancelledError')
       onLLMStreamEndV2(session, usage, true);
     else {
       controller?.abort();
       onLLMStreamErrorV2({ session, error: redactClaudeError((error as Error).message || 'Claude Code request failed.') });
     }
+  } finally {
+    if (liveTurn) inFlightLiveProcesses.delete(liveTurn);
+    evictIdleLiveProcesses(MAX_LIVE_PROCESSES);
   }
 }

@@ -593,25 +593,32 @@ globalThis.__claudeBackendFixture = {
   },
   // Stand-in for ClaudeLiveProcess: records launches and forwards turns to `run`.
   opens: [],
+  onOpen: undefined,
+  onEnd: undefined,
   Live: class {
-    static async open(key, model, effort) {
+    static async open(key, model, effort, agent, webSearch, signal) {
       const live = new this();
-      Object.assign(live, { key, model, effort, dead: false, context: undefined });
+      Object.assign(live, { key, model, effort, agent, webSearch, dead: false, busy: false, context: undefined });
       globalThis.__claudeBackendFixture.opens.push(live);
+      if (globalThis.__claudeBackendFixture.onOpen) await globalThis.__claudeBackendFixture.onOpen(live, signal);
       return live;
     }
     matches(key, context) {
-      return !this.dead && this.key === key && this.context === context;
+      return !this.dead && !this.busy && this.key === key && this.context === context;
     }
     kill() {
       this.dead = true;
+      this.busy = false;
     }
     async run(input, signal, onText, server, onToolEvent) {
+      this.busy = true;
       try {
         return await globalThis.__claudeBackendFixture.run(this.model, input, signal, onText, this.effort, server, { webSearch: true, onToolEvent });
       } catch (error) {
         this.dead = true;
         throw error;
+      } finally {
+        this.busy = false;
       }
     }
   },
@@ -621,7 +628,10 @@ globalThis.__claudeBackendFixture = {
   },
   start: () => uiEvents.push('start'),
   update: async (data) => uiEvents.push(['update', data.fullText, data.segmentText, data.force]),
-  end: (_session, usage, aborted) => uiEvents.push(['end', usage, aborted]),
+  end: (session, usage, aborted) => {
+    uiEvents.push(['end', usage, aborted]);
+    globalThis.__claudeBackendFixture.onEnd?.(session, usage, aborted);
+  },
   error: (data) => uiEvents.push(['error', data.error]),
   toolStart: (_session, info) => uiEvents.push(['toolStart', info.toolName, info.toolCallId]),
   toolEnd: (_session, info) => uiEvents.push(['toolEnd', info.toolName, info.toolCallId]),
@@ -652,7 +662,7 @@ backendCode = backendCode.replace(
   /import \{ zoteroToolServer \} from '[^']+';/,
   'const zoteroToolServer = (...a) => globalThis.__claudeBackendFixture.tools(...a);'
 );
-const { streamClaudeCode } = await import(dataUrl(backendCode));
+const { streamClaudeCode, stopClaudeLiveProcesses } = await import(dataUrl(backendCode));
 let sessionCount = 0;
 const session = (mode = 'normal', extra = {}) => ({
   id: `chat-${++sessionCount}`,
@@ -675,6 +685,8 @@ beforeEach(() => {
     version: '2.1.302',
   };
   globalThis.__claudeBackendFixture.refreshes = [];
+  globalThis.__claudeBackendFixture.onOpen = undefined;
+  globalThis.__claudeBackendFixture.onEnd = undefined;
 });
 
 test('backend renders final text and reports usage through the existing UI', async () => {
@@ -845,6 +857,120 @@ test('translation never uses or replaces the chat process', async () => {
   await streamClaudeCode([{ role: 'user', content: 'w' }], chat, { selectedText: 'w' });
   assert.equal(fixture.opens.at(-1), live);
   assert.ok(!live.dead);
+});
+
+test('cancelling while opening a kept process kills it immediately without leaking', async () => {
+  const fixture = globalThis.__claudeBackendFixture;
+  const chat = session('normal');
+  let openedLive;
+  fixture.onOpen = (live) => {
+    openedLive = live;
+    chat.pending.abortController.abort();
+  };
+  await streamClaudeCode([{ role: 'user', content: 'q' }], chat);
+  assert.ok(openedLive?.dead, 'aborted process must be killed immediately');
+  assert.deepEqual(uiEvents.at(-1), ['end', undefined, true]);
+});
+
+test('evicts the least-recently-used idle process above the cap and stopClaudeLiveProcesses clears all', async () => {
+  const fixture = globalThis.__claudeBackendFixture;
+  stopClaudeLiveProcesses();
+  const c1 = session('normal');
+  const c2 = session('normal');
+  const c3 = session('normal');
+  const c4 = session('normal');
+  const turn = [{ role: 'user', content: 'q' }];
+  await streamClaudeCode(turn, c1);
+  const l1 = fixture.opens.at(-1);
+  await streamClaudeCode(turn, c2);
+  const l2 = fixture.opens.at(-1);
+  await streamClaudeCode(turn, c3);
+  const l3 = fixture.opens.at(-1);
+  // Touch c1 so c2 becomes the oldest idle process.
+  await streamClaudeCode([...turn, { role: 'assistant', content: 'answer' }, { role: 'user', content: 'q2' }], c1);
+  assert.ok(!l1.dead && !l2.dead && !l3.dead);
+  await streamClaudeCode(turn, c4);
+  const l4 = fixture.opens.at(-1);
+  assert.ok(l2.dead, 'oldest idle process is evicted when opening a 4th chat');
+  assert.ok(!l1.dead && !l3.dead && !l4.dead, 'recently used processes stay warm');
+  stopClaudeLiveProcesses();
+  assert.ok(l1.dead && l3.dead && l4.dead);
+});
+
+test('discards the kept process when history sync merges extra turns during onLLMStreamEndV2', async () => {
+  const fixture = globalThis.__claudeBackendFixture;
+  stopClaudeLiveProcesses();
+  const chat = session('normal');
+  const q1 = { role: 'user', content: 'first question' };
+  chat.pending.userMessage = q1;
+  fixture.onEnd = (s) => {
+    // Simulate WebDAV sync reconciling an unseen remote turn before the current turn.
+    s.conversationHistory = [
+      { role: 'user', content: 'from another device' },
+      { role: 'assistant', content: 'remote reply' },
+      q1,
+      { role: 'assistant', content: 'answer' },
+    ];
+  };
+  await streamClaudeCode([{ role: 'system', content: 'You read papers.' }, q1], chat);
+  const firstProcess = fixture.opens.at(-1);
+  assert.ok(firstProcess.dead, 'process must be discarded when synced remote turns were merged');
+
+  fixture.onEnd = undefined;
+  const q2 = { role: 'user', content: 'second question' };
+  chat.pending.userMessage = q2;
+  await streamClaudeCode([{ role: 'system', content: 'You read papers.' }, ...chat.conversationHistory, q2], chat);
+  assert.notEqual(fixture.opens.at(-1), firstProcess, 'next turn starts a fresh process');
+  assert.match(capturedInput, /from another device/, 'fresh process receives the merged remote history');
+  stopClaudeLiveProcesses();
+});
+
+test('allows a 4th concurrent active chat without self-evicting and trims idle processes afterward', async () => {
+  const fixture = globalThis.__claudeBackendFixture;
+  stopClaudeLiveProcesses();
+  const releases = [];
+  fixture.agentRun = undefined;
+  const originalRun = fixture.run;
+  fixture.run = async (model, input, signal, onText, effort, server, options) => {
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    releases.push(release);
+    await gate;
+    return originalRun(model, input, signal, onText, effort, server, options);
+  };
+  try {
+    const chats = [session('normal'), session('normal'), session('normal'), session('normal')];
+    const turns = chats.map((c, i) => streamClaudeCode([{ role: 'user', content: `q${i}` }], c));
+    for (let i = 0; i < 40 && releases.length < 4; i++) await new Promise((r) => globalThis.setTimeout(r, 5));
+    assert.equal(releases.length, 4, 'all 4 concurrent chats entered run without self-eviction');
+    const opened = fixture.opens.slice(-4);
+    assert.ok(
+      opened.every((live) => !live.dead),
+      'none of the 4 concurrent active processes was evicted while running'
+    );
+    for (const release of releases) release();
+    await Promise.all(turns);
+    assert.equal(opened.filter((live) => !live.dead).length, 3, 'idle processes shrink back to the cap once turns finish');
+  } finally {
+    fixture.run = originalRun;
+    stopClaudeLiveProcesses();
+  }
+});
+
+test('stopClaudeLiveProcesses while opening kills the newly opened process instead of caching it', async () => {
+  const fixture = globalThis.__claudeBackendFixture;
+  stopClaudeLiveProcesses();
+  const chat = session('normal');
+  let openedLive;
+  fixture.onOpen = (live) => {
+    openedLive = live;
+    stopClaudeLiveProcesses();
+  };
+  await streamClaudeCode([{ role: 'user', content: 'q' }], chat);
+  assert.ok(openedLive?.dead, 'process opened across stopClaudeLiveProcesses must be killed');
+  assert.equal(uiEvents.at(-1)[0], 'error');
 });
 
 test('invalid translation is reported instead of saving an empty successful answer', async () => {
@@ -1207,5 +1333,79 @@ test('Agent tools keep working across turns of a kept process', async () => {
   const reply = (id) => JSON.parse(request.writes.find((w) => w.includes(id))).response.response.mcp_response.result.content[0].text;
   assert.equal(reply('req-1'), 'turn one');
   assert.equal(reply('req-2'), 'turn two', "each turn's tools answer that turn");
+  live.kill();
+});
+
+test('ClaudeLiveProcess.open honors AbortSignal and stopClaudeCode closes live processes', async () => {
+  const aborted = new AbortController();
+  aborted.abort();
+  await assert.rejects(runtime.ClaudeLiveProcess.open('key', 'sonnet', undefined, false, true, aborted.signal), { name: 'AbortError' });
+  assert.equal(calls.filter((c) => c.arguments.includes('--model')).length, 0, 'an already-aborted open must not spawn the CLI');
+
+  output = [{ waitFor: 'first' }, line(delta('ok')), line(result('ok'))];
+  stall = true;
+  const live = await runtime.ClaudeLiveProcess.open('key', 'sonnet', undefined, false, true);
+  await live.run('first\n', undefined, async () => {});
+  assert.ok(!live.dead);
+  await runtime.stopClaudeCode();
+  assert.ok(live.dead, 'stopClaudeCode must kill tracked live processes');
+});
+
+test('stopClaudeCode during ClaudeLiveProcess.open kills any process that finishes launching', async () => {
+  const originalImport = globalThis.ChromeUtils.importESModule;
+  let launchedChild;
+  globalThis.ChromeUtils.importESModule = (...args) => {
+    const mod = originalImport(...args);
+    const originalCall = mod.Subprocess.call;
+    return {
+      ...mod,
+      Subprocess: {
+        ...mod.Subprocess,
+        call: async (options) => {
+          const child = await originalCall(options);
+          if (options.arguments.includes('--model')) {
+            launchedChild = child;
+            await runtime.stopClaudeCode();
+          }
+          return child;
+        },
+      },
+    };
+  };
+  try {
+    await assert.rejects(runtime.ClaudeLiveProcess.open('key', 'sonnet', undefined, false, true), /stopped/);
+    assert.ok(launchedChild, 'launch ran before stopClaudeCode invalidated the epoch');
+    assert.ok(stopCount >= 1, 'newly launched child was killed immediately after epoch mismatch');
+  } finally {
+    globalThis.ChromeUtils.importESModule = originalImport;
+  }
+});
+
+test('ClaudeLiveProcess clears its per-turn tool server after a turn finishes', async () => {
+  let toolCalls = 0;
+  const toolCall = (id) =>
+    mcpRequest(id, {
+      method: 'tools/call',
+      params: { name: 'read', arguments: { itemId: 1 }, _meta: { 'claudecode/toolUseId': id } },
+      jsonrpc: '2.0',
+      id: 2,
+    });
+  output = [{ waitFor: 'first' }, line(delta('done')), line(result('done')), line(toolCall('stray-idle')), { waitFor: '"request_id":"stray-idle"' }];
+  stall = true;
+  const server = {
+    tools: [{ name: 'read', description: 'Read', inputSchema: { type: 'object' } }],
+    call: async () => {
+      toolCalls++;
+      return { content: [{ type: 'text', text: 'should not run while idle' }] };
+    },
+  };
+  const live = await runtime.ClaudeLiveProcess.open('key', 'opus', undefined, true, true);
+  assert.equal((await live.run('first\n', undefined, async () => {}, server)).text, 'done');
+  const request = calls.find((c) => c.arguments.includes('--model'));
+  for (let i = 0; i < 40 && !request.writes.some((w) => w.includes('"stray-idle"')); i++) await new Promise((r) => globalThis.setTimeout(r, 10));
+  const replyLine = request.writes.find((w) => w.includes('"stray-idle"'));
+  assert.ok(replyLine, 'idle control request still receives an error response');
+  assert.equal(JSON.parse(replyLine).response.subtype, 'error');
+  assert.equal(toolCalls, 0, 'previous turn tool server must not be invoked while idle');
   live.kill();
 });

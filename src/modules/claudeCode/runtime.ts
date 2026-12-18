@@ -25,8 +25,13 @@ function directory(): string {
   return PathUtils.join(PathUtils.profileDir, 'zaibar', 'claude-code', 'workspace');
 }
 const children = new Set<any>();
+const liveInstances = new Set<ClaudeLiveProcess>();
+let lifecycleEpoch = 0;
 
 export async function stopClaudeCode(): Promise<void> {
+  lifecycleEpoch++;
+  for (const live of [...liveInstances]) live.kill();
+  liveInstances.clear();
   await Promise.allSettled([...children].map((child) => child.kill(1000)));
   children.clear();
 }
@@ -233,10 +238,18 @@ export async function runClaudeCode(
   options?: { webSearch?: boolean; onToolEvent?: (event: ClaudeToolEvent) => Promise<void> | void }
 ): Promise<{ text: string; segment: string; usage: any; contextWindow?: number; path: string; version: string }> {
   if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-  const info = await checkClaudeCode();
+  const epoch = lifecycleEpoch;
+  const info = await checkClaudeCode(undefined, signal);
+  if (epoch !== lifecycleEpoch) throw new Error('Claude Code stopped.');
   const env = await networkEnvironment();
   if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+  if (epoch !== lifecycleEpoch) throw new Error('Claude Code stopped.');
   const child = await launch(info.path, claudeArguments(model, effort, !!server, !!options?.webSearch), env);
+  if (epoch !== lifecycleEpoch) {
+    void child.kill(1000).catch(() => undefined);
+    children.delete(child);
+    throw new Error('Claude Code stopped.');
+  }
   const parser = new ClaudeStream();
   const queuedToolEvents: ClaudeToolEvent[] = [];
   if (options?.onToolEvent) {
@@ -377,12 +390,31 @@ export class ClaudeLiveProcess {
     this.version = version;
     this.agent = agent;
     this.child = child;
+    liveInstances.add(this);
   }
 
-  static async open(key: string, model: string, effort: string | undefined, agent: boolean, webSearch: boolean): Promise<ClaudeLiveProcess> {
-    const info = await checkClaudeCode();
+  static async open(
+    key: string,
+    model: string,
+    effort: string | undefined,
+    agent: boolean,
+    webSearch: boolean,
+    signal?: AbortSignal
+  ): Promise<ClaudeLiveProcess> {
+    signal?.throwIfAborted();
+    const epoch = lifecycleEpoch;
+    const info = await checkClaudeCode(undefined, signal);
+    if (epoch !== lifecycleEpoch) throw new Error('Claude Code stopped.');
     const env = await networkEnvironment();
+    signal?.throwIfAborted();
+    if (epoch !== lifecycleEpoch) throw new Error('Claude Code stopped.');
     const child = await launch(info.path, claudeArguments(model, effort, agent, webSearch), env);
+    if (signal?.aborted || epoch !== lifecycleEpoch) {
+      void child.kill(1000).catch(() => undefined);
+      children.delete(child);
+      if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+      throw new Error('Claude Code stopped.');
+    }
     const live = new ClaudeLiveProcess(key, info.path, info.version, agent, child);
     void live.read();
     void (async () => {
@@ -410,11 +442,13 @@ export class ClaudeLiveProcess {
   }
 
   kill(): void {
+    liveInstances.delete(this);
     if (!this.dead) {
       this.dead = true;
       void this.child.kill(1000).catch(() => undefined);
     }
     clearTimeout(this.idle);
+    this.server = undefined;
     const turn = this.turn;
     this.turn = undefined;
     turn?.reject(new Error('Claude Code stopped.'));
@@ -437,6 +471,7 @@ export class ClaudeLiveProcess {
       const cleanup = () => {
         clearTimeout(timers.request);
         signal?.removeEventListener('abort', abort);
+        this.server = undefined;
         this.turn = undefined;
       };
       const parser = new ClaudeStream();
@@ -486,8 +521,10 @@ export class ClaudeLiveProcess {
       this.turn?.reject(error as Error);
     }
     const status = await this.child.wait().catch(() => ({ exitCode: -1 }));
+    liveInstances.delete(this);
     this.dead = true;
     clearTimeout(this.idle);
+    this.server = undefined;
     children.delete(this.child);
     const turn = this.turn;
     if (!turn) return;
