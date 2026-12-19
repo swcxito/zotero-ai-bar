@@ -16,48 +16,20 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
-import { autoUpdate, computePosition, flip, offset, shift, size } from '@floating-ui/dom';
-import { installWebGlobals } from '../utils/installWebGlobals';
 import { IconView } from './iconView';
 
-const positionCleanups = new WeakMap<Element, () => void>();
+import { getChatUI } from './chatRuntime';
+import type { DropdownData } from '../ui/chat/contract';
+export type { DropdownMenuItem, DropdownMenuGroup } from '../ui/chat/contract';
+
+const views = new WeakMap<Element, () => void>();
 
 export function disposeDropdownMenu(menu: Element): void {
-  positionCleanups.get(menu)?.();
-  positionCleanups.delete(menu);
+  views.get(menu)?.();
+  views.delete(menu);
 }
-export interface DropdownMenuItem {
-  id: string;
-  label: string;
-  selected?: boolean;
-  disabled?: boolean;
-  iconText?: string;
-  iconMarkup?: string;
-  renderLeading?: (doc: Document) => HTMLElement | null;
-  onClick?: () => void;
-}
-
-export interface DropdownMenuGroup {
-  title?: string;
-  items: DropdownMenuItem[];
-}
-
-export interface OpenDropdownMenuOptions {
-  menuId: string;
-  anchor: HTMLElement;
-  container: HTMLElement;
-  groups: DropdownMenuGroup[];
-  emptyText?: string;
-  align?: 'left' | 'center' | 'right';
-  presentation?: { menu: string; title: string; item: string; list?: string; minWidth?: string };
-  dropUp?: boolean;
-}
-
+export type OpenDropdownMenuOptions = Omit<DropdownData, 'close' | 'detached' | 'icon'> & { container: HTMLElement };
 type DropdownRoot = Document | ShadowRoot;
-
-function getRoot(anchor: HTMLElement): DropdownRoot {
-  return anchor.getRootNode() as DropdownRoot;
-}
 
 export function closeDropdownMenu(root: DropdownRoot, menuId: string) {
   const menu = root.getElementById(menuId);
@@ -68,186 +40,19 @@ export function closeDropdownMenu(root: DropdownRoot, menuId: string) {
 }
 
 /** Render options and positioning; bindMenu owns every interaction and resource. */
-export function openDropdownMenu({
-  menuId,
-  anchor,
-  container,
-  groups,
-  emptyText,
-  align,
-  presentation,
-  dropUp = false,
-}: OpenDropdownMenuOptions): HTMLElement {
-  const doc = anchor.ownerDocument;
-  installWebGlobals(globalThis, doc.defaultView);
-  const root = getRoot(anchor);
-
-  // Keep one menu instance per anchor menu id.
+export function openDropdownMenu({ container, ...options }: OpenDropdownMenuOptions): HTMLElement {
+  const { anchor, menuId, groups } = options;
+  const root = anchor.getRootNode() as DropdownRoot;
   closeDropdownMenu(root, menuId);
-
-  const dropdown = doc.createElement('div');
-  dropdown.id = menuId;
-  dropdown.className = presentation?.menu ?? 'model-dropdown-menu';
-  if (presentation?.minWidth) dropdown.style.minWidth = presentation.minWidth;
-
-  const validGroups = groups.filter((group) => group.items.length > 0);
-  if (validGroups.length === 0) {
-    const emptyItem = doc.createElement('div');
-    emptyItem.className = 'model-dropdown-empty';
-    emptyItem.textContent = emptyText || 'No options available';
-    dropdown.appendChild(emptyItem);
-  } else {
-    validGroups.forEach((group) => {
-      if (group.title) {
-        const groupTitle = doc.createElement('div');
-        groupTitle.className = presentation?.title ?? 'model-dropdown-group-title';
-        groupTitle.textContent = group.title;
-        dropdown.appendChild(groupTitle);
-      }
-
-      const groupList = doc.createElement('div');
-      groupList.className = presentation?.list ?? 'model-dropdown-group-list';
-
-      group.items.forEach((item) => {
-        const itemEl = ztoolkit.UI.createElement(doc, 'button', { namespace: 'html' }) as HTMLButtonElement;
-        itemEl.type = 'button';
-        itemEl.disabled = item.disabled ?? false;
-        itemEl.dataset.zaibarCopyIgnore = 'true';
-        itemEl.className = presentation?.item ?? 'model-dropdown-item';
-        itemEl.style.userSelect = 'none';
-        if (item.disabled) itemEl.style.opacity = '0.45';
-        if (item.selected) {
-          itemEl.classList.add(presentation ? 'is-selected' : 'selected');
-        }
-
-        if (item.renderLeading) {
-          const leading = item.renderLeading(doc);
-          if (leading) {
-            itemEl.appendChild(leading);
-          }
-        } else if (item.iconMarkup) {
-          const icon = doc.createElement('span');
-          icon.className = 'dropdown-item-icon-text';
-          icon.appendChild(ztoolkit.UI.createElement(doc, 'span', IconView({ iconMarkup: item.iconMarkup })));
-          itemEl.appendChild(icon);
-        } else if (item.iconText) {
-          const icon = doc.createElement('span');
-          icon.className = 'dropdown-item-icon-text';
-          icon.textContent = item.iconText;
-          itemEl.appendChild(icon);
-        }
-
-        const text = doc.createElement('span');
-        text.textContent = item.label;
-        itemEl.appendChild(text);
-
-        itemEl.addEventListener('mouseenter', () => {
-          if (!itemEl.disabled) itemEl.classList.add('is-hover');
-        });
-        itemEl.addEventListener('mouseleave', () => itemEl.classList.remove('is-hover'));
-        itemEl.addEventListener('click', (e: Event) => {
-          if (itemEl.disabled) return;
-          e.stopPropagation();
-          item.onClick?.();
-          closeDropdownMenu(root, menuId);
-        });
-
-        groupList.appendChild(itemEl);
-      });
-
-      dropdown.appendChild(groupList);
-    });
-  }
-
-  // Remove the menu from normal flow before measuring its anchor. Otherwise
-  // a bottom-aligned composer first grows by the menu height, shifting the
-  // measured button and leaving a full menu-height gap after positioning.
-  dropdown.style.position = 'absolute';
-  container.appendChild(dropdown);
-
-  const containerRect = container.getBoundingClientRect();
-  const anchorRect = anchor.getBoundingClientRect();
-  if (dropUp) {
-    // Pop above the button, right-aligned with it (sidebar model selector).
-    dropdown.style.bottom = `${containerRect.bottom - anchorRect.top + 2}px`;
-    dropdown.style.top = 'auto';
-    dropdown.style.right = `${containerRect.right - anchorRect.right}px`;
-    dropdown.style.left = 'auto';
-  } else {
-    dropdown.style.top = `${anchorRect.bottom - containerRect.top + 2}px`;
-    dropdown.style.bottom = 'auto';
-    dropdown.style.left = `${anchorRect.left - containerRect.left}px`;
-    dropdown.style.right = 'auto';
-  }
-  dropdown.style.zIndex = '10001';
-
-  const horizontal = align ?? (dropUp ? 'right' : 'left');
-  dropdown.style.left =
-    horizontal === 'right' ? 'auto' : `${anchorRect.left - containerRect.left + (horizontal === 'center' ? anchorRect.width / 2 : 0)}px`;
-  dropdown.style.right = horizontal === 'right' ? `${containerRect.right - anchorRect.right}px` : 'auto';
-  if (horizontal === 'center') dropdown.style.translate = '-50% 0';
-  let disposed = false;
-  let sequence = 0;
-  const computed = doc.defaultView!.getComputedStyle(dropdown);
-  const maxHeight = Number.parseFloat(computed?.maxHeight || '') || 300;
-  const maxWidth = Number.parseFloat(computed?.maxWidth || '') || Infinity;
-  const placement = `${dropUp ? 'top' : 'bottom'}${horizontal === 'center' ? '' : horizontal === 'right' ? '-end' : '-start'}` as const;
-  const updatePosition = async () => {
-    const current = ++sequence;
-    const rootBoundary = { x: 0, y: 0, width: doc.defaultView!.innerWidth, height: doc.defaultView!.innerHeight };
-    const position = await computePosition(anchor, dropdown, {
-      placement,
-      middleware: [
-        offset(2),
-        flip({ rootBoundary, boundary: [] }),
-        shift({ padding: 8, rootBoundary, boundary: [] }),
-        size({
-          padding: 8,
-          rootBoundary,
-          boundary: [],
-          apply({ availableHeight, availableWidth }) {
-            if (disposed) return;
-            dropdown.style.maxHeight = `${Math.max(0, Math.min(maxHeight, availableHeight))}px`;
-            dropdown.style.maxWidth = `${Math.max(0, Math.min(maxWidth, availableWidth))}px`;
-            dropdown.style.overflowY = 'auto';
-          },
-        }),
-      ],
-    });
-    if (disposed || current !== sequence || !dropdown.isConnected) return;
-    // Floating UI has already applied alignment, including centering.
-    dropdown.style.translate = 'none';
-    dropdown.style.bottom = dropdown.style.right = 'auto';
-    dropdown.style.left = `${position.x}px`;
-    dropdown.style.top = `${position.y}px`;
-  };
-  const update = () => {
-    if (!anchor.isConnected || !dropdown.isConnected) {
-      void Promise.resolve().then(() => disposeDropdownMenu(dropdown));
-      return;
-    }
-    void updatePosition().catch((error) => ztoolkit.log('[dropdown] positioning failed:', error));
-  };
-  // XUL windows have no HTML body. Floating UI's ancestor discovery assumes one;
-  // use the document's scroll capture and window resize events on native hosts.
-  const nativeDocument = !doc.body;
-  const cleanup = autoUpdate(anchor, dropdown, update, {
-    ancestorScroll: !nativeDocument,
-    ancestorResize: !nativeDocument,
-    layoutShift: !nativeDocument,
-    animationFrame: nativeDocument,
+  const view = getChatUI(anchor.ownerDocument).dropdown(container, {
+    ...options,
+    groups: groups.filter((group) => group.items.length),
+    icon(target, iconMarkup, model) {
+      ztoolkit.UI.appendElement(IconView({ iconMarkup, ...(model ? { extraClasses: ['model-dropdown-icon'], sizeRem: 1.2 } : {}) }), target);
+    },
+    detached: disposeDropdownMenu,
+    close: () => closeDropdownMenu(root, menuId),
   });
-  if (nativeDocument) {
-    doc.addEventListener('scroll', update, true);
-    doc.defaultView!.addEventListener('resize', update);
-  }
-  positionCleanups.set(dropdown, () => {
-    disposed = true;
-    cleanup();
-    if (nativeDocument) {
-      doc.removeEventListener('scroll', update, true);
-      doc.defaultView!.removeEventListener('resize', update);
-    }
-  });
-  return dropdown;
+  views.set(view.element, view.destroy);
+  return view.element;
 }

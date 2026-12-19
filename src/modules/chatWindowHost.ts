@@ -1,32 +1,20 @@
-import { setButtonIcon } from '../components/buttonIcon';
 import { sessionMessageContainer } from '../utils/chatSessionDOM';
 import { createChatHistoryController, workspaceSession, workspaceInputContext } from './chatViewController';
-import { config } from '../../package.json';
-import { Icons } from '../components/common';
-import { IconView } from '../components/iconView';
 import { InputArea, type InputAreaAPI } from '../components/inputArea';
 import { watchChatMessages } from '../components/chatBox';
 import { createChatTurnNavigator, disposeChatTurnNavigatorHost, setChatTurnNavigatorHost } from '../components/chatTurnNavigator';
 import { mountChatEmptyState, syncChatEmptyState } from '../components/chatEmptyState';
 import { renderMarkdown } from '../utils/markdown';
-import { getString } from '../utils/locale';
+
 import { installChatSelectionCopyHandler, registerChatSelectionCopyContainer, uninstallChatSelectionCopyHandler } from '../utils/chatSelectionCopy';
 import { SHARED_CHAT_DRAFT_ID } from '../utils/chatDraft';
 import { attachMarkdownHandlers, renderPersistedTranscript } from './chatUI';
 import { applyChatFontSize } from '../utils/chatFontSize';
 import { registerChatSkinRoot } from '../utils/chatSkin';
-import { disposeChatTabHighlight, syncChatTabHighlight } from '../utils/chatTabHighlight';
+import { updateChatHeaderActions, disposeChatHeader, mountChatHeader, refreshChatHeader } from '../components/chatHeader';
 import { createSkinPreview } from '../components/skinPreview';
 import type { Session } from './chatManager';
-import {
-  GLOBAL_AGENT_SESSION_ID,
-  getSessionId,
-  getWorkspaceSnapshot,
-  hideTranslationWorkspace,
-  selectWorkspaceKind,
-  subscribeChatWorkspace,
-  type ChatSessionKind,
-} from './chatWorkspace';
+import { GLOBAL_AGENT_SESSION_ID, getSessionId, getWorkspaceSnapshot, subscribeChatWorkspace } from './chatWorkspace';
 
 const windowHistories = new WeakMap<Document, ReturnType<typeof createChatHistoryController>>();
 function windowHistory(doc: Document) {
@@ -43,83 +31,10 @@ const WINDOW_DECK_CLASS = 'zaibar-window-deck';
 const SESSION_ID_ATTR = 'data-session-id';
 const SKIN_PREVIEW_SESSION_ID = '__skin-preview__';
 const WINDOW_HISTORY_CLASS = 'zaibar-window-history';
-const WINDOW_HOST_SWITCH_CLASS = 'zaibar-window-host-switch';
 
 type WorkspaceRoot = HTMLElement & {
   _workspaceUnsubscribe?: () => void;
 };
-
-function renderWindowTabs(doc: Document, tabs: HTMLElement): void {
-  const snapshot = getWorkspaceSnapshot('window');
-  const sourceTabId = snapshot.sourceTabId;
-  const articleLabel = sourceTabId ? getString('workspace-article') : getString('workspace-no-article');
-  const kinds: ChatSessionKind[] = ['article'];
-  if (sourceTabId && snapshot.translationVisible) kinds.push('translation');
-  kinds.push('global-agent');
-
-  tabs.innerHTML = '';
-  for (const kind of kinds) {
-    const tab = doc.createElement('button');
-    tab.type = 'button';
-    tab.classList.add('zaibar-window-tab');
-    tab.dataset.active = String(tabs.closest(`#${WINDOW_ROOT_ID}`)?.getAttribute('data-skin-preview') !== 'true' && snapshot.activeKind === kind);
-    const disabled = kind === 'article' && !sourceTabId;
-    tab.disabled = disabled;
-    tab.title = kind === 'article' ? articleLabel : getString(`workspace-${kind}` as any);
-
-    const icon = doc.createElement('span');
-    icon.classList.add('zaibar-window-tab-icon');
-    if (kind === 'article') {
-      const image = doc.createElement('img');
-      image.src = `chrome://${config.addonRef}/content/icons/favicon.svg`;
-      image.width = 16;
-      image.height = 16;
-      icon.appendChild(image);
-    } else {
-      ztoolkit.UI.appendElement(IconView({ iconMarkup: kind === 'translation' ? Icons.Translate : Icons.Agent }), icon);
-    }
-    const label = doc.createElement('span');
-    label.classList.add('zaibar-window-tab-label');
-    label.textContent = kind === 'article' ? articleLabel : getString(`workspace-${kind}` as any);
-    tab.append(icon, label);
-    tab.addEventListener('click', () => {
-      const root = tabs.closest(`#${WINDOW_ROOT_ID}`) as HTMLElement | null;
-      if (root) root.dataset.skinPreview = 'false';
-      selectWorkspaceKind(kind, sourceTabId);
-      refreshChatWindowWorkspace(doc);
-    });
-
-    if (kind === 'translation') {
-      const close = doc.createElement('span');
-      close.classList.add('zaibar-window-tab-close');
-      close.textContent = '×';
-      close.title = getString('workspace-close-translation');
-      close.addEventListener('click', (event) => {
-        event.stopPropagation();
-        if (sourceTabId) hideTranslationWorkspace(sourceTabId);
-      });
-      tab.appendChild(close);
-    }
-    tabs.appendChild(tab);
-  }
-  if (__env__ !== 'production') {
-    const previewTab = doc.createElement('button');
-    previewTab.type = 'button';
-    previewTab.classList.add('zaibar-window-tab');
-    previewTab.dataset.active = String(tabs.closest(`#${WINDOW_ROOT_ID}`)?.getAttribute('data-skin-preview') === 'true');
-    previewTab.textContent = '皮肤预览';
-    previewTab.addEventListener('click', () => {
-      const root = tabs.closest(`#${WINDOW_ROOT_ID}`) as HTMLElement | null;
-      if (root) {
-        root.dataset.skinPreview = 'true';
-        windowHistory(doc).visible = false;
-      }
-      refreshChatWindowWorkspace(doc);
-    });
-    tabs.appendChild(previewTab);
-  }
-  syncChatTabHighlight(tabs);
-}
 
 function createWindowSessionPage(doc: Document, sessionId: string): HTMLElement {
   const page = doc.createElement('div');
@@ -176,17 +91,7 @@ export function refreshChatWindowWorkspace(doc: Document): void {
   const deck = root?.querySelector(`.${WINDOW_DECK_CLASS}`) as HTMLElement | null;
   if (!root || !tabs || !deck) return;
 
-  const hostSwitch = root.querySelector(`.${WINDOW_HOST_SWITCH_CLASS}`) as HTMLButtonElement | null;
-  if (hostSwitch) {
-    const blocked = Array.from(addon.chatManager.sessionsMap.values()).some(
-      (session) => !!session.activeRequestPromise || !!session.pending.abortController
-    );
-    hostSwitch.disabled = blocked;
-    hostSwitch.title = getString((blocked ? 'chat-host-switch-busy' : 'chat-host-switch-to-sidebar') as any);
-    hostSwitch.setAttribute('aria-label', hostSwitch.title);
-  }
-
-  renderWindowTabs(doc, tabs);
+  refreshChatHeader(tabs);
   if (__env__ !== 'production' && root.dataset.skinPreview === 'true') {
     const previewPage = ensureWindowSessionPage(doc, deck, SKIN_PREVIEW_SESSION_ID);
     const previewContainer = previewPage.querySelector('.message-container') as HTMLElement | null;
@@ -252,10 +157,8 @@ function updateWindowHistoryView(doc: Document, session: Session, page: HTMLElem
     deck,
     historyHost,
     inputHost: root.querySelector('.zaibar-window-shared-input'),
-    historyButton: root.querySelector('.zaibar-window-history-button'),
-    newButton: root.querySelector('.zaibar-window-new-chat'),
+    updateActions: (supported, disabled) => updateChatHeaderActions(root.querySelector<HTMLElement>('.zaibar-window-tabs')!, supported, disabled),
     refresh: () => refreshChatWindowWorkspace(doc),
-    setIcon: setButtonIcon,
     deckDisplay: 'flex',
     inputDisplay: '',
   });
@@ -277,36 +180,18 @@ export function ensureChatWindowUI(doc: Document) {
 
   const header = doc.createElement('div');
   header.classList.add('zaibar-window-header');
-  const tabs = doc.createElement('div');
-  tabs.classList.add('zaibar-window-tabs');
-  const history = doc.createElement('button');
-  history.type = 'button';
-  history.classList.add('zaibar-window-clear', 'zaibar-window-history-button');
-  history.title = getString('history-title' as any);
-  history.setAttribute('aria-label', history.title);
-  setButtonIcon(history, `chrome://${config.addonRef}/content/icons/chat-history.svg`);
-  history.addEventListener('click', () => {
-    if (windowHistory(doc).toggle(getCurrentWindowSession())) refreshChatWindowWorkspace(doc);
+  mountChatHeader(header, 'window', {
+    history: () => {
+      if (windowHistory(doc).toggle(getCurrentWindowSession())) refreshChatWindowWorkspace(doc);
+    },
+    newChat: () => startNewWindowConversation(doc),
+    showPreview: (visible) => {
+      root.dataset.skinPreview = String(visible);
+      if (visible) windowHistory(doc).visible = false;
+    },
+    previewVisible: () => root.dataset.skinPreview === 'true',
+    refresh: () => refreshChatWindowWorkspace(doc),
   });
-  const newChat = doc.createElement('button');
-  newChat.type = 'button';
-  newChat.classList.add('zaibar-window-clear', 'zaibar-window-new-chat');
-  newChat.title = getString('history-new-chat' as any);
-  newChat.setAttribute('aria-label', newChat.title);
-  setButtonIcon(newChat, `chrome://${config.addonRef}/content/icons/chat-new.svg`);
-  newChat.addEventListener('click', () => startNewWindowConversation(doc));
-  const hostSwitch = doc.createElement('button');
-  hostSwitch.type = 'button';
-  hostSwitch.classList.add('zaibar-window-clear', WINDOW_HOST_SWITCH_CLASS);
-  hostSwitch.title = getString('chat-host-switch-to-sidebar' as any);
-  hostSwitch.setAttribute('aria-label', hostSwitch.title);
-  setButtonIcon(hostSwitch, `chrome://${config.addonRef}/content/icons/chat-dock-sidebar.svg`);
-  hostSwitch.addEventListener('click', async () => {
-    if (hostSwitch.disabled) return;
-    const { switchChatHost } = await import('./chatHostController');
-    await switchChatHost('sidebar');
-  });
-  header.append(tabs, history, newChat, hostSwitch);
 
   const deck = doc.createElement('div');
   deck.classList.add(WINDOW_DECK_CLASS, 'flex', 'flex-1', 'min-h-0', 'flex-col');
@@ -363,7 +248,7 @@ export function onChatWindowLoad(window: Window) {
     windowHistory(window.document).dispose();
     const root = window.document.getElementById(WINDOW_ROOT_ID) as WorkspaceRoot | null;
     const tabs = root?.querySelector('.zaibar-window-tabs') as HTMLElement | null;
-    if (tabs) disposeChatTabHighlight(tabs);
+    if (tabs) disposeChatHeader(tabs);
     root?._workspaceUnsubscribe?.();
     const sharedInput = root?.querySelector('.zaibar-window-shared-input .input-area-wrapper') as HTMLElement | null;
     if (sharedInput) {

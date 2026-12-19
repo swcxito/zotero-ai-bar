@@ -1,9 +1,8 @@
 import { assert } from 'chai';
 import { InputArea, type InputAreaAPI } from '../../src/components/inputArea';
-import { CONTEXT_RING_CIRCUMFERENCE } from '../../src/components/contextRing';
 import { contextTokenInfo } from '../../src/utils/tokenUsage';
 import { getString } from '../../src/utils/locale';
-import { setButtonIcon } from '../../src/components/buttonIcon';
+import { mountChatHeader, updateChatHeaderActions, disposeChatHeader } from '../../src/components/chatHeader';
 import { registerModelInfoAnchor, refreshAllModelInfoAnchors, unregisterModelInfoAnchors } from '../../src/components/modelInfo';
 import { renderMarkdown } from '../../src/utils/markdown';
 import { openCitation } from '../../src/modules/citationAction';
@@ -139,16 +138,26 @@ describe('shared UI behavior in isolated Zotero', function () {
   });
 
   it('renders header glyphs independently of skin button backgrounds', function () {
-    const button = ztoolkit.UI.createElement(doc, 'button', { namespace: 'html' }) as HTMLButtonElement;
-    shell.appendChild(button);
-    button.style.setProperty('background', 'rgb(32, 40, 50)', 'important');
-    setButtonIcon(button, 'chrome://zaibar/content/icons/chat-history.svg');
-    const icon = button.querySelector('img')!;
-    assert.equal(icon.namespaceURI, 'http://www.w3.org/1999/xhtml');
-    assert.include(icon.src, 'chat-history.svg');
-    assert.equal(icon.style.getPropertyValue('fill').toLowerCase(), 'currentcolor');
-    setButtonIcon(button, 'chrome://zaibar/content/icons/chat-new.svg');
-    assert.lengthOf(button.children, 1);
+    const tabs = mountChatHeader(shell, 'window', { history() {}, newChat() {}, showPreview() {}, previewVisible: () => false, refresh() {} });
+    try {
+      const button = shell.querySelector<HTMLButtonElement>('.zaibar-window-history-button')!;
+      const newButton = shell.querySelector<HTMLButtonElement>('.zaibar-window-new-chat')!;
+      button.style.setProperty('background', 'rgb(32, 40, 50)', 'important');
+      const icon = button.querySelector('img')!;
+      assert.equal(icon.namespaceURI, 'http://www.w3.org/1999/xhtml');
+      assert.include(icon.src, 'chat-history.svg');
+      assert.equal(icon.style.getPropertyValue('fill').toLowerCase(), 'currentcolor');
+      updateChatHeaderActions(tabs, false, true);
+      assert.equal(button.style.display, 'none');
+      assert.isTrue(newButton.disabled);
+      assert.include(newButton.querySelector('img')!.src, 'empty-trash.svg');
+      updateChatHeaderActions(tabs, true, false);
+      assert.isFalse(newButton.disabled);
+      assert.include(newButton.querySelector('img')!.src, 'chat-new.svg');
+      assert.lengthOf(newButton.children, 1);
+    } finally {
+      disposeChatHeader(tabs);
+    }
   });
 
   it('uses inherited skin colors for ripples across a Shadow DOM boundary', async function () {
@@ -397,7 +406,7 @@ describe('shared UI behavior in isolated Zotero', function () {
       assert.equal(ring.dataset.level, 'normal');
       assert.equal(ring.getAttribute('aria-valuenow'), '25');
       assert.equal(progress.style.opacity, '1');
-      assert.closeTo(Number(progress.getAttribute('stroke-dashoffset')), CONTEXT_RING_CIRCUMFERENCE * 0.75, 0.05);
+      assert.closeTo(Number(progress.getAttribute('stroke-dashoffset')), 2 * Math.PI * 6 * 0.75, 0.05);
 
       ring.dispatchEvent(new doc.defaultView!.MouseEvent('mouseenter'));
       const popover = wrapper.querySelector<HTMLElement>('.input-context-popover')!;
@@ -534,9 +543,7 @@ describe('shared UI behavior in isolated Zotero', function () {
       deck,
       inputHost,
       historyHost,
-      historyButton: null,
-      newButton: null,
-      setIcon: () => {},
+      updateActions: () => {},
       refresh: () => {},
       deckDisplay: 'flex',
       inputDisplay: 'block',

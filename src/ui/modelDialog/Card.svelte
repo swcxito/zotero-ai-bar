@@ -1,5 +1,6 @@
 <script lang="ts">
   import { flushSync, untrack } from 'svelte';
+  import RuntimeSettings from './RuntimeSettings.svelte';
   import ModelList from './ModelList.svelte';
   import IconButton from '../shared/IconButton.svelte';
   import type { DialogProps, ProviderDraft, Subscription, ModelRow } from './contract';
@@ -15,9 +16,6 @@
     remove?: () => void;
   } = $props();
   const { t, icon } = untrack(() => bridge);
-  function attach(host: HTMLElement, node: HTMLElement) {
-    host.append(node);
-  }
 </script>
 
 <div
@@ -34,9 +32,26 @@
     <div class="flex min-w-0 flex-1 items-center gap-4">
       <img alt="" src={card.iconUrl} class="h-6 w-6 shrink-0" class:provider-icon-img={!card.iconUrl.startsWith('chrome://')} />
       {#if 'key' in card}
+        {@const details = card.details}
         <div class="flex min-w-0 flex-1 flex-col gap-1">
           <div class="text-sm font-semibold text-zinc-700 dark:text-zinc-200">{card.name}</div>
-          <div class="contents" use:attach={card.details}></div>
+          <div class={[card.key + '-head-details', 'flex min-w-0 flex-col gap-1 text-xs text-zinc-600 dark:text-zinc-300']}>
+            {#if details.message}{details.message}
+            {:else}
+              {#if details.email || details.plan}
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  {#if details.email}<span class="break-all">{details.email}</span>{/if}
+                  {#if details.plan}<span
+                      class={[
+                        'box-border inline-flex h-4 shrink-0 items-center rounded-full border px-2 text-xs font-medium leading-none',
+                        details.colors,
+                      ]}>{details.plan}</span
+                    >{/if}
+                </div>
+              {/if}
+              <div class="break-words text-xs text-zinc-500 dark:text-zinc-400">{details.runtime}</div>
+            {/if}
+          </div>
         </div>
       {:else}
         <div class="flex min-w-0 flex-1 flex-col gap-2 xl:flex-row xl:items-center">
@@ -105,16 +120,9 @@
           {/if}
           <section id={card.key + '-connected-settings'} class="flex flex-col gap-2" hidden={!card.connected}>
             <h3 class="text-xs font-semibold text-zinc-600 dark:text-zinc-300">{t('codex-models-label')}</h3>
-            <ModelList
-              {t}
-              {icon}
-              models={card.models}
-              subscription={card}
-              apps={card.key === 'codex' ? bridge.apps : undefined}
-              enableModel={bridge.enableModel}
-            />
+            <ModelList {t} {icon} models={card.models} subscription={card} enableModel={bridge.enableModel} />
           </section>
-          <div class="contents" use:attach={card.settings}></div>
+          <RuntimeSettings {card} {t} />
         </div>
       {:else}
         <div class="m-4 px-1 text-[10px] font-bold uppercase tracking-widest text-zinc-400">{t('codex-models-label')}</div>

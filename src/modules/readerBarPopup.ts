@@ -18,16 +18,16 @@ import { isUsableNode } from '../utils/domLife';
  */
 
 import { metadataItem } from '../utils/attachments';
-import { disposeMenusWithin } from '../components/menuController';
+import { bindMenu, disposeMenusWithin } from '../components/menuController';
 import { config } from '../../package.json';
 import { registerChatSkinRoot } from '../utils/chatSkin';
 import { getSelectionContext } from '../utils/selectionContext';
 import { getString } from '../utils/locale';
 import { getPref } from '../utils/prefs';
 import { aiBarCommands } from '../utils/prompts';
-import { ActionButton } from '../components/buttons/actionButton';
-import { ModelInfo, registerModelInfoAnchor, unregisterModelInfoAnchors } from '../components/modelInfo';
-import { ExpandButton, ExpandMenuItem } from '../components/buttons/expandButton';
+import { getChatUI, ownChatView, releaseChatView } from '../components/chatRuntime';
+import { modelSelector, unregisterModelInfoAnchors } from '../components/modelInfo';
+import { openDropdownMenu, type DropdownMenuItem } from '../components/dropdownMenu';
 import { Icons } from '../components/common';
 import { IconView } from '../components/iconView';
 import { refreshSelectionHints } from './selectionHint';
@@ -234,6 +234,7 @@ export function registerReaderInitializer() {
           }
           disposeMenusWithin(popupContainer);
           unregisterModelInfoAnchors(popupContainer);
+          if (isUsableNode(popupContainer)) releaseChatView(popupContainer);
         }
         const onPopupGone = () => {
           stop();
@@ -380,8 +381,7 @@ function renderAIBar(doc: Document, reader: _ZoteroTypes.ReaderInstance<'pdf' | 
 
     if (!selectedText && command) return;
 
-    hideContainerOnTimeout();
-    disableAll();
+    toolbar.disable();
 
     if (input === 'translate') {
       await sendStructuredTranslation(reader, contextPromise, selectedText);
@@ -404,25 +404,15 @@ function renderAIBar(doc: Document, reader: _ZoteroTypes.ReaderInstance<'pdf' | 
     });
   }
 
-  // Create AI buttons from commands in specific order: explain, translate, smartCopy
-  const CommandButtons = () => {
-    const commandOrder = ['explain', 'translate', 'smartCopy'];
-    return commandOrder.map((id) => {
-      const command = aiBarCommands[id];
-      return ActionButton({
-        label: getString(command.label),
-        icon: command.icon,
-        classList: ['ai-btn'],
-        onClick: async () => handleAction(command.id),
-      });
-    });
-  };
-
+  const commands = ['explain', 'translate', 'smartCopy'].map((id) => {
+    const command = aiBarCommands[id];
+    return { id: command.id, label: getString(command.label), icon: command.icon };
+  });
   // Build menu items: built-in + user prompts
-  const expandMenuItems: ExpandMenuItem[] = [
+  const expandMenuItems: DropdownMenuItem[] = [
     {
       id: 'summarize',
-      icon: aiBarCommands.summarize.icon,
+      iconMarkup: aiBarCommands.summarize.icon,
       label: getString(aiBarCommands.summarize.label),
       onClick: () => handleAction('summarize'),
     },
@@ -433,13 +423,12 @@ function renderAIBar(doc: Document, reader: _ZoteroTypes.ReaderInstance<'pdf' | 
   for (const up of userPrompts) {
     expandMenuItems.push({
       id: `user-${up.id}`,
-      icon: Icons.Sparkle,
+      iconMarkup: Icons.Sparkle,
       label: up.name,
       onClick: async () => {
         const selectedText = addon.data.selection.text;
         if (!selectedText) return;
-        hideContainerOnTimeout();
-        disableAll();
+        toolbar.disable();
         await addon.chatManager.sendChatRequest({
           userPrompt: up.prompt,
           displayUserText: formatPopupActionLabel(up.name),
@@ -455,134 +444,41 @@ function renderAIBar(doc: Document, reader: _ZoteroTypes.ReaderInstance<'pdf' | 
     });
   }
 
-  const fragment = ztoolkit.UI.createElement(doc, 'fragment', {
-    children: [
-      {
-        tag: 'div',
-        classList: ['ai-bar-container'],
-        children: [
-          ModelInfo(),
-          ...CommandButtons(),
-          ExpandButton({
-            label: getString('reader-bar-expand'),
-            menuItems: expandMenuItems,
-          }),
-          // Ask (Input Group)
-          {
-            tag: 'div',
-            classList: ['input-group'],
-            children: [
-              {
-                tag: 'textarea',
-                properties: {
-                  placeholder: getString('reader-bar-ask-placeholder'),
-                  rows: 1,
-                },
-                listeners: [
-                  {
-                    type: 'focus',
-                    listener: () => {
-                      // Add overlay element to prevent reader's global keydown handler
-                      // making sure backspace will ont close popup.
-                      // only for Zotero 8
-                      if (!doc.querySelector('.context-menu-overlay')) {
-                        const overlay = doc.createElement('div');
-                        overlay.className = 'context-menu-overlay';
-                        overlay.style.cssText = 'position: fixed; inset: 0; pointer-events: none; z-index: -1; opacity: 0;';
-                        doc.body.appendChild(overlay);
-                      }
-                    },
-                  },
-                  {
-                    type: 'blur',
-                    listener: (e: Event) => {
-                      const input = e.currentTarget as HTMLTextAreaElement;
-                      if (!input.value) {
-                        input.rows = 1;
-                        input.style.height = 'auto';
-                      }
-                      // Remove overlay element when textarea loses focus
-                      const overlay = doc.querySelector('.context-menu-overlay');
-                      if (overlay) {
-                        overlay.remove();
-                      }
-                    },
-                  },
-                  {
-                    type: 'input',
-                    listener: (e: Event) => {
-                      const input = e.currentTarget as HTMLTextAreaElement;
-                      const group = input.parentElement as HTMLElement;
-                      const bar = group.parentElement as HTMLElement;
-
-                      if (input.value.length > 0) {
-                        bar.classList.add('has-input');
-                      } else {
-                        bar.classList.remove('has-input');
-                      }
-
-                      // Auto grow height
-                      input.style.height = 'auto';
-                      const newHeight = Math.min(input.scrollHeight, 100);
-                      input.style.height = newHeight + 'px';
-                    },
-                  },
-                  {
-                    type: 'keydown',
-                    listener: (e: Event) => {
-                      const ke = e as KeyboardEvent;
-                      if (ke.key === 'Enter' && !ke.shiftKey) {
-                        ke.preventDefault();
-                        const input = ke.currentTarget as HTMLTextAreaElement;
-                        handleAction(input.value.trim());
-                      }
-                    },
-                  },
-                ],
-              },
-              {
-                tag: 'button',
-                classList: ['ai-send-btn'],
-                properties: {
-                  type: 'button',
-                },
-                children: [IconView({ iconMarkup: Icons.Send, sizeRem: 0.875 })],
-                listeners: [
-                  {
-                    type: 'click',
-                    listener: (e: Event) => {
-                      // e.stopPropagation();
-                      const btn = e.currentTarget as HTMLButtonElement;
-                      const input = btn.previousElementSibling as HTMLTextAreaElement;
-                      handleAction(input.value.trim());
-                    },
-                  },
-                ],
-              },
-            ],
-          },
-        ],
-      },
-    ],
-  });
-  const container = fragment.querySelector('.ai-bar-container') as HTMLElement;
+  const fragment = doc.createDocumentFragment();
+  const container = doc.createElementNS('http://www.w3.org/1999/xhtml', 'div') as HTMLElement;
+  container.className = 'ai-bar-container';
+  fragment.append(container);
   registerChatSkinRoot(container);
-  const modelInfoEl = fragment.querySelector('#ai-bar-model-info') as HTMLElement | null;
-  if (modelInfoEl) registerModelInfoAnchor(modelInfoEl);
-  // Mark the textarea as contenteditable so Zotero reader's isTextBox() check
-  // (reader/src/common/lib/utilities.js) recognises it as a text field and skips
-  // single-key shortcuts (R/L start Read Aloud, H hand tool, S pointer tool).
-  // isTextBox only matches <input type="text"> or [contenteditable="true"]; it
-  // does not match <textarea> natively. The attribute has no effect on the
-  // textarea's native editing behavior (form controls take precedence).
-  const popupTextarea = fragment.querySelector('textarea') as HTMLTextAreaElement | null;
-  popupTextarea?.setAttribute('contenteditable', 'true');
-  function hideContainerOnTimeout(delay: number = 500) {
-    setTimeout(() => {
-      container.style.display = 'none';
-    }, delay);
-  }
-
+  const toolbar = getChatUI(doc).mountToolbar(container, {
+    container,
+    commands,
+    model: modelSelector,
+    t: getString,
+    send: handleAction,
+    sendIcon: Icons.Send,
+    expandIcon: Icons.Chevron,
+    draw(target, iconMarkup, sizeRem) {
+      ztoolkit.UI.appendElement(IconView({ iconMarkup, sizeRem }), target);
+    },
+    attachMenu(anchor) {
+      const menuId = 'expand-' + crypto.randomUUID();
+      const menu = bindMenu(
+        anchor,
+        () => openDropdownMenu({ menuId, anchor, container: anchor.parentElement!, groups: [{ items: expandMenuItems }] }),
+        'hover',
+        () => !anchor.disabled && !container.classList.contains('has-input')
+      );
+      const open = () => menu.open();
+      anchor.addEventListener('click', open);
+      return {
+        close: menu.close,
+        destroy() {
+          anchor.removeEventListener('click', open);
+          menu.dispose();
+        },
+      };
+    },
+  });
   function adjustPopupPosition() {
     if (!container) return;
     const rect = container.getBoundingClientRect();
@@ -613,13 +509,10 @@ function renderAIBar(doc: Document, reader: _ZoteroTypes.ReaderInstance<'pdf' | 
   }
 
   // Adjust popup position if it exceeds the reader boundaries.
-  setTimeout(adjustPopupPosition, 0);
-
-  // for click end
-  const disableAll = () => {
-    container.querySelectorAll('button, textarea').forEach((el: Element) => {
-      (el as HTMLButtonElement | HTMLTextAreaElement).disabled = true;
-    });
-  };
+  const timer = setTimeout(adjustPopupPosition, 0);
+  ownChatView(container, () => {
+    clearTimeout(timer);
+    toolbar.destroy();
+  });
   return fragment;
 }

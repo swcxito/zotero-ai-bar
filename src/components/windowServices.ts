@@ -4,7 +4,7 @@ import { getModelIconPath } from '../utils/modelAnalyzer';
 import { Icons, ModelIcons } from './common';
 import { IconView } from './iconView';
 
-const iconSizes: Record<string, number> = { Close: 1.125, Brain: 0.875, Quote: 0.75, Send: 1.25, Stop: 1.25 };
+const iconSizes: Record<string, number> = { CloseCircle: 0.875, Close: 1.125, Brain: 0.875, Quote: 0.75, Send: 1.25, Stop: 1.25 };
 
 export const windowServices: WindowServices = {
   t: getString,

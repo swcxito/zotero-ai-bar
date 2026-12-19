@@ -1,4 +1,4 @@
-import type { TagElementProps } from 'zotero-plugin-toolkit';
+import type { AccountDetails, SubscriptionState } from '../../ui/modelDialog/contract';
 import { saveV2Config, type AddedModel } from '../../utils/providers';
 import { getPref, setPref } from '../../utils/prefs';
 import { getString } from '../../utils/locale';
@@ -7,8 +7,6 @@ import { createSubscriptionRuntimeSettings } from '../../components/subscription
 import { maskAccountEmail } from '../../components/codexCardHeader';
 import { CLAUDE_CODE_PROVIDER_ID, CLAUDE_FALLBACK_MODELS, formatClaudeCodeVersion, redactClaudeError, type ClaudeCodeModel } from './protocol';
 import { checkClaudeCode, listClaudeCodeModels, stopClaudeCode } from './runtime';
-
-export const CLAUDE_CODE_HEAD_DETAILS_CLASS = 'claude-code-head-details';
 
 let lastClaudeInfo: { version?: string; plan?: string; email?: string } = {};
 
@@ -111,115 +109,53 @@ function tierBadgeColors(plan: string): string[] {
   return ['border-zinc-400', 'text-zinc-600', 'dark:text-zinc-300'];
 }
 
-export function claudeCodeHeadDetailsBlock(connected: boolean): TagElementProps {
-  if (!connected) {
-    return {
-      tag: 'div',
-      classList: [CLAUDE_CODE_HEAD_DETAILS_CLASS, 'text-xs', 'text-zinc-600', 'dark:text-zinc-300'],
-      properties: { textContent: getString('subscription-claude-not-logged-in') },
-    };
-  }
+export function claudeCodeHeadDetails(connected: boolean): AccountDetails {
+  if (!connected) return { message: getString('subscription-claude-not-logged-in') };
   const version = lastClaudeInfo.version || getPref('claudeCode.modelsVersion')?.trim();
-  const plan = lastClaudeInfo.plan;
-  const email = lastClaudeInfo.email;
-  const children: TagElementProps[] = [];
-  const accountChildren: TagElementProps[] = [];
-  if (email) {
-    accountChildren.push({ tag: 'span', classList: ['break-all'], properties: { textContent: maskAccountEmail(email) } });
-  }
-  if (plan) {
-    accountChildren.push({
-      tag: 'span',
-      classList: [
-        'inline-flex',
-        'box-border',
-        'h-4',
-        'shrink-0',
-        'items-center',
-        'rounded-full',
-        'border',
-        'px-2',
-        'text-xs',
-        'leading-none',
-        'font-medium',
-        ...tierBadgeColors(plan),
-      ],
-      properties: { textContent: plan },
-    });
-  }
-  if (accountChildren.length) {
-    children.push({
-      tag: 'div',
-      classList: ['flex', 'flex-wrap', 'items-center', 'gap-x-3', 'gap-y-1', 'text-xs', 'text-zinc-600', 'dark:text-zinc-300'],
-      children: accountChildren,
-    });
-  }
-  children.push({
-    tag: 'div',
-    classList: ['text-xs', 'text-zinc-500', 'dark:text-zinc-400', 'break-words'],
-    properties: { textContent: formatClaudeCodeVersion(version) },
-  });
+  const { plan, email } = lastClaudeInfo;
   return {
-    tag: 'div',
-    classList: [CLAUDE_CODE_HEAD_DETAILS_CLASS, 'flex', 'flex-col', 'gap-1', 'min-w-0'],
-    children,
+    email: email ? maskAccountEmail(email) : undefined,
+    plan,
+    colors: plan ? tierBadgeColors(plan) : undefined,
+    runtime: formatClaudeCodeVersion(version),
   };
 }
 
-export function createClaudeCodeSettings(
-  doc: Document,
-  win: Window,
-  hide: () => void,
-  onHeaderChange?: () => void,
-  onStateChange?: (state: { connected: boolean; busy: boolean }) => void
-) {
+export function createClaudeCodeSettings(win: Window, hide: () => void, update: (patch: Partial<SubscriptionState>) => void) {
   const connected = () => !!addon.data.userProviderConfigV2?.addedProviders[CLAUDE_CODE_PROVIDER_ID];
   let operation: AbortController | undefined;
 
-  const allowCustomLabel = doc.createElement('label');
-  allowCustomLabel.className = 'my-2 flex cursor-pointer items-start gap-2 text-zinc-700 dark:text-zinc-200';
-  const allowCustom = doc.createElement('input');
-  allowCustom.type = 'checkbox';
-  allowCustom.id = 'claude-code-allow-custom-settings';
-  allowCustom.className = 'mt-0.5 shrink-0';
-  allowCustom.checked = getPref('claudeCode.allowCustomSettings') === true;
-  allowCustom.addEventListener('change', () => {
-    setPref('claudeCode.allowCustomSettings', allowCustom.checked);
-    setPref('claudeCode.modelsVersion', '');
-    void stopClaudeCode().catch(() => undefined);
-    if (connected()) void checkAndPublish(settings.path.value.trim());
-  });
-  const allowCustomText = doc.createElement('span');
-  allowCustomText.textContent = getString('subscription-claude-allow-custom-settings');
-  allowCustomLabel.append(allowCustom, allowCustomText);
-
-  const settings = createSubscriptionRuntimeSettings(doc, win, {
-    provider: 'claude-code',
+  const settings = createSubscriptionRuntimeSettings(win, {
     path: getPref('claudeCode.runtimePath') || '',
     description: getString('subscription-claude-description'),
     help: 'claude-code-integration',
-    extra: [allowCustomLabel],
-    extraBusyControls: [allowCustom],
+    allowCustom: getPref('claudeCode.allowCustomSettings') === true,
+    onAllowCustom(checked, path) {
+      setPref('claudeCode.allowCustomSettings', checked);
+      setPref('claudeCode.modelsVersion', '');
+      void stopClaudeCode().catch(() => undefined);
+      if (connected()) void checkAndPublish(path);
+    },
     checkLogin: (path) => void checkAndPublish(path),
     install: () =>
       void run(async (signal) => {
         await installSubscriptionCli('claude-code', PathUtils.join(PathUtils.profileDir, 'zaibar', 'claude-code', 'workspace'), signal);
-        settings.status.textContent = getString('subscription-cli-installed');
+        update({ status: getString('subscription-cli-installed') });
       }),
     disconnectOrCancel: () => {
       if (connected()) {
         void run(async () => {
           await disconnectClaudeCode();
-          settings.panel.open = false;
-          settings.status.textContent = '';
+          update({ panelOpen: false });
+          update({ status: '' });
           syncState(false);
           hide();
         });
         return;
       }
       operation?.abort();
-      settings.panel.open = false;
-      settings.status.textContent = '';
+      update({ panelOpen: false });
+      update({ status: '' });
       hide();
     },
   });
@@ -227,15 +163,12 @@ export function createClaudeCodeSettings(
   function syncState(busy: boolean) {
     if (win.closed) return;
     const isConnected = connected();
-    settings.setState(isConnected, busy);
-    onHeaderChange?.();
-    onStateChange?.({ connected: isConnected, busy });
+    update({ connected: isConnected, busy, details: claudeCodeHeadDetails(isConnected) });
   }
 
   async function checkAndPublish(path: string) {
     await run(async (signal) => {
       setPref('claudeCode.runtimePath', path);
-      setPref('claudeCode.allowCustomSettings', allowCustom.checked);
       const info = await checkClaudeCode(undefined, signal);
       const models = await discoverModels(info.path, signal);
       signal.throwIfAborted();
@@ -243,8 +176,8 @@ export function createClaudeCodeSettings(
       lastClaudeInfo = { version: info.version, plan: info.plan, email: info.email };
       await publishClaudeCodeModels(models);
       setPref('claudeCode.modelsVersion', info.version);
-      settings.status.textContent = `${formatClaudeCodeVersion(info.version)} · ${info.plan}`;
-      settings.panel.open = false;
+      update({ status: `${formatClaudeCodeVersion(info.version)} · ${info.plan}` });
+      update({ panelOpen: false });
     });
   }
 
@@ -252,14 +185,14 @@ export function createClaudeCodeSettings(
     if (operation) return;
     operation = new AbortController();
     const { signal } = operation;
-    settings.status.textContent = '';
+    update({ status: '' });
     syncState(true);
     try {
       await action(signal);
     } catch (error) {
       if (!signal.aborted && !win.closed) {
-        settings.status.textContent = redactClaudeError(String((error as Error).message || error));
-        settings.panel.open = true;
+        update({ status: redactClaudeError(String((error as Error).message || error)) });
+        update({ panelOpen: true });
       }
     } finally {
       operation = undefined;
@@ -277,5 +210,5 @@ export function createClaudeCodeSettings(
       .then(() => syncState(!!operation))
       .catch(() => undefined);
   }
-  return { root: settings.root, refresh: () => void checkAndPublish(settings.path.value.trim()) };
+  return settings;
 }

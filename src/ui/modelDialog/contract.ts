@@ -19,6 +19,10 @@ export interface ProviderDraft {
 }
 
 export interface SubscriptionState extends SubscriptionConnectStatus {
+  details: AccountDetails;
+  apps?: AppsData;
+  status: string;
+  panelOpen: boolean;
   visible: boolean;
   collapsed: boolean;
   pending: boolean;
@@ -30,9 +34,8 @@ export interface Subscription extends SubscriptionState {
   providerId: string;
   name: string;
   iconUrl: string;
-  details: HTMLElement;
-  settings: HTMLElement;
-  refresh: () => void;
+  settings: RuntimeSettings;
+  refresh: (path: string) => void;
 }
 
 export interface Choice {
@@ -45,7 +48,6 @@ export interface Choice {
 export interface DialogProps extends WindowServices {
   initial: ProviderDraft[];
   subscriptions: Subscription[];
-  apps: HTMLElement;
   providers: () => Choice[];
   models: (id: string) => Promise<Choice[]>;
   create: (id?: string) => Promise<ProviderDraft>;
@@ -61,3 +63,32 @@ export interface DialogView {
 }
 
 export type MountDialog = (props: DialogProps) => DialogView;
+
+export interface AccountDetails {
+  message?: string;
+  email?: string;
+  plan?: string;
+  colors?: string[];
+  runtime?: string;
+}
+export interface RuntimeSettings {
+  path: string;
+  description: string;
+  helpUrl: string;
+  launchHelp: () => void;
+  choose: () => Promise<string | undefined>;
+  checkLogin: (path: string) => void;
+  install?: () => void;
+  disconnectOrCancel: () => void;
+  allowCustom?: boolean;
+  onAllowCustom?: (checked: boolean, path: string) => void;
+}
+export interface AppsData {
+  rows: { id: string; name: string; description: string; selected: boolean; accessible: boolean; manage?: () => void }[];
+  loading: boolean;
+  status: string;
+  more: string;
+  load: () => void;
+  refresh: () => void;
+  select: (id: string, checked: boolean) => void;
+}

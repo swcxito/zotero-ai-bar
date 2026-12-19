@@ -1,5 +1,5 @@
 // Manual verification in the installed plugin; no model or library writes.
-import { ActionButton } from '../../src/components/buttons/actionButton';
+import { showRipple } from '../../src/ui/shared/ripple';
 import { renderMarkdown } from '../../src/utils/markdown';
 import { refreshAllModelInfoAnchors, registerModelInfoAnchor } from '../../src/components/modelInfo';
 
@@ -44,7 +44,9 @@ async function run() {
     const host = doc.getElementById('zaibar-sidepane-shared-input')!;
     const root = host.shadowRoot!;
     const wrapper = root.querySelector('.input-area-wrapper')!;
-    const button = ztoolkit.UI.createElement(doc, 'button', ActionButton({ label: 'COPY' })) as HTMLButtonElement;
+    const button = doc.createElementNS('http://www.w3.org/1999/xhtml', 'button') as HTMLButtonElement;
+    button.textContent = 'COPY';
+    button.addEventListener('click', (event) => showRipple(event, button));
     wrapper.appendChild(button);
     try {
       mouse(button, 'click');

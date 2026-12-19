@@ -17,14 +17,14 @@ import { isConnectedNode, isUsableNode } from '../utils/domLife';
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
-import { bindMenu, type MenuController } from './menuController';
-import { TagElementProps } from 'zotero-plugin-toolkit';
+import { bindMenu } from './menuController';
+import type { ModelSelectorBridge } from '../ui/chat/contract';
 import { setPref } from '../utils/prefs';
 import { saveV2Config } from '../utils/providers';
 import { analyzeModelName, getModelIconPath } from '../utils/modelAnalyzer';
 import { getString } from '../utils/locale';
 import { IconView } from './iconView';
-import { DropdownMenuGroup, closeDropdownMenu, openDropdownMenu } from './dropdownMenu';
+import { DropdownMenuGroup, openDropdownMenu } from './dropdownMenu';
 import { openDialog } from '../modules/modelDialog';
 import type { AddedModel, ProviderId } from '../utils/providers';
 
@@ -48,7 +48,7 @@ function formatModelInfoPart(part: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1).toLowerCase();
 }
 
-function buildCurrentModelInfoChildren(): TagElementProps[] {
+function readModel() {
   const modelName = resolveModelDisplayName();
   const modelAnalysis = analyzeModelName(modelName);
   const iconPath = getModelIconPath(addon.data.userProviderConfigV2?.active?.providerId === 'codex-subscription' ? 'gpt' : modelAnalysis.family);
@@ -61,58 +61,29 @@ function buildCurrentModelInfoChildren(): TagElementProps[] {
     .filter(Boolean)
     .join(' ');
 
-  const children: TagElementProps[] = [
-    IconView({
-      iconMarkup: iconPath,
-      extraClasses: ['model-info-icon'],
-      sizeRem: 1.5,
-    }),
-  ];
-
-  if (displayVersion) {
-    children.push({
-      tag: 'span',
-      classList: ['model-info-version'],
-      properties: { textContent: displayVersion },
-    });
-  }
-
-  if (displayType) {
-    children.push({
-      tag: 'span',
-      classList: ['model-info-type'],
-      properties: { textContent: displayType },
-    });
-  }
-
-  return children;
+  return { icon: iconPath, version: displayVersion, type: displayType, name: modelName || getString('model-dialog-add-model') };
 }
 
-/** Inline form for the chat input status row: small icon + full model name, no overlays. */
-function buildLabelModelInfoChildren(): TagElementProps[] {
-  const modelName = resolveModelDisplayName();
-  const family = analyzeModelName(modelName).family;
-  return [
-    IconView({
-      iconMarkup: getModelIconPath(addon.data.userProviderConfigV2?.active?.providerId === 'codex-subscription' ? 'gpt' : family),
-      extraClasses: ['model-info-label-icon'],
-      sizeRem: 0.875,
-    }),
-    {
-      tag: 'span',
-      classList: ['model-info-label-text'],
-      properties: { textContent: modelName || getString('model-dialog-add-model') },
-    },
-  ];
-}
-
-function updateModelInfoDisplay(container: HTMLElement) {
-  const children = container.dataset.variant === 'label' ? buildLabelModelInfoChildren() : buildCurrentModelInfoChildren();
-  container.innerHTML = '';
-  for (const child of children) {
-    ztoolkit.UI.appendElement(child, container);
-  }
-}
+const refreshers = new WeakMap<HTMLElement, () => void>();
+export const modelSelector: ModelSelectorBridge = {
+  read: readModel,
+  draw(target, iconMarkup, label) {
+    ztoolkit.UI.appendElement(
+      IconView({ iconMarkup, extraClasses: [label ? 'model-info-label-icon' : 'model-info-icon'], sizeRem: label ? 0.875 : 1.5 }),
+      target
+    );
+  },
+  bind(anchor, dropUp, refresh) {
+    registerModelInfoAnchor(anchor);
+    refreshers.set(anchor, refresh);
+    const menu = bindMenu(anchor, () => buildModelDropdown(anchor, dropUp), 'click');
+    return () => {
+      menu.dispose();
+      refreshers.delete(anchor);
+      addon.data.modelInfoAnchors.delete(anchor);
+    };
+  },
+};
 
 /**
  * Track every ModelInfo anchor across windows (sidebar, reader popup) so we
@@ -137,7 +108,7 @@ export function refreshAllModelInfoAnchors() {
   const set = addon.data.modelInfoAnchors;
   for (const el of set) {
     if (isConnectedNode(el)) {
-      updateModelInfoDisplay(el);
+      refreshers.get(el)?.();
       const view = el.ownerDocument.defaultView;
       if (view) el.dispatchEvent(new view.Event(MODEL_CHANGE_EVENT));
     } else {
@@ -159,40 +130,6 @@ function ensureRefreshHookWired() {
   if (addon?.data && !addon.data.refreshModelInfoAnchors) {
     addon.data.refreshModelInfoAnchors = refreshAllModelInfoAnchors;
   }
-}
-
-export function ModelInfo(opts?: { dropUp?: boolean; variant?: 'badge' | 'label' }): TagElementProps {
-  const variant = opts?.variant ?? 'badge';
-  const children = variant === 'label' ? buildLabelModelInfoChildren() : buildCurrentModelInfoChildren();
-  const dropUp = opts?.dropUp ?? false;
-  let controller: MenuController | undefined;
-
-  return {
-    tag: 'div',
-    id: 'ai-bar-model-info',
-    classList: variant === 'label' ? ['model-info-container', 'is-label', 'input-status-btn'] : ['model-info-container'],
-    attributes: { 'data-variant': variant },
-    children: children,
-    listeners: [
-      {
-        type: 'mouseenter',
-        listener: (event: Event) => {
-          const anchor = event.currentTarget as HTMLElement;
-          controller ??= bindMenu(anchor, () => buildModelDropdown(anchor, dropUp), 'click');
-        },
-      },
-      {
-        type: 'click',
-        listener: (event: Event) => {
-          if (controller) return;
-          event.stopPropagation();
-          const anchor = event.currentTarget as HTMLElement;
-          controller = bindMenu(anchor, () => buildModelDropdown(anchor, dropUp), 'click');
-          controller.open();
-        },
-      },
-    ],
-  };
 }
 
 function buildModelDropdown(anchor: HTMLElement, dropUp = false) {
@@ -218,19 +155,7 @@ function buildModelDropdown(anchor: HTMLElement, dropUp = false) {
       id: `${providerId}::${m.id}`,
       label: m.name,
       selected: active?.providerId === providerId && active?.modelId === m.id,
-      renderLeading: (doc: Document) => {
-        const holder = doc.createElement('span');
-        holder.className = 'model-dropdown-icon-holder';
-        ztoolkit.UI.appendElement(
-          IconView({
-            iconMarkup: getModelIconPath(providerId === 'codex-subscription' ? 'gpt' : m.family),
-            extraClasses: ['model-dropdown-icon'],
-            sizeRem: 1.2,
-          }),
-          holder
-        );
-        return holder;
-      },
+      modelIcon: getModelIconPath(providerId === 'codex-subscription' ? 'gpt' : m.family),
       onClick: () => {
         addon.data.userProviderConfigV2!.active = {
           providerId,
@@ -243,52 +168,13 @@ function buildModelDropdown(anchor: HTMLElement, dropUp = false) {
     groups.push({ title: provider?.name ?? providerId, items });
   }
 
-  const dropdown = openDropdownMenu({
+  return openDropdownMenu({
     menuId: 'ai-bar-model-dropdown',
     anchor,
     container,
     groups,
     emptyText: getString('no-models-available' as any) || 'No models available',
     dropUp,
+    footer: { label: getString('model-dialog-add-model'), action: () => void openDialog(refreshAllModelInfoAnchors) },
   });
-
-  // Hover-to-close with fade-out for both sidebar (dropUp) and reader popup.
-  // Opening stays click-only.
-  if (dropdown) {
-    appendAddModelButton(dropdown);
-  }
-  return dropdown;
-}
-
-/** Footer button at the bottom of the model dropdown that opens the model settings dialog. */
-function appendAddModelButton(dropdown: HTMLElement) {
-  const doc = dropdown.ownerDocument;
-
-  const footer = doc.createElement('div');
-  footer.className = 'model-dropdown-add-footer';
-
-  const btn = doc.createElement('div');
-  btn.className = 'model-dropdown-item model-dropdown-add-button';
-
-  const icon = doc.createElement('span');
-  icon.className = 'dropdown-item-icon-text';
-  icon.textContent = '+';
-  btn.appendChild(icon);
-
-  const text = doc.createElement('span');
-  text.textContent = getString('model-dialog-add-model');
-  btn.appendChild(text);
-
-  btn.addEventListener('click', (e: Event) => {
-    e.stopPropagation();
-    closeDropdownMenu(dropdown.getRootNode() as Document | ShadowRoot, 'ai-bar-model-dropdown');
-    openDialog(() => {
-      // The dialog already updated addon.data.userProviderConfigV2 in memory;
-      // refresh every ModelInfo anchor to reflect added/removed models.
-      refreshAllModelInfoAnchors();
-    });
-  });
-
-  footer.appendChild(btn);
-  dropdown.appendChild(footer);
 }

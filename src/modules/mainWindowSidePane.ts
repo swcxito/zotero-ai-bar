@@ -1,4 +1,3 @@
-import { setButtonIcon } from '../components/buttonIcon';
 /*
  * SPDX-License-Identifier: AGPL-3.0-only
  * mainWindowSidePane.ts
@@ -60,25 +59,20 @@ import { getString } from '../utils/locale';
 import { getPref, setPref } from '../utils/prefs';
 import { installChatSelectionCopyHandler, registerChatSelectionCopyContainer, uninstallChatSelectionCopyHandler } from '../utils/chatSelectionCopy';
 import { SHARED_CHAT_DRAFT_ID } from '../utils/chatDraft';
-import { Icons } from '../components/common';
-import { IconView } from '../components/iconView';
 import { renderPersistedTranscript } from './chatUI';
 import { applyChatFontSize } from '../utils/chatFontSize';
 import { registerChatSkinRoot } from '../utils/chatSkin';
-import { disposeChatTabHighlight, syncChatTabHighlight } from '../utils/chatTabHighlight';
+import { updateChatHeaderActions, disposeChatHeader, mountChatHeader, refreshChatHeader } from '../components/chatHeader';
 import { createSkinPreview } from '../components/skinPreview';
 import type { Session } from './chatManager';
 import {
   GLOBAL_AGENT_SESSION_ID,
   getSessionId,
   getWorkspaceSnapshot,
-  hideTranslationWorkspace,
   isReaderZoteroTab,
   removeWorkspaceSource,
-  selectWorkspaceKind,
   subscribeChatWorkspace,
   updateSelectedZoteroTab,
-  type ChatSessionKind,
 } from './chatWorkspace';
 
 const SPLITTER_ID = 'zaibar-sidepane-splitter';
@@ -91,9 +85,6 @@ const SHARED_INPUT_HOST_ID = 'zaibar-sidepane-shared-input';
 const SESSION_ID_ATTR = 'data-session-id';
 const SKIN_PREVIEW_SESSION_ID = '__skin-preview__';
 const HISTORY_HOST_ID = 'zaibar-sidepane-history';
-const HISTORY_BUTTON_ID = 'zaibar-sidepane-history-button';
-const NEW_CHAT_BUTTON_ID = 'zaibar-sidepane-new-chat-button';
-const HOST_SWITCH_BUTTON_ID = 'zaibar-sidepane-host-switch-button';
 const DEFAULT_WIDTH = 340;
 const MIN_WIDTH = 280;
 const MIN_MAIN_CONTENT_WIDTH = 320;
@@ -418,41 +409,16 @@ export function registerMainWindowSidePane(win: _ZoteroTypes.MainWindow): void {
   header.style.borderBottom = '1px solid var(--color-border, #d9dfe3)';
   header.style.userSelect = 'none';
 
-  const tabs = doc.createElement('div');
-  tabs.classList.add('zaibar-workspace-tabs');
-
-  const historyBtn = doc.createElement('button');
-  historyBtn.type = 'button';
-  historyBtn.id = HISTORY_BUTTON_ID;
-  historyBtn.classList.add('zaibar-sidepane-btn');
-  historyBtn.title = getString('history-title' as any);
-  historyBtn.setAttribute('aria-label', historyBtn.title);
-  setButtonIcon(historyBtn, `chrome://${config.addonRef}/content/icons/chat-history.svg`);
-  historyBtn.addEventListener('click', () => toggleSidePaneHistory());
-
-  const newChatBtn = doc.createElement('button');
-  newChatBtn.type = 'button';
-  newChatBtn.id = NEW_CHAT_BUTTON_ID;
-  newChatBtn.classList.add('zaibar-sidepane-btn');
-  newChatBtn.title = getString('history-new-chat' as any);
-  newChatBtn.setAttribute('aria-label', newChatBtn.title);
-  setButtonIcon(newChatBtn, `chrome://${config.addonRef}/content/icons/chat-new.svg`);
-  newChatBtn.addEventListener('click', () => startNewSidePaneConversation());
-
-  const hostSwitchBtn = doc.createElement('button');
-  hostSwitchBtn.type = 'button';
-  hostSwitchBtn.id = HOST_SWITCH_BUTTON_ID;
-  hostSwitchBtn.classList.add('zaibar-sidepane-btn');
-  hostSwitchBtn.title = getString('chat-host-switch-to-window' as any);
-  hostSwitchBtn.setAttribute('aria-label', hostSwitchBtn.title);
-  setButtonIcon(hostSwitchBtn, `chrome://${config.addonRef}/content/icons/chat-pop-out.svg`);
-  hostSwitchBtn.addEventListener('click', async () => {
-    if (hostSwitchBtn.disabled) return;
-    const { switchChatHost } = await import('./chatHostController');
-    await switchChatHost('window');
+  const tabs = mountChatHeader(header as unknown as HTMLElement, 'sidebar', {
+    history: toggleSidePaneHistory,
+    newChat: startNewSidePaneConversation,
+    showPreview: (visible) => {
+      sidePaneSkinPreviewVisible = visible;
+      if (visible) sidePaneHistory.visible = false;
+    },
+    previewVisible: () => sidePaneSkinPreviewVisible,
+    refresh: refreshSidePaneWorkspace,
   });
-
-  header.append(tabs, historyBtn, newChatBtn, hostSwitchBtn);
 
   // Per-tab pages
   const deck = createXUL('deck');
@@ -607,7 +573,7 @@ export function unregisterMainWindowSidePane(win?: Window, options: { removeTool
   if (doc) uninstallChatSelectionCopyHandler(doc);
   if (options.removeToolbar !== false) unregisterChatToolbarButton(win);
   if (!els) return;
-  disposeChatTabHighlight(els.tabs);
+  disposeChatHeader(els.tabs);
   cancelReaderReadyCheck();
   sidePaneResizeCleanup?.();
   sidePaneBoundsCleanup?.();
@@ -807,10 +773,8 @@ function updateSidePaneHistoryView(session: Session, page: HTMLElement): void {
     deck: els.deck as unknown as HTMLElement,
     historyHost,
     inputHost: els.pane.querySelector(`#${SHARED_INPUT_HOST_ID}`),
-    historyButton: els.pane.querySelector(`#${HISTORY_BUTTON_ID}`),
-    newButton: els.pane.querySelector(`#${NEW_CHAT_BUTTON_ID}`),
+    updateActions: (supported, disabled) => updateChatHeaderActions(els.tabs, supported, disabled),
     refresh: refreshSidePaneWorkspace,
-    setIcon: setButtonIcon,
     layout: applySidePaneUserWidth,
     deckDisplay: '',
     inputDisplay: 'block',
@@ -820,53 +784,9 @@ function updateSidePaneHistoryView(session: Session, page: HTMLElement): void {
 function refreshSidePaneWorkspace(): void {
   const els = getElements();
   if (!els) return;
-  const hostSwitch = els.pane.ownerDocument.getElementById(HOST_SWITCH_BUTTON_ID) as HTMLButtonElement | null;
-  if (hostSwitch) {
-    const blocked = Array.from(addon.chatManager.sessionsMap.values()).some(
-      (session) => !!session.activeRequestPromise || !!session.pending.abortController
-    );
-    hostSwitch.disabled = blocked;
-    hostSwitch.title = getString((blocked ? 'chat-host-switch-busy' : 'chat-host-switch-to-window') as any);
-    hostSwitch.setAttribute('aria-label', hostSwitch.title);
-  }
+  refreshChatHeader(els.tabs);
   const snapshot = getWorkspaceSnapshot('sidebar');
   const sourceTabId = snapshot.sourceTabId;
-  const articleLabel = getString('workspace-article');
-
-  const kinds: ChatSessionKind[] = sourceTabId ? ['article'] : [];
-  if (sourceTabId && snapshot.translationVisible) kinds.push('translation');
-  kinds.push('global-agent');
-
-  els.tabs.innerHTML = '';
-  for (const kind of kinds) {
-    const tab = createWorkspaceTab(
-      els.tabs.ownerDocument,
-      kind,
-      kind === 'article' ? articleLabel : undefined,
-      !sidePaneSkinPreviewVisible && snapshot.activeKind === kind
-    );
-    tab.addEventListener('click', () => {
-      sidePaneSkinPreviewVisible = false;
-      selectWorkspaceKind(kind, sourceTabId);
-      refreshSidePaneWorkspace();
-    });
-    els.tabs.appendChild(tab);
-  }
-
-  if (__env__ !== 'production') {
-    const previewTab = ztoolkit.UI.createElement(els.tabs.ownerDocument, 'button', { namespace: 'html' }) as HTMLButtonElement;
-    previewTab.type = 'button';
-    previewTab.classList.add('zaibar-workspace-tab');
-    previewTab.dataset.active = String(sidePaneSkinPreviewVisible);
-    previewTab.textContent = '皮肤预览';
-    previewTab.addEventListener('click', () => {
-      sidePaneSkinPreviewVisible = true;
-      sidePaneHistory.visible = false;
-      refreshSidePaneWorkspace();
-    });
-    els.tabs.appendChild(previewTab);
-  }
-  syncChatTabHighlight(els.tabs);
 
   if (__env__ !== 'production' && sidePaneSkinPreviewVisible) {
     const previewPage = ensureSidePanePage(SKIN_PREVIEW_SESSION_ID);
@@ -954,46 +874,6 @@ function selectSidePanePage(deck: XULElement, page: HTMLElement): void {
     page.style.opacity = '1';
     page.style.transform = 'translateX(0)';
   });
-}
-
-function createWorkspaceTab(doc: Document, kind: ChatSessionKind, articleLabel: string | undefined, active: boolean): HTMLButtonElement {
-  const tab = doc.createElement('button');
-  tab.type = 'button';
-  tab.classList.add('zaibar-workspace-tab');
-  tab.dataset.active = String(active);
-  tab.title = kind === 'article' ? articleLabel || getString('workspace-article') : getString(`workspace-${kind}` as any);
-
-  const icon = doc.createElement('span');
-  icon.style.display = 'inline-flex';
-  icon.style.flex = '0 0 auto';
-  if (kind === 'article') {
-    const image = doc.createElement('img');
-    image.src = `chrome://${config.addonRef}/content/icons/favicon.svg`;
-    image.width = 16;
-    image.height = 16;
-    icon.appendChild(image);
-  } else {
-    ztoolkit.UI.appendElement(IconView({ iconMarkup: kind === 'translation' ? Icons.Translate : Icons.Agent }), icon);
-  }
-
-  const label = doc.createElement('span');
-  label.classList.add('zaibar-workspace-tab-label');
-  label.textContent = kind === 'article' ? articleLabel || getString('workspace-article') : getString(`workspace-${kind}` as any);
-  tab.append(icon, label);
-
-  if (kind === 'translation') {
-    const close = doc.createElement('span');
-    close.classList.add('zaibar-workspace-tab-close');
-    close.textContent = '×';
-    close.title = getString('workspace-close-translation');
-    close.addEventListener('click', (event) => {
-      event.stopPropagation();
-      const sourceTabId = getWorkspaceSnapshot('sidebar').sourceTabId;
-      if (sourceTabId) hideTranslationWorkspace(sourceTabId);
-    });
-    tab.appendChild(close);
-  }
-  return tab;
 }
 
 /**

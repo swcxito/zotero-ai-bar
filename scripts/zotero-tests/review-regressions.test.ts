@@ -153,6 +153,7 @@ describe('review regressions in isolated Zotero', function () {
     for (let i = 0; i < 100; i++) {
       const turn = doc.createElement('div');
       turn.dataset.chatRole = 'user';
+      turn.dataset.chatPreviewText = 'Question ' + i;
       turn.style.height = '40px';
       const original = turn.getBoundingClientRect.bind(turn);
       turn.getBoundingClientRect = () => {
@@ -167,6 +168,13 @@ describe('review regressions in isolated Zotero', function () {
     try {
       navigator.refresh();
       await wait();
+      const rail = navigator.shell.querySelector<HTMLElement>('.chat-turn-navigator')!;
+      assert.lengthOf(rail.querySelectorAll('.chat-turn-navigator-marker'), 100);
+      rail.dispatchEvent(new doc.defaultView!.KeyboardEvent('keydown', { bubbles: true, key: 'End' }));
+      await wait();
+      assert.equal(rail.querySelector('.chat-turn-navigator-preview-user')?.textContent?.trim(), 'Question 99');
+      const initial = rail.querySelector('.chat-turn-navigator-marker[data-active="true"]');
+      assert.exists(initial);
       measurements = 0;
       for (let i = 0; i < 5; i++) {
         messages.scrollTop += 40;
@@ -174,6 +182,10 @@ describe('review regressions in isolated Zotero', function () {
         await wait();
       }
       assert.isBelow(measurements, 100, 'scroll-only refreshes should reuse turn geometry');
+      assert.notStrictEqual(rail.querySelector('.chat-turn-navigator-marker[data-active="true"]'), initial);
+      messages.lastElementChild!.remove();
+      await wait();
+      assert.lengthOf(rail.querySelectorAll('.chat-turn-navigator-marker'), 99);
     } finally {
       navigator.dispose();
     }

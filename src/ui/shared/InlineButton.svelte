@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { BUTTON_VARIANTS } from '../../components/buttons/buttonVariants';
+  import { BUTTON_VARIANTS } from './buttonVariants';
   import type { WindowServices } from './contract';
 
   let {

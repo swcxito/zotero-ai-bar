@@ -1,9 +1,7 @@
 import { sessionMessageContainer } from '../utils/chatSessionDOM';
-import { config } from '../../package.json';
 import { mountChatHistoryPanel } from '../components/chatHistoryPanel';
 import { resetChatEmptyState } from '../components/chatEmptyState';
 import type { InputAreaContext } from '../components/inputArea';
-import { getString } from '../utils/locale';
 import type { Session } from './chatManager';
 import { getSessionId, getWorkspaceSnapshot, type ChatWorkspaceHost } from './chatWorkspace';
 import { getReaderSourceLabel } from './readerBarPopup';
@@ -41,10 +39,8 @@ interface HistoryView {
   deck: HTMLElement;
   inputHost: HTMLElement | null;
   historyHost: HTMLElement;
-  historyButton: HTMLButtonElement | null;
-  newButton: HTMLButtonElement | null;
+  updateActions: (supportsHistory: boolean, disabled: boolean) => void;
   refresh(): void;
-  setIcon(button: HTMLButtonElement, url: string): void;
   layout?(): void;
   deckDisplay: string;
   inputDisplay: string;
@@ -85,19 +81,7 @@ export function createChatHistoryController() {
     currentView = view;
     const supportsHistory = session.kind !== 'translation';
     if (!supportsHistory) visible = false;
-    if (view.historyButton) {
-      view.historyButton.style.display = supportsHistory ? '' : 'none';
-      view.historyButton.disabled = !!session.pending.abortController || animating;
-    }
-    if (view.newButton) {
-      view.newButton.title = getString((supportsHistory ? 'history-new-chat' : 'sidepane-clear-tooltip') as any);
-      view.newButton.setAttribute('aria-label', view.newButton.title);
-      view.newButton.disabled = !!session.pending.abortController || animating;
-      view.setIcon(
-        view.newButton,
-        supportsHistory ? `chrome://${config.addonRef}/content/icons/chat-new.svg` : 'chrome://zotero/skin/16/universal/empty-trash.svg'
-      );
-    }
+    view.updateActions(supportsHistory, !!session.pending.abortController || animating);
     if (visible && (view.historyHost.dataset.sessionId !== session.id || !view.historyHost.firstElementChild)) {
       disposePanel(view);
       view.historyHost.dataset.sessionId = session.id;
@@ -141,8 +125,7 @@ export function createChatHistoryController() {
       for (const element of [view.deck, view.inputHost, view.historyHost]) if (element) element.style.pointerEvents = '';
       animating = false;
       if (!visible) disposePanel(view);
-      if (view.historyButton) view.historyButton.disabled = !!session.pending.abortController;
-      if (view.newButton) view.newButton.disabled = !!session.pending.abortController;
+      view.updateActions(supportsHistory, !!session.pending.abortController);
     };
     view.historyHost.dataset.visible = String(visible);
     const win = view.historyHost.ownerDocument.defaultView;
@@ -152,8 +135,7 @@ export function createChatHistoryController() {
       return;
     }
     animating = true;
-    if (view.historyButton) view.historyButton.disabled = true;
-    if (view.newButton) view.newButton.disabled = true;
+    view.updateActions(supportsHistory, true);
     const content = [view.deck, view.inputHost].filter((element): element is HTMLElement => !!element);
     const animate = async (elements: HTMLElement[], entering: boolean) => {
       animations = elements.map((element) => {

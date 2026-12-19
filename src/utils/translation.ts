@@ -23,6 +23,7 @@ const translationBaseSchema = z.object({
 export const translationResultSchema = z.discriminatedUnion('textType', [
   translationBaseSchema.extend({
     textType: z.literal('word'),
+    examples: z.array(z.string()).optional(),
     pronunciation: translationFields.pronunciation.optional(),
     pos: translationFields.pos.optional().describe('Conventional English part-of-speech abbreviation.'),
     explanation: translationFields.explanation
@@ -277,6 +278,8 @@ export function normalizeTranslationResultCandidate(value: unknown, originalText
   }
 
   if (candidate.textType === 'word') {
+    if (Array.isArray(candidate.examples)) candidate.examples = candidate.examples.filter((item) => typeof item === 'string' && item.trim());
+    else delete candidate.examples;
     const normalizedPos = normalizePartOfSpeech(candidate.pos);
     if (normalizedPos) candidate.pos = normalizedPos;
     else delete candidate.pos;

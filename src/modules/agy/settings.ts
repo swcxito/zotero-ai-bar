@@ -1,4 +1,4 @@
-import type { TagElementProps } from 'zotero-plugin-toolkit';
+import type { AccountDetails, SubscriptionState } from '../../ui/modelDialog/contract';
 import { saveV2Config, type AddedModel } from '../../utils/providers';
 import { getPref, setPref } from '../../utils/prefs';
 import { getString } from '../../utils/locale';
@@ -8,7 +8,6 @@ import { AGY_PROVIDER_ID, agyModelFamily, redactAgyError, type AgyModel } from '
 import { checkAgy, stopAgy } from './runtime';
 
 const AGY_HELP_URL = 'https://antigravity.google/docs/cli/reference';
-export const AGY_HEAD_DETAILS_CLASS = 'agy-head-details';
 
 let lastAgyInfo: { version?: string; plan?: string; email?: string } = {};
 
@@ -111,73 +110,23 @@ function tierBadgeColors(plan: string): string[] {
   return ['border-zinc-400', 'text-zinc-600', 'dark:text-zinc-300'];
 }
 
-export function agyHeadDetailsBlock(connected: boolean): TagElementProps {
-  if (!connected) {
-    return {
-      tag: 'div',
-      classList: [AGY_HEAD_DETAILS_CLASS, 'text-xs', 'text-zinc-600', 'dark:text-zinc-300'],
-      properties: { textContent: getString('subscription-agy-not-logged-in') },
-    };
-  }
+export function agyHeadDetails(connected: boolean): AccountDetails {
+  if (!connected) return { message: getString('subscription-agy-not-logged-in') };
   const version = lastAgyInfo.version || getPref('agy.modelsVersion')?.trim();
-  const plan = lastAgyInfo.plan;
-  const email = lastAgyInfo.email;
-  const children: TagElementProps[] = [];
-  const accountChildren: TagElementProps[] = [];
-  if (email) {
-    accountChildren.push({ tag: 'span', classList: ['break-all'], properties: { textContent: maskAccountEmail(email) } });
-  }
-  if (plan) {
-    accountChildren.push({
-      tag: 'span',
-      classList: [
-        'inline-flex',
-        'box-border',
-        'h-4',
-        'shrink-0',
-        'items-center',
-        'rounded-full',
-        'border',
-        'px-2',
-        'text-xs',
-        'leading-none',
-        'font-medium',
-        ...tierBadgeColors(plan),
-      ],
-      properties: { textContent: plan },
-    });
-  }
-  if (accountChildren.length) {
-    children.push({
-      tag: 'div',
-      classList: ['flex', 'flex-wrap', 'items-center', 'gap-x-3', 'gap-y-1', 'text-xs', 'text-zinc-600', 'dark:text-zinc-300'],
-      children: accountChildren,
-    });
-  }
-  children.push({
-    tag: 'div',
-    classList: ['text-xs', 'text-zinc-500', 'dark:text-zinc-400', 'break-words'],
-    properties: { textContent: version ? `agy ${version}` : 'Antigravity CLI' },
-  });
+  const { plan, email } = lastAgyInfo;
   return {
-    tag: 'div',
-    classList: [AGY_HEAD_DETAILS_CLASS, 'flex', 'flex-col', 'gap-1', 'min-w-0'],
-    children,
+    email: email ? maskAccountEmail(email) : undefined,
+    plan,
+    colors: plan ? tierBadgeColors(plan) : undefined,
+    runtime: version ? `agy ${version}` : 'Antigravity CLI',
   };
 }
 
-export function createAgySettings(
-  doc: Document,
-  win: Window,
-  hide: () => void,
-  onHeaderChange?: () => void,
-  onStateChange?: (state: { connected: boolean; busy: boolean }) => void
-) {
+export function createAgySettings(win: Window, hide: () => void, update: (patch: Partial<SubscriptionState>) => void) {
   const connected = () => !!addon.data.userProviderConfigV2?.addedProviders[AGY_PROVIDER_ID];
   let operation: AbortController | undefined;
 
-  const settings = createSubscriptionRuntimeSettings(doc, win, {
-    provider: 'agy',
+  const settings = createSubscriptionRuntimeSettings(win, {
     path: getPref('agy.runtimePath') || '',
     description: getString('subscription-agy-description'),
     helpUrl: AGY_HELP_URL,
@@ -186,15 +135,15 @@ export function createAgySettings(
       if (connected()) {
         void run(async () => {
           await disconnectAgy();
-          settings.panel.open = false;
-          settings.status.textContent = '';
+          update({ panelOpen: false });
+          update({ status: '' });
           hide();
         });
         return;
       }
       operation?.abort();
-      settings.panel.open = false;
-      settings.status.textContent = '';
+      update({ panelOpen: false });
+      update({ status: '' });
       hide();
     },
   });
@@ -202,9 +151,7 @@ export function createAgySettings(
   function syncUi(busy: boolean) {
     if (win.closed) return;
     const isConnected = connected();
-    settings.setState(isConnected, busy);
-    onHeaderChange?.();
-    onStateChange?.({ connected: isConnected, busy });
+    update({ connected: isConnected, busy, details: agyHeadDetails(isConnected) });
   }
 
   async function checkAndPublish(path: string) {
@@ -216,8 +163,8 @@ export function createAgySettings(
       lastAgyInfo = { version: info.version, plan: info.plan, email: info.email };
       await publishAgyModels(info.models, info.contextWindow, info.contextModelId);
       setPref('agy.modelsVersion', info.version);
-      settings.status.textContent = `agy ${info.version} · ${info.plan}`;
-      settings.panel.open = false;
+      update({ status: `agy ${info.version} · ${info.plan}` });
+      update({ panelOpen: false });
     });
   }
 
@@ -225,14 +172,14 @@ export function createAgySettings(
     if (operation) return;
     operation = new AbortController();
     const { signal } = operation;
-    settings.status.textContent = '';
+    update({ status: '' });
     syncUi(true);
     try {
       await action(signal);
     } catch (error) {
       if (!signal.aborted && !win.closed) {
-        settings.status.textContent = redactAgyError(String((error as Error).message || error));
-        settings.panel.open = true;
+        update({ status: redactAgyError(String((error as Error).message || error)) });
+        update({ panelOpen: true });
       }
     } finally {
       operation = undefined;
@@ -246,5 +193,5 @@ export function createAgySettings(
       .then(() => syncUi(!!operation))
       .catch(() => undefined);
   }
-  return { root: settings.root, refresh: () => void checkAndPublish(settings.path.value.trim()) };
+  return settings;
 }

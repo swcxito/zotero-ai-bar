@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { DialogProps, ModelRow, Subscription } from './contract';
+  import Apps from './Apps.svelte';
   import InlineButton from '../shared/InlineButton.svelte';
   import IconButton from '../shared/IconButton.svelte';
   let {
@@ -9,17 +10,12 @@
     edit,
     enableModel,
     subscription,
-    apps,
   }: Pick<DialogProps, 't' | 'icon'> & {
     models: ModelRow[];
     edit?: (row?: ModelRow) => void;
     enableModel?: DialogProps['enableModel'];
     subscription?: Subscription;
-    apps?: HTMLElement;
   } = $props();
-  function attach(host: HTMLElement, node: HTMLElement) {
-    host.append(node);
-  }
 </script>
 
 <div class="model-card-list flex flex-col gap-2" id={subscription ? subscription.key + '-model-list' : undefined} class:px-4={!!edit}>
@@ -75,7 +71,7 @@
     label={t(edit ? 'model-dialog-add-model' : 'codex-refresh-models')}
     disabled={subscription?.busy}
     id={subscription ? subscription.key + '-refresh-models' : undefined}
-    onclick={() => (edit ? edit() : subscription?.refresh())}
+    onclick={() => (edit ? edit() : subscription?.refresh(subscription.settings.path.trim()))}
   />
-  {#if apps}<section class="contents" use:attach={apps}></section>{/if}
+  {#if subscription?.apps}<Apps apps={subscription.apps} {t} {icon} />{/if}
 </div>

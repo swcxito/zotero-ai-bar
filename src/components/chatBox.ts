@@ -16,9 +16,9 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
-import { getChatUI } from './chatRuntime';
+import { getChatUI, releaseChatView } from './chatRuntime';
 import { windowServices } from './windowServices';
-import type { MessageProps } from '../ui/chat/contract';
+import type { MessageProps, MessageView, ReplyUsage } from '../ui/chat/contract';
 import { renderedElementToPlainText } from '../utils/chatSelectionCopy';
 
 export interface ChatBoxProps {
@@ -44,25 +44,27 @@ function getAnswerText(messageEl: Element | null | undefined): string {
   return renderedElementToPlainText(clone);
 }
 
-const destroyMessage = new WeakMap<Node, () => void>();
+const messages = new WeakMap<Node, MessageView>();
+export function finishChatMessage(node: Node, usage?: ReplyUsage) {
+  messages.get(node)?.finish(usage);
+}
 
 export function disposeChatMessage(node: Node) {
-  destroyMessage.get(node)?.();
-  destroyMessage.delete(node);
+  if (node.nodeType === 1) {
+    const nested = (node as Element).querySelectorAll('[data-zaibar-view]');
+    for (const view of Array.from(nested).reverse()) releaseChatView(view);
+    releaseChatView(node as Element);
+  }
+  messages.get(node)?.destroy();
+  messages.delete(node);
 }
 
 // Retry and history replay can remove bubbles independently of their session page.
 // Observe direct children only, so streaming into a message causes no extra work.
 export function watchChatMessages(container: HTMLElement) {
-  const release = (node: Node) => {
-    disposeChatMessage(node);
-    if (node.nodeType === 1 && (node as Element).classList.contains('zaibar-skin-preview')) {
-      for (const child of Array.from(node.childNodes)) disposeChatMessage(child);
-    }
-  };
   const removed = (records: MutationRecord[]) => {
     for (const record of records) {
-      for (const node of Array.from(record.removedNodes)) if (node && !node.isConnected) release(node);
+      for (const node of Array.from(record.removedNodes)) if (node && !node.isConnected) disposeChatMessage(node);
     }
   };
   const observer = new container.ownerDocument.defaultView!.MutationObserver(removed);
@@ -70,7 +72,7 @@ export function watchChatMessages(container: HTMLElement) {
   return () => {
     removed(observer.takeRecords());
     observer.disconnect();
-    for (const child of Array.from(container.childNodes)) release(child);
+    for (const child of Array.from(container.childNodes)) disposeChatMessage(child);
   };
 }
 
@@ -83,7 +85,7 @@ export function ChatBox({ doc, isUser = false, onRegenerate, message, source, re
     else box.classList.add('w-full');
   } else box.classList.add('items-start', 'w-full');
   box.dataset.chatRole = isUser ? 'user' : 'assistant';
-  const destroy = getChatUI(doc).mountMessage(box, {
+  const view = getChatUI(doc).mountMessage(box, {
     ...windowServices,
     ...message,
     user: isUser,
@@ -99,6 +101,6 @@ export function ChatBox({ doc, isUser = false, onRegenerate, message, source, re
       return true;
     },
   });
-  destroyMessage.set(box, destroy);
+  messages.set(box, view);
   return box;
 }

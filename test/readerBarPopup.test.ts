@@ -81,6 +81,37 @@ describe('readerBarPopup', function () {
 
     const flush = () => Zotero.Promise.delay(60);
 
+    it('mounts the reader controls, opens both menus and cleans up the previous selection', async function () {
+      Zotero.Prefs.set(`${config.prefsPrefix}.translate.enableAuto`, false, true);
+      const doc = host.ownerDocument;
+      const win = doc.defaultView!;
+      render();
+      const first = host.querySelector<HTMLElement>('.ai-bar-container')!;
+      assert.lengthOf(first.querySelectorAll('.ai-btn'), 4);
+      const model = first.querySelector<HTMLButtonElement>('.model-info-container')!;
+      model.click();
+      assert.exists(first.querySelector('.model-dropdown-add-button'));
+      model.click();
+      const expand = first.querySelector<HTMLButtonElement>('.expand-trigger-btn')!;
+      expand.dispatchEvent(new win.MouseEvent('mouseenter'));
+      assert.exists(first.querySelector('.expand-container .model-dropdown-item'));
+      const input = first.querySelector('textarea')!;
+      assert.equal(input.getAttribute('contenteditable'), 'true');
+      input.value = 'Question';
+      input.dispatchEvent(new win.Event('input', { bubbles: true }));
+      assert.isTrue(first.classList.contains('has-input'));
+      input.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true }));
+      assert.isFalse(input.disabled);
+      render('Replacement');
+      assert.isFalse(addon.data.modelInfoAnchors.has(model));
+      assert.isNull(first.querySelector('.expand-trigger-btn'));
+      host.querySelectorAll<HTMLButtonElement>('.ai-btn')[1].click();
+      await flush();
+      assert.lengthOf(requests, 1);
+      assert.equal(requests[0].selectedText, 'Replacement');
+      assert.isTrue(host.querySelector('textarea')!.disabled);
+    });
+
     it('translates a live selection once across repeated popup renders', async function () {
       render();
       render();

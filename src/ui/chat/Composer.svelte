@@ -1,11 +1,13 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { untrack, onMount } from 'svelte';
+  import ContextRing from './ContextRing.svelte';
+  import type { ContextTokenInfo } from '../../utils/tokenCount';
+  import ImageStrip from './ImageStrip.svelte';
+  import ModelSelector from './ModelSelector.svelte';
   import type { ComposerControls, ComposerProps } from './contract';
 
-  const { t, icon, modeIcon, preview, model, ring }: ComposerProps = $props();
+  const { t, icon, modeIcon, preview, model, usageLine, initialDraft, saveDraft, send, stop, capture, addImage }: ComposerProps = $props();
   let textarea: HTMLTextAreaElement;
-  let screenshotBtn: HTMLButtonElement;
-  let sendBtn: HTMLButtonElement;
   let chatModeBtn: HTMLButtonElement;
   let thinkingBtn: HTMLButtonElement;
   let hint = $state('');
@@ -13,25 +15,80 @@
   let captureVisible = $state(false);
   let captureEnabled = $state(false);
   let imagesFull = $state(false);
-  let container: HTMLElement;
+  let images = $state.raw<string[]>([]);
   let mode = $state('normal');
   let modeLabel = $state('');
   let adjustable = $state(true);
   let effort = $state('');
   let hasEffort = $state(false);
   let streaming = $state(false);
-  let enabled = $state(false);
-
+  let draft = $state(untrack(() => initialDraft));
+  const enabled = $derived(streaming || !!draft.trim() || images.length > 0);
+  const readers = new Set<FileReader>();
   onMount(() => {
-    // These controls also serve non-Svelte hosts and keep their own lifecycle.
-    container.prepend(preview);
-    thinkingBtn.before(ring, model);
+    // The composer is mounted before its parent joins the document.
+    const frame = window.requestAnimationFrame(resize);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      saveDraft(draft);
+      for (const reader of readers) {
+        reader.onload = reader.onloadend = null;
+        if (reader.readyState === 1) reader.abort();
+      }
+      readers.clear();
+    };
   });
-
-  export function controls(): ComposerControls {
-    return { textarea, screenshotBtn, sendBtn, chatModeBtn, thinkingBtn };
+  function resize() {
+    textarea.style.height = 'auto';
+    if (textarea.isConnected && textarea.scrollHeight > 0) textarea.style.height = Math.min(textarea.scrollHeight, 112) + 'px';
+  }
+  function input() {
+    draft = textarea.value;
+    saveDraft(draft);
+    resize();
+  }
+  function paste(event: ClipboardEvent) {
+    if (imagesFull || !event.clipboardData) return;
+    for (const item of Array.from(event.clipboardData.items)) {
+      if (!item.type.startsWith('image/')) continue;
+      event.preventDefault();
+      const blob = item.getAsFile();
+      if (!blob) continue;
+      const reader = new FileReader();
+      readers.add(reader);
+      reader.onloadend = () => readers.delete(reader);
+      reader.onload = () => {
+        if (typeof reader.result === 'string' && reader.result) addImage(reader.result);
+      };
+      reader.readAsDataURL(blob);
+      break;
+    }
+  }
+  function keydown(event: KeyboardEvent) {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+    event.preventDefault();
+    if (enabled && !streaming) send(draft.trim());
+  }
+  export function clearDraft() {
+    draft = '';
+    saveDraft('');
+    textarea.style.height = 'auto';
   }
 
+  export function setImages(next: string[]) {
+    images = next;
+  }
+
+  export function controls(): ComposerControls {
+    return { chatModeBtn, thinkingBtn };
+  }
+
+  let tokens = $state.raw<ContextTokenInfo>({ text: '', title: '' });
+  let limit = $state<number>();
+  export function setTokens(info: ContextTokenInfo, contextLimit?: number) {
+    tokens = info;
+    limit = contextLimit;
+  }
   export function setHint(text: string) {
     // Retain the previous text until the hint has slid under the input card.
     if (text) hint = text;
@@ -51,9 +108,8 @@
     effort = label;
     hasEffort = visible;
   }
-  export function setSend(active: boolean, canSend: boolean) {
+  export function setStreaming(active: boolean) {
     streaming = active;
-    enabled = active || canSend;
   }
 </script>
 
@@ -71,7 +127,6 @@
 </div>
 <!-- Replace the top border with padding so the hint never moves the message viewport. -->
 <div
-  bind:this={container}
   style="position:relative;z-index:2"
   style:border-top-width={showHint ? '0' : undefined}
   style:padding-top={showHint ? 'calc(0.375rem + 1px)' : undefined}
@@ -79,10 +134,11 @@
   style:border-top-right-radius={showHint ? '0' : undefined}
   class="input-area flex w-full flex-col rounded-2xl border border-slate-200 bg-white px-1.5 py-1.5 shadow-sm transition-all duration-300 focus-within:border-rose-300 dark:border-neutral-700 dark:bg-neutral-900 dark:focus-within:border-rose-900"
 >
+  <ImageStrip {images} {icon} {t} {...preview} />
   <div class="flex items-end gap-1">
     <button
       type="button"
-      bind:this={screenshotBtn}
+      onclick={capture}
       disabled={!captureEnabled}
       aria-hidden={!captureVisible}
       style="overflow:hidden;transition:opacity 180ms ease,transform 180ms ease,max-width 220ms ease,margin 220ms ease"
@@ -98,6 +154,10 @@
     <!-- Zotero checks contenteditable before processing reader shortcuts. -->
     <textarea
       bind:this={textarea}
+      value={draft}
+      oninput={input}
+      onpaste={paste}
+      onkeydown={keydown}
       rows="1"
       contenteditable="true"
       placeholder={t('reader-bar-ask-placeholder')}
@@ -106,7 +166,7 @@
     ></textarea>
     <button
       type="button"
-      bind:this={sendBtn}
+      onclick={() => (streaming ? stop() : send(draft.trim()))}
       disabled={!enabled}
       data-mode={streaming ? 'stop' : 'send'}
       style="margin-left:2px"
@@ -137,6 +197,8 @@
     <span>{modeLabel}</span>
   </button>
   <div class="min-w-0 flex-1"></div>
+  <ContextRing {tokens} {limit} {t} {usageLine} />
+  <ModelSelector bridge={model} label />
   <button
     type="button"
     bind:this={thinkingBtn}

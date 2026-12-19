@@ -262,3 +262,11 @@ subscription-runtime-path = 程序路径（留空自动检测）
 subscription-runtime-settings = 运行时设置
 subscription-npm-not-found = 未找到 npm。请安装 Node.js，或参照安装帮助。
 subscription-install-failed = 安装失败。请检查 Node.js、npm 和网络，或参照安装帮助。
+
+chat-image-preview = 查看图片
+chat-image-remove = 移除图片
+chat-image-previous = 上一张
+chat-image-next = 下一张
+chat-image-copy = 复制
+chat-image-close = 关闭
+chat-image-copy-error = 图片复制失败

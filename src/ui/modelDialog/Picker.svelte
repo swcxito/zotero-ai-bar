@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { BUTTON_VARIANTS } from '../../components/buttons/buttonVariants';
+  import { BUTTON_VARIANTS } from '../shared/buttonVariants';
   import type { Choice, DialogProps } from './contract';
   let {
     kind,

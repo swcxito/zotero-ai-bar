@@ -1,3 +1,6 @@
+import { openCapturePreview } from '../../src/modules/capture';
+import { createImageViewer } from '../../src/components/imagePreview';
+import { mountChatHeader, refreshChatHeader, disposeChatHeader } from '../../src/components/chatHeader';
 import { assert } from 'chai';
 import { config } from '../../package.json';
 import { getChatUI, chatContentUrl } from '../../src/components/chatRuntime';
@@ -16,6 +19,95 @@ describe('Svelte chat views in isolated Zotero', function () {
     assert.include(PathUtils.profileDir.replace(/\\/g, '/'), '/.scaffold/test/profile');
     (globalThis as any).addon = (Zotero as any).ZAIBar;
     (globalThis as any).ztoolkit = addon.data.ztoolkit;
+  });
+
+  it('keeps the same header controls when a stream blocks switching windows', function () {
+    const doc = Zotero.getMainWindow().document;
+    const header = doc.createElement('div');
+    doc.documentElement.appendChild(header);
+    const id = 'busy-header-test';
+    let created = 0;
+    const tabs = mountChatHeader(header, 'window', {
+      newChat: () => created++,
+      history() {},
+      previewVisible: () => false,
+      showPreview() {},
+      refresh() {},
+    });
+    try {
+      const button = header.querySelector<HTMLButtonElement>('.zaibar-window-host-switch')!;
+      assert.exists(button.querySelector('img'));
+      assert.isFalse(button.disabled);
+      const session = addon.chatManager.getOrCreateSession({ sessionId: id, kind: 'article' });
+      session.pending.abortController = new AbortController();
+      refreshChatHeader(tabs);
+      assert.isTrue(button.disabled);
+      session.pending.abortController = undefined;
+      refreshChatHeader(tabs);
+      assert.strictEqual(button, header.querySelector('.zaibar-window-host-switch'));
+      assert.isFalse(button.disabled);
+      header.querySelector<HTMLButtonElement>('.zaibar-window-new-chat')!.click();
+      assert.equal(created, 1);
+    } finally {
+      disposeChatHeader(tabs);
+      addon.chatManager.sessionsMap.delete(id);
+      header.remove();
+    }
+  });
+
+  it('updates the attachment strip and navigates both viewer hosts with the keyboard', async function () {
+    const images = ['red', 'green'].map(
+      (color) =>
+        'data:image/svg+xml,' +
+        encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="10"><rect fill="' + color + '" width="12" height="10"/></svg>')
+    );
+
+    const doc = Zotero.getMainWindow().document;
+    const id = 'image-strip-test';
+    const input = InputArea(doc, id);
+    doc.documentElement.append(input);
+    const draft = (input as any)._imagePreviewAPI;
+    let preview: Window | undefined;
+    try {
+      for (let i = 0; i < 10; i++) draft.addImage(images[i % 2]);
+      const strip = input.querySelector<HTMLElement>('.image-preview-strip')!;
+      assert.lengthOf(strip.querySelectorAll('img'), 9);
+      strip.querySelector<HTMLButtonElement>('button[title]')!.click();
+      assert.equal(draft.getCount(), 8);
+      assert.equal(strip.querySelector('img')?.src, images[1]);
+      const viewer = createImageViewer(images, 99, doc.documentElement, doc);
+      assert.include(viewer.overlay.textContent, '2 / 2');
+      viewer.overlay.dispatchEvent(new doc.defaultView!.KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+      assert.include(viewer.overlay.textContent, '1 / 2');
+      viewer.overlay.dispatchEvent(new doc.defaultView!.KeyboardEvent('keydown', { key: 'Escape' }));
+      assert.isFalse(viewer.overlay.isConnected);
+      openCapturePreview(images, 1);
+      for (let i = 0; i < 50; i++) {
+        await wait(40);
+        const windows = Services.wm.getEnumerator(null);
+        while (windows.hasMoreElements()) {
+          const candidate = windows.getNext() as Window;
+          if (candidate.location?.href.includes('captureWindow.html')) preview = candidate;
+        }
+        if (preview?.document.getElementById('info')?.textContent) break;
+      }
+      assert.exists(preview);
+      const popup = preview!.document;
+      assert.equal(popup.getElementById('counter')?.textContent, '2 / 2');
+      assert.equal(popup.getElementById('info')?.textContent, '12 × 10 px');
+      popup.dispatchEvent(new preview!.KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+      assert.equal(popup.getElementById('counter')?.textContent, '1 / 2');
+      assert.equal(popup.getElementById('prev-btn')?.style.display, 'none');
+      popup.getElementById('close-btn')!.click();
+      await wait(80);
+      assert.isTrue(preview!.closed);
+    } finally {
+      if (preview && !preview.closed) preview.close();
+      (input as any)._inputAreaAPI.dispose();
+      input.remove();
+      addon.data.inputImages.delete(id);
+      addon.chatManager.sessionsMap.delete(id);
+    }
   });
 
   it('filters, renames, favorites and confirms deletion without passing the dismissal click through', async function () {

@@ -7,12 +7,14 @@
 
   const bridge: DialogProps = $props();
   const { t, icon, fallbackIcon } = untrack(() => bridge);
-  // Copy plain values into the window's realm. Keep host-owned settings nodes opaque.
+  // Copy plain values into the window's realm.
   function draft(data: ProviderDraft) {
     return { ...data, envValues: { ...data.envValues }, models: Array.from(data.models, (m) => ({ ...m })), collapsed: false };
   }
   let cards = $state(untrack(() => Array.from(bridge.initial, draft)));
-  let subscriptions = $state(untrack(() => Array.from(bridge.subscriptions, (s) => ({ ...s, models: Array.from(s.models, (m) => ({ ...m })) }))));
+  let subscriptions = $state(
+    untrack(() => Array.from(bridge.subscriptions, (s) => ({ ...s, settings: { ...s.settings }, models: Array.from(s.models, (m) => ({ ...m })) })))
+  );
   let visible = $derived([...subscriptions.filter((c) => c.visible), ...cards]);
   let collapsed = $derived(visible.length > 0 && visible.every((c) => c.collapsed));
   let toggleLabel = $derived(t(collapsed ? 'model-dialog-expand-cards' : 'model-dialog-collapse-cards'));

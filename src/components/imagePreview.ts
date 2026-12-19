@@ -16,9 +16,8 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
-import { createImageNavigation } from '../utils/imageNavigation';
-import { Icons } from './common';
-import { IconView } from './iconView';
+import { getChatUI } from './chatRuntime';
+import { windowServices } from './windowServices';
 import { getReaderByTabId } from '../modules/tabObserver';
 import { getPref } from '../utils/prefs';
 import { openCapturePreview } from '../modules/capture';
@@ -26,23 +25,10 @@ import { registerChatSkinRoot } from '../utils/chatSkin';
 
 const MAX_IMAGES = 9;
 
-const ARROW_LEFT_SVG =
-  '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>';
-const ARROW_RIGHT_SVG =
-  '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>';
-
-function createNavButton(iconMarkup: string, extraStyles: string, ownerDoc: Document): HTMLButtonElement {
-  const btn = ztoolkit.UI.createElement(ownerDoc, 'button', { namespace: 'html' }) as HTMLButtonElement;
-  btn.classList.add('zaibar-image-viewer-button');
-  ztoolkit.UI.appendElement(IconView({ iconMarkup, sizeRem: 1.5 }), btn);
-  btn.style.cssText = `position:absolute;top:50%;transform:translateY(-50%);width:44px;height:44px;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:1;transition:background 0.2s;${extraStyles}`;
-  return btn;
-}
-
 export function createImageViewer(
   images: string[],
   startIndex: number,
-  parent: HTMLElement,
+  parent: HTMLElement | ShadowRoot,
   ownerDoc: Document
 ): { overlay: HTMLElement; close: () => void } {
   const overlay = ownerDoc.createElement('div');
@@ -51,260 +37,64 @@ export function createImageViewer(
     'position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.72);cursor:pointer;user-select:none;';
   overlay.tabIndex = -1;
 
-  const img = ownerDoc.createElement('img');
-  img.style.cssText = 'max-width:85vw;max-height:90vh;object-fit:contain;box-shadow:0 25px 50px -12px rgba(0,0,0,.5);cursor:default;';
-  overlay.appendChild(img);
-
-  const counter = ownerDoc.createElement('div');
-  counter.style.cssText = 'position:absolute;top:16px;left:50%;transform:translateX(-50%);color:white;font-size:13px;pointer-events:none;';
-
-  let prevBtn: HTMLButtonElement | null = null;
-  let nextBtn: HTMLButtonElement | null = null;
-
-  function showImage(index: number, state: { counter: string; hasPrevious: boolean; hasNext: boolean }) {
-    img.src = images[index];
-    counter.textContent = state.counter;
-
-    if (prevBtn) prevBtn.style.display = state.hasPrevious ? '' : 'none';
-    if (nextBtn) nextBtn.style.display = state.hasNext ? '' : 'none';
-  }
-
-  function close() {
-    if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
-  }
-
-  const navigation = createImageNavigation(images.length, startIndex, showImage, close);
-
-  if (images.length > 1) {
-    prevBtn = createNavButton(ARROW_LEFT_SVG, 'left:12px;', ownerDoc);
-    prevBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      navigation.previous();
-    });
-    overlay.appendChild(prevBtn);
-
-    nextBtn = createNavButton(ARROW_RIGHT_SVG, 'right:12px;', ownerDoc);
-    nextBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      navigation.next();
-    });
-    overlay.appendChild(nextBtn);
-
-    overlay.appendChild(counter);
-  }
-
-  overlay.addEventListener('click', (e) => {
-    if (e.target === overlay) close();
-  });
-
-  overlay.addEventListener('keydown', (event: KeyboardEvent) => navigation.key(event.key));
-  navigation.show(startIndex);
+  const close = () => {
+    view.destroy();
+    overlay.remove();
+  };
+  const view = getChatUI(ownerDoc).viewer(overlay, { images: [...images], startIndex, overlay, close, t: windowServices.t });
   parent.appendChild(overlay);
   overlay.focus();
 
   return { overlay, close };
 }
 
-export interface ImagePreviewAPI {
-  container: HTMLElement;
-  render: () => void;
-  addImage: (dataUrl: string) => void;
-  getCount: () => number;
-  isFull: () => boolean;
-  destroy: () => void;
+export function showChatImages(anchor: HTMLElement, images: string[], index: number, sourceTabId?: string) {
+  const root = anchor.getRootNode() as Document | ShadowRoot;
+  const doc = anchor.ownerDocument;
+  if ('host' in root) {
+    const reader = sourceTabId ? getReaderByTabId(sourceTabId) : undefined;
+    const body = (reader as any)?._iframeWindow?.[0]?.document?.body;
+    if (body) return createImageViewer(images, index, body, body.ownerDocument);
+    return createImageViewer(images, index, root, doc);
+  }
+  return createImageViewer(images, index, doc.body || doc.documentElement, doc);
 }
 
-export function ImagePreview(doc: Document, sectionId: string, onChange?: () => void, getSourceTabId?: () => string | undefined): ImagePreviewAPI {
-  if (!addon.data.inputImages.has(sectionId)) {
-    addon.data.inputImages.set(sectionId, []);
-  }
-
-  // ── preview strip container ──────────────────────────────────────────────
-  const strip = doc.createElement('div');
-  strip.classList.add(
-    'image-preview-strip',
-    'w-full',
-    'flex',
-    'items-center',
-    'gap-2',
-    'overflow-x-auto',
-    'overflow-y-hidden',
-    'transition-all',
-    'duration-300',
-    'ease-in-out'
-  );
-  strip.style.height = '0';
-  strip.style.minHeight = '0';
-  strip.style.padding = '0';
-  strip.style.overflow = 'hidden';
-
-  // ── image viewer overlay (lazily created) ────────────────────────────────
-  let viewerOverlay: HTMLElement | null = null;
-
-  function getMountPoint(): { parent: HTMLElement; ownerDoc: Document } {
-    const root = strip.getRootNode() as any;
-
-    // Sidebar mode (inside shadow DOM): try to mount on reader's body
-    if (root.host) {
-      const reader = getReaderByTabId(getSourceTabId?.() ?? addon.chatManager.currentTabID);
-      if (reader) {
-        const iframeWindow = (reader as any)._iframeWindow;
-        const readerDoc = iframeWindow?.[0]?.document;
-        if (readerDoc?.body) {
-          return { parent: readerDoc.body, ownerDoc: readerDoc };
-        }
-      }
-      return { parent: root as unknown as HTMLElement, ownerDoc: doc };
-    }
-
-    // Window mode: mount on document body
-    const body = (root as Document).body || (root as Document).documentElement;
-    return { parent: body, ownerDoc: root as Document };
-  }
-
-  function openViewer(index: number) {
-    const images = addon.data.inputImages.get(sectionId) || [];
-    if (images.length === 0) return;
-
-    const dataUrl = images[index];
-    if (!dataUrl) return;
-
-    // Sidebar mode: check preference for viewer location
-    if ((strip.getRootNode() as any).host && getPref('imagePreview.location') === 'window') {
-      openCapturePreview(images, index);
-      return;
-    }
-
-    closeViewer();
-
-    const { parent, ownerDoc } = getMountPoint();
-    const viewer = createImageViewer(images, index, parent, ownerDoc);
-    viewerOverlay = viewer.overlay;
-
-    const origClose = viewer.close;
-    viewer.close = () => {
-      origClose();
-      viewerOverlay = null;
-    };
-  }
-
-  function closeViewer() {
-    if (viewerOverlay?.parentNode) {
-      viewerOverlay.parentNode.removeChild(viewerOverlay);
-      viewerOverlay = null;
-    }
-  }
-
-  // ── remove button factory ────────────────────────────────────────────────
-  function createRemoveButton(index: number): HTMLButtonElement {
-    const btn = doc.createElement('button');
-    btn.classList.add(
-      'absolute',
-      'top-0.5',
-      'right-0.5',
-      'w-6',
-      'h-6',
-      'flex',
-      'items-center',
-      'justify-center',
-      'rounded-full',
-      'bg-black/60',
-      'text-white',
-      'opacity-0',
-      'group-hover:opacity-100',
-      'transition-opacity',
-      'duration-200',
-      'hover:bg-black/80',
-      'z-10',
-      'border-0',
-      'p-0',
-      'cursor-pointer'
-    );
-    btn.title = '移除图片';
-
-    const iconSpan = ztoolkit.UI.createElement(doc, 'span', IconView({ iconMarkup: Icons.CloseCircle, sizeRem: 0.875 }));
-    btn.appendChild(iconSpan);
-
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const images = addon.data.inputImages.get(sectionId);
-      if (images) {
-        images.splice(index, 1);
-        if (images.length === 0) {
-          addon.data.inputImages.delete(sectionId);
-        }
-      }
+export function imageDraft(anchor: HTMLElement, sectionId: string, onChange: (images: string[]) => void, source: () => string | undefined) {
+  let viewer: ReturnType<typeof createImageViewer> | undefined;
+  const read = () => addon.data.inputImages.get(sectionId) ?? [];
+  const render = () => onChange([...read()]);
+  const close = () => {
+    if (viewer?.overlay.isConnected) viewer.close();
+    viewer = undefined;
+  };
+  return {
+    render,
+    getCount: () => read().length,
+    isFull: () => read().length >= MAX_IMAGES,
+    addImage(dataUrl: string) {
+      const images = read();
+      if (images.length >= MAX_IMAGES) return;
+      images.push(dataUrl);
+      addon.data.inputImages.set(sectionId, images);
       render();
-    });
-
-    return btn;
-  }
-
-  // ── render thumbnails from addon.data ────────────────────────────────────
-  function render() {
-    const images = addon.data.inputImages.get(sectionId) || [];
-    strip.innerHTML = '';
-
-    if (images.length === 0) {
-      strip.style.height = '0';
-      strip.style.minHeight = '0';
-      strip.style.padding = '0';
-      strip.style.overflow = 'hidden';
-      onChange?.();
-      return;
-    }
-
-    strip.style.overflow = '';
-    strip.style.height = '80px';
-    strip.style.minHeight = '80px';
-    strip.style.padding = '4px 4px 8px 4px';
-
-    images.forEach((dataUrl, index) => {
-      const thumbWrapper = doc.createElement('div');
-      thumbWrapper.classList.add('relative', 'flex-shrink-0', 'group', 'rounded-lg', 'overflow-hidden', 'cursor-pointer');
-      thumbWrapper.style.width = '64px';
-      thumbWrapper.style.height = '64px';
-
-      const img = doc.createElement('img');
-      img.src = dataUrl;
-      img.classList.add('w-full', 'h-full', 'object-cover', 'rounded-lg', 'pointer-events-none');
-      img.alt = `截图 ${index + 1}`;
-
-      const removeBtn = createRemoveButton(index);
-
-      thumbWrapper.addEventListener('click', () => openViewer(index));
-
-      thumbWrapper.appendChild(img);
-      thumbWrapper.appendChild(removeBtn);
-      strip.appendChild(thumbWrapper);
-    });
-
-    onChange?.();
-  }
-
-  // ── add a single image ──────────────────────────────────────────────────
-  function addImage(dataUrl: string) {
-    if (!addon.data.inputImages.has(sectionId)) {
-      addon.data.inputImages.set(sectionId, []);
-    }
-    const images = addon.data.inputImages.get(sectionId)!;
-    if (images.length >= MAX_IMAGES) return;
-    images.push(dataUrl);
-    render();
-  }
-
-  // ── helpers ─────────────────────────────────────────────────────────────
-  function getCount(): number {
-    return (addon.data.inputImages.get(sectionId) || []).length;
-  }
-
-  function isFull(): boolean {
-    return getCount() >= MAX_IMAGES;
-  }
-
-  function destroy() {
-    closeViewer();
-  }
-
-  return { container: strip, render, addImage, getCount, isFull, destroy };
+    },
+    remove(index: number) {
+      const images = read();
+      images.splice(index, 1);
+      if (!images.length) addon.data.inputImages.delete(sectionId);
+      render();
+    },
+    open(index: number) {
+      const images = read();
+      if (!images[index]) return;
+      if ('host' in anchor.getRootNode() && getPref('imagePreview.location') === 'window') {
+        openCapturePreview(images, index);
+        return;
+      }
+      close();
+      viewer = showChatImages(anchor, images, index, source() ?? addon.chatManager.currentTabID);
+    },
+    destroy: close,
+  };
 }

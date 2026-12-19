@@ -1079,9 +1079,9 @@ test('re-reads the model list only when the CLI version changes', async () => {
   globalThis.__claudeSettingsFixture.list = list;
   await settings.refreshClaudeCodeModels('/bin/claude', '2.1.168', true);
   assert.equal(listCalls, 3);
-  assert.equal(settings.claudeCodeHeadDetailsBlock(false).properties.textContent, 'subscription-claude-not-logged-in');
+  assert.equal(settings.claudeCodeHeadDetails(false).message, 'subscription-claude-not-logged-in');
   prefs['claudeCode.modelsVersion'] = '2.1.352 (Claude Code)';
-  assert.equal(settings.claudeCodeHeadDetailsBlock(true).children.at(-1).properties.textContent, 'claude-code 2.1.352');
+  assert.equal(settings.claudeCodeHeadDetails(true).runtime, 'claude-code 2.1.352');
 });
 
 // Agent tool server: the shared Zotero handlers with UI and Zotero access stubbed.

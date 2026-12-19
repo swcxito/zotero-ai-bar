@@ -27,8 +27,6 @@ const MAX_CACHED_CONVERSATIONS = 64;
 const MAX_TODAY_REQUESTS = 5;
 const REQUEST_GAP_MS = 650;
 const REQUEST_TIMEOUT_MS = 5000;
-const POEM_MORPH_MS = 260;
-const MIN_POEM_FONT_SIZE_PX = 22;
 // Count first loads and manual refreshes across global-assistant conversations in this plugin session.
 let todayRequests = 0;
 let nextRequestAt = 0;
@@ -205,27 +203,10 @@ class ChatEmptyState {
   key = '';
   private session?: Session;
   private readonly root: HTMLDivElement;
-  private readonly content: HTMLDivElement;
-  private readonly greeting: HTMLParagraphElement;
-  private readonly poemButton: HTMLButtonElement;
-  private readonly poemText: HTMLSpanElement;
   private readonly view: ReturnType<ChatUI['mountEmpty']>;
-  private poemSegments: HTMLSpanElement[] = [];
-  private poemBreaks: HTMLBRElement[] = [];
-  private readonly sourceRow: HTMLDivElement;
-  private readonly sourceText: HTMLSpanElement;
-  private readonly sourceLink: HTMLAnchorElement;
   private readonly observer?: MutationObserver;
-  private readonly resizeObserver?: ResizeObserver;
-  private displayedPoemText = '';
-  private displayedAttribution = '';
-  private renderedLineCount = 0;
-  private layoutAnimations: Animation[] = [];
-  private transitionTarget?: string;
   private seenRevision = 0;
-  private exitTimer?: ReturnType<typeof setTimeout>;
-  private morphTimer?: ReturnType<typeof setTimeout>;
-  private finishTimer?: ReturnType<typeof setTimeout>;
+  private switched = false;
 
   constructor(doc: Document, container: HTMLElement, shell: HTMLElement) {
     this.keyForContainer = container;
@@ -240,312 +221,15 @@ class ChatEmptyState {
         if (this.session && this.shouldShowPoem()) requestPoem(this.key, true, this.session.kind);
       },
     });
-    this.content = this.root.querySelector<HTMLDivElement>('.chat-empty-content')!;
-    this.greeting = this.root.querySelector<HTMLParagraphElement>('.chat-empty-greeting')!;
-    this.poemButton = this.root.querySelector<HTMLButtonElement>('.chat-empty-poem')!;
-    this.poemText = this.root.querySelector<HTMLSpanElement>('.chat-empty-poem-text')!;
-    this.sourceRow = this.root.querySelector<HTMLDivElement>('.chat-empty-source')!;
-    this.sourceText = this.sourceRow.querySelector('span')!;
-    this.sourceLink = this.sourceRow.querySelector('a')!;
     shell.appendChild(this.root);
-
-    const MutationObserverCtor = doc.defaultView?.MutationObserver;
-    this.observer = MutationObserverCtor ? new MutationObserverCtor(() => this.updateVisibility()) : undefined;
-    this.observer?.observe(container, { childList: true });
-    const ResizeObserverCtor = (doc.defaultView as any)?.ResizeObserver as typeof ResizeObserver | undefined;
-    this.resizeObserver = ResizeObserverCtor ? new ResizeObserverCtor(() => this.fitLayout(true)) : undefined;
-    this.resizeObserver?.observe(this.root);
+    this.observer = new doc.defaultView!.MutationObserver(() => this.updateVisibility());
+    this.observer.observe(container, { childList: true });
     views.add(this);
-  }
-
-  private setPoemBreaks(indices: number[]): void {
-    const breaks = new Set(indices);
-    for (let i = 0; i < this.poemBreaks.length; i++) this.poemBreaks[i].hidden = !breaks.has(i);
-  }
-
-  private poemLineCount(): number {
-    if (!this.poemSegments.length) return 0;
-    const buttonStyle = this.root.ownerDocument.defaultView?.getComputedStyle(this.poemButton);
-    const lineHeight = parseFloat(buttonStyle?.lineHeight || '0');
-    const verticalPadding = parseFloat(buttonStyle?.paddingTop || '0') + parseFloat(buttonStyle?.paddingBottom || '0');
-    return lineHeight ? Math.max(1, Math.round((this.poemButton.offsetHeight - verticalPadding) / lineHeight)) : 1;
-  }
-
-  private fitPoem(): void {
-    if (this.root.hidden || this.poemButton.hidden) return;
-    if (!this.displayedPoemText) {
-      this.poemButton.style.removeProperty('font-size');
-      this.poemButton.classList.remove('chat-empty-poem--single-line', 'chat-empty-poem--punctuation-break', 'chat-empty-poem--punctuation-wrap');
-      return;
-    }
-
-    const view = this.root.ownerDocument.defaultView;
-    if (!view) return;
-    const previousWidth = this.content.style.width;
-    const previousTransition = this.content.style.transition;
-    this.content.style.transition = 'none';
-    this.content.style.width = '100%';
-    const availableWidth = this.content.getBoundingClientRect().width;
-    this.content.style.width = previousWidth;
-    this.content.style.transition = previousTransition;
-
-    this.setPoemBreaks([]);
-    this.poemButton.style.removeProperty('font-size');
-    this.poemButton.classList.remove('chat-empty-poem--punctuation-break', 'chat-empty-poem--punctuation-wrap');
-    this.poemButton.classList.add('chat-empty-poem--single-line');
-    const buttonStyle = view.getComputedStyle(this.poemButton);
-    if (!buttonStyle || !availableWidth) {
-      this.poemButton.classList.remove('chat-empty-poem--single-line');
-      return;
-    }
-    const padding = parseFloat(buttonStyle.paddingLeft) + parseFloat(buttonStyle.paddingRight);
-    const baseSize = parseFloat(buttonStyle.fontSize);
-    const fittedSize = () => {
-      let lineWidth = 0;
-      let maxWidth = 0;
-      for (let i = 0; i < this.poemSegments.length; i++) {
-        lineWidth += this.poemSegments[i].offsetWidth;
-        if (this.poemBreaks[i]?.hidden === false || i === this.poemSegments.length - 1) {
-          maxWidth = Math.max(maxWidth, lineWidth);
-          lineWidth = 0;
-        }
-      }
-      return maxWidth ? (baseSize * (availableWidth - padding - 2)) / maxWidth : 0;
-    };
-    const singleLineSize = fittedSize();
-
-    if (singleLineSize >= MIN_POEM_FONT_SIZE_PX) {
-      if (singleLineSize < baseSize) this.poemButton.style.fontSize = `${singleLineSize}px`;
-      return;
-    }
-
-    this.poemButton.classList.remove('chat-empty-poem--single-line');
-    if (!this.poemBreaks.length) {
-      this.poemButton.style.fontSize = `${MIN_POEM_FONT_SIZE_PX}px`;
-      this.poemButton.classList.add('chat-empty-poem--punctuation-wrap');
-      return;
-    }
-
-    this.poemButton.classList.add('chat-empty-poem--punctuation-break');
-    // For three segments, go from AB/C directly to A/B/C as width shrinks.
-    const earliestTwoLineBreak = this.poemBreaks.length === 2 ? 1 : 0;
-    for (let i = this.poemBreaks.length - 1; i >= earliestTwoLineBreak; i--) {
-      this.setPoemBreaks([i]);
-      const twoLineSize = fittedSize();
-      if (twoLineSize < MIN_POEM_FONT_SIZE_PX) continue;
-      if (twoLineSize < baseSize) this.poemButton.style.fontSize = `${twoLineSize}px`;
-      return;
-    }
-
-    let breakIndices: number[] = [this.poemBreaks.length - 1];
-    let bestScore = Infinity;
-    let bestSize = 0;
-    const boundaries: number[] = [];
-    let length = 0;
-    for (const segment of this.poemSegments) {
-      length += Array.from(segment.textContent || '').length;
-      boundaries.push(length);
-    }
-    for (let i = 0; i < this.poemBreaks.length; i++) {
-      for (let j = i + 1; j < this.poemBreaks.length; j++) {
-        this.setPoemBreaks([i, j]);
-        const size = fittedSize();
-        const score = Math.abs(boundaries[i] - length / 3) + Math.abs(boundaries[j] - (2 * length) / 3);
-        if (size >= MIN_POEM_FONT_SIZE_PX && bestSize < MIN_POEM_FONT_SIZE_PX) {
-          bestScore = Infinity;
-        }
-        if (size < MIN_POEM_FONT_SIZE_PX && bestSize >= MIN_POEM_FONT_SIZE_PX) continue;
-        if (score < bestScore) {
-          bestScore = score;
-          bestSize = size;
-          breakIndices = [i, j];
-        }
-      }
-    }
-
-    this.setPoemBreaks(breakIndices);
-    const punctuationLineSize = fittedSize();
-    if (punctuationLineSize >= MIN_POEM_FONT_SIZE_PX) {
-      if (punctuationLineSize < baseSize) this.poemButton.style.fontSize = `${punctuationLineSize}px`;
-    } else {
-      this.poemButton.style.fontSize = `${MIN_POEM_FONT_SIZE_PX}px`;
-      this.poemButton.classList.replace('chat-empty-poem--punctuation-break', 'chat-empty-poem--punctuation-wrap');
-    }
-  }
-
-  private fitAttribution(): void {
-    if (this.root.hidden || this.sourceRow.hidden) return;
-    const text = this.sourceLink.hidden ? this.sourceText : this.sourceLink;
-    text.textContent = this.displayedAttribution;
-    this.sourceRow.classList.remove('chat-empty-source--author-break');
-    if (!this.displayedAttribution) return;
-
-    const view = this.root.ownerDocument.defaultView;
-    if (!view) return;
-    const rowStyle = view.getComputedStyle(this.sourceRow);
-    if (!rowStyle) return;
-    const availableWidth = this.sourceRow.clientWidth - parseFloat(rowStyle.paddingLeft) - parseFloat(rowStyle.paddingRight);
-    const previousWhiteSpace = text.style.whiteSpace;
-    text.style.whiteSpace = 'nowrap';
-    const textWidth = text.getBoundingClientRect().width;
-    text.style.whiteSpace = previousWhiteSpace;
-    if (textWidth <= availableWidth) return;
-
-    const titleStart = this.displayedAttribution.indexOf('「');
-    if (titleStart <= 0) return;
-    text.textContent = `${this.displayedAttribution.slice(0, titleStart)}\n${this.displayedAttribution.slice(titleStart)}`;
-    this.sourceRow.classList.add('chat-empty-source--author-break');
-  }
-
-  private fitLayout(animateLineChange = false): void {
-    const previousLineCount = this.renderedLineCount;
-    const previousBreaks = this.poemBreaks.map((lineBreak) => !lineBreak.hidden).join(',');
-    const previousContent = this.content.getBoundingClientRect();
-    const previousSource = this.sourceRow.getBoundingClientRect();
-    const previousSegments = this.poemSegments.map((segment) => segment.getBoundingClientRect());
-    const view = this.root.ownerDocument.defaultView;
-    const canAnimate =
-      animateLineChange &&
-      previousLineCount > 0 &&
-      !this.root.hidden &&
-      !this.poemButton.hidden &&
-      !!this.displayedPoemText &&
-      !this.transitionTarget &&
-      !view?.matchMedia('(prefers-reduced-motion: reduce)')?.matches &&
-      typeof this.content.animate === 'function';
-    this.fitPoem();
-    this.fitAttribution();
-    if (this.root.hidden || this.poemButton.hidden || !this.displayedPoemText) {
-      for (const animation of this.layoutAnimations) animation.cancel();
-      this.layoutAnimations = [];
-      this.renderedLineCount = 0;
-      return;
-    }
-
-    const nextBreaks = this.poemBreaks.map((lineBreak) => !lineBreak.hidden).join(',');
-    this.renderedLineCount = this.poemLineCount();
-    if (!canAnimate) {
-      for (const animation of this.layoutAnimations) animation.cancel();
-      this.layoutAnimations = [];
-      return;
-    }
-    if (previousLineCount === this.renderedLineCount && previousBreaks === nextBreaks) return;
-
-    for (const animation of this.layoutAnimations) animation.cancel();
-    this.layoutAnimations = [];
-    const timing: KeyframeAnimationOptions = { duration: 180, easing: 'ease-in-out' };
-    const nextContent = this.content.getBoundingClientRect();
-    const nextSource = this.sourceRow.getBoundingClientRect();
-    const nextSegments = this.poemSegments.map((segment) => segment.getBoundingClientRect());
-    const contentShiftX = previousContent.left - nextContent.left;
-    const contentShiftY = previousContent.top - nextContent.top;
-    this.layoutAnimations.push(
-      this.content.animate([{ transform: `translate(${contentShiftX}px, ${contentShiftY}px)` }, { transform: 'translate(0, 0)' }], timing)
-    );
-    for (let i = 0; i < this.poemSegments.length; i++) {
-      const before = previousSegments[i];
-      if (!before) continue;
-      const after = nextSegments[i];
-      const shiftX = before.left - after.left - contentShiftX;
-      const shiftY = before.top - after.top - contentShiftY;
-      const scale = after.width ? Math.max(0.5, Math.min(2, before.width / after.width)) : 1;
-      if (Math.abs(shiftX) < 0.5 && Math.abs(shiftY) < 0.5 && Math.abs(scale - 1) < 0.005) continue;
-      this.layoutAnimations.push(
-        this.poemSegments[i].animate(
-          [{ transform: `translate(${shiftX}px, ${shiftY}px) scale(${scale})` }, { transform: 'translate(0, 0) scale(1)' }],
-          timing
-        )
-      );
-    }
-    if (!this.sourceRow.hidden) {
-      const shiftX = previousSource.left - nextSource.left - contentShiftX;
-      const shiftY = previousSource.top - nextSource.top - contentShiftY;
-      this.layoutAnimations.push(
-        this.sourceRow.animate([{ transform: `translate(${shiftX}px, ${shiftY}px)` }, { transform: 'translate(0, 0)' }], timing)
-      );
-    }
-    const animations = this.layoutAnimations;
-    void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
-      if (this.layoutAnimations === animations) this.layoutAnimations = [];
-    });
-  }
-
-  private stopTransition(): void {
-    for (const animation of this.layoutAnimations) animation.cancel();
-    this.layoutAnimations = [];
-    this.poemText.style.removeProperty('opacity');
-    if (this.exitTimer) clearTimeout(this.exitTimer);
-    if (this.morphTimer) clearTimeout(this.morphTimer);
-    if (this.finishTimer) clearTimeout(this.finishTimer);
-    this.exitTimer = undefined;
-    this.morphTimer = undefined;
-    this.finishTimer = undefined;
-    this.transitionTarget = undefined;
-    this.root.removeAttribute('data-poem-transition');
-    this.poemButton.removeAttribute('data-corner-bounce');
-    this.content.style.removeProperty('transition');
-    this.content.style.removeProperty('width');
-    this.content.style.removeProperty('height');
-  }
-
-  private applyPoem(poem?: Poem): void {
-    this.view.update(poem);
-    if (this.displayedPoemText !== (poem?.text || '')) {
-      this.poemSegments = Array.from(this.poemText.querySelectorAll<HTMLSpanElement>('.chat-empty-poem-segment'));
-      this.poemBreaks = Array.from(this.poemText.querySelectorAll('br'));
-    }
-    this.displayedPoemText = poem?.text || '';
-    this.displayedAttribution = poem?.attribution || '';
-    this.sourceRow.hidden = !poem?.attribution;
-    this.fitLayout();
-  }
-
-  private transitionToPoem(poem: Poem, bounceCorner: boolean): void {
-    this.transitionTarget = poem.text;
-    this.poemButton.disabled = true;
-    const before = this.content.getBoundingClientRect();
-    this.content.style.width = `${before.width}px`;
-    this.content.style.height = `${before.height}px`;
-    this.root.setAttribute('data-poem-transition', 'exit');
-    this.exitTimer = setTimeout(() => {
-      this.exitTimer = undefined;
-      if (this.root.hidden || !this.root.isConnected) {
-        this.stopTransition();
-        return;
-      }
-      this.root.setAttribute('data-poem-transition', 'morph');
-      this.content.style.transition = 'none';
-      this.content.style.width = 'fit-content';
-      this.content.style.height = 'auto';
-      this.applyPoem(poem);
-      const after = this.content.getBoundingClientRect();
-      this.content.style.width = `${before.width}px`;
-      this.content.style.height = `${before.height}px`;
-      void this.content.offsetWidth;
-      this.content.style.removeProperty('transition');
-      this.content.style.width = `${after.width}px`;
-      this.content.style.height = `${after.height}px`;
-      this.morphTimer = setTimeout(() => {
-        this.morphTimer = undefined;
-        if (this.root.hidden || !this.root.isConnected) {
-          this.stopTransition();
-          return;
-        }
-        this.content.style.removeProperty('width');
-        this.content.style.removeProperty('height');
-        this.root.setAttribute('data-poem-transition', 'reveal');
-        if (bounceCorner) this.poemButton.setAttribute('data-corner-bounce', 'true');
-        this.finishTimer = setTimeout(() => {
-          this.stopTransition();
-          this.render();
-        }, 680);
-      }, POEM_MORPH_MS);
-    }, 170);
   }
 
   setSession(session: Session): void {
     const nextKey = session.conversationId || session.id;
-    if (this.key && this.key !== nextKey) this.stopTransition();
+    this.switched ||= this.key !== nextKey;
     const revision = poems.get(nextKey)?.revision ?? 0;
     if (this.key !== nextKey || revision < this.seenRevision) this.seenRevision = revision;
     this.session = session;
@@ -562,43 +246,25 @@ class ChatEmptyState {
     const visible = !!session && session.id !== '__skin-preview__' && !session.persistedTurns.length && !this.keyForContainer.childNodes.length;
     this.root.hidden = !visible;
     if (!visible) {
-      this.stopTransition();
+      this.view.update(undefined, { showPoem: false, pending: false, animate: false, bounce: false, reset: true });
       return;
     }
     this.render();
     if (session && this.shouldShowPoem()) requestPoem(this.key, false, session.kind);
   }
 
-  render(): void {
+  render() {
     if (this.root.hidden) return;
     const showPoem = this.shouldShowPoem();
-    this.greeting.hidden = showPoem;
-    this.poemButton.hidden = !showPoem;
-    if (!showPoem) {
-      this.stopTransition();
-      this.sourceRow.hidden = true;
-      return;
-    }
-
-    const state = getPoemState(this.key);
-    const poem = state.poem;
-    const previousText = this.displayedPoemText;
-    const changedByRequest = state.revision > this.seenRevision;
-    if (changedByRequest) this.seenRevision = state.revision;
-    this.poemButton.disabled = !!state.pending || !!this.transitionTarget;
-    if (this.transitionTarget) return;
-    const reducedMotion = this.root.ownerDocument.defaultView?.matchMedia('(prefers-reduced-motion: reduce)')?.matches ?? false;
-    if (poem?.text && !state.pending && changedByRequest && poem.text !== previousText && !reducedMotion) {
-      this.transitionToPoem(poem, state.lastRequestClicked);
-      return;
-    }
-    this.applyPoem(poem);
+    const state = showPoem ? getPoemState(this.key) : undefined;
+    const animate = !!state && state.revision > this.seenRevision;
+    if (state) this.seenRevision = state.revision;
+    this.view.update(state?.poem, { showPoem, pending: !!state?.pending, animate, bounce: !!state?.lastRequestClicked, reset: this.switched });
+    this.switched = false;
   }
 
   dispose(): void {
-    this.stopTransition();
     this.observer?.disconnect();
-    this.resizeObserver?.disconnect();
     views.delete(this);
     this.view.destroy();
     this.root.remove();

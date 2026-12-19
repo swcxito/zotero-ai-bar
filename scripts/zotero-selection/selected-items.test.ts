@@ -174,6 +174,59 @@ describe('Selected library papers in real Zotero', function () {
     }
   });
 
+  it('mounts the selection toolbar inside the PDF reader without exposing its runtime to the page', async function () {
+    const auto = getPref('translate.enableAuto');
+    const extend = getPref('extend-selection-context');
+    const original = addon.data.selection;
+    const send = addon.chatManager.sendChatRequest;
+    const opened = await Zotero.Reader.open(attachment.id);
+    try {
+      await opened._initPromise;
+      const win = opened._iframeWindow as Window & typeof globalThis;
+      const doc = win.document;
+      const target = doc.createElement('div');
+      doc.body.append(target);
+      setPref('translate.enableAuto', false);
+      setPref('extend-selection-context', false);
+      addon.data.selection = {};
+      let prompt: string | undefined;
+      addon.chatManager.sendChatRequest = async (request) => {
+        prompt = request.userPrompt;
+      };
+      // Keep a synthetic selection live while exercising the actual reader realm.
+      const position = { pageIndex: 0 };
+      const source = { itemID: attachment.id, tabID: opened.tabID, _internalReader: { _type: 'pdf', getSelectionPosition: () => position } };
+      addon.data._readerPopupHandler!({
+        reader: source,
+        doc,
+        params: { annotation: { text: 'Selected library', position } },
+        append: (fragment: Node) => target.append(fragment),
+      } as any);
+      const bar = target.querySelector<HTMLElement>('.ai-bar-container')!;
+      assert.exists(bar);
+      assert.isFalse('__zaibarChatUI' in win);
+      bar.querySelector<HTMLElement>('.expand-trigger-btn')!.dispatchEvent(new win.MouseEvent('mouseenter'));
+      assert.exists(bar.querySelector('.model-dropdown-item'));
+      const field = bar.querySelector('textarea')!;
+      field.focus();
+      field.value = 'Explain this';
+      field.dispatchEvent(new win.Event('input', { bubbles: true }));
+      await Zotero.Promise.delay(200);
+      assert.isNull(bar.querySelector('.model-dropdown-menu'));
+      assert.isTrue(bar.classList.contains('has-input'));
+      bar.querySelector<HTMLButtonElement>('.ai-send-btn')!.click();
+      await Zotero.Promise.delay(60);
+      assert.equal(prompt, 'Explain this');
+      assert.isTrue(field.disabled);
+    } finally {
+      addon.chatManager.sendChatRequest = send;
+      addon.data.selection = original;
+      setPref('translate.enableAuto', auto);
+      setPref('extend-selection-context', extend);
+      opened.close();
+    }
+  });
+
   it('honors the attachment reading preference on real PDFs and accepts explicit versions', async function () {
     const translated = await Zotero.Attachments.importFromFile({ file: pdfPath, parentItemID: first.id });
     created.push(translated.id);

@@ -44,8 +44,8 @@ describe('Svelte model settings in isolated Zotero', function () {
         }
         return false;
       }, 'missing mounted model dialog');
-      assert.equal(codexSettingsListeners.size, settingsCount + 1);
-      assert.equal(codexRuntime.listeners.size, runtimeCount + 1);
+      assert.equal(codexSettingsListeners.size, settingsCount + 1, 'mounted settings listeners');
+      assert.equal(codexRuntime.listeners.size, runtimeCount + 1, 'mounted runtime listeners');
     };
     const get = (selector: string) => {
       const el = win.document.querySelector<HTMLElement>(selector);
@@ -91,7 +91,8 @@ describe('Svelte model settings in isolated Zotero', function () {
       assert.isNull(win.document.querySelector('.model-card-list input[type="text"]'));
       await click(original + ' button.model-row-name');
       await input('#model-search-input', 'new');
-      assert.equal(get('#model-select-list').children.length, 1);
+      await wait(() => get('#model-select-list').children.length === 1, 'expected one filtered model');
+      assert.equal(get('#model-select-list button').textContent?.trim(), 'New model');
       await click('#model-select-list button');
       assert.equal(name.textContent, 'New model');
       const checkbox = get(original + ' input[type=checkbox]') as HTMLInputElement;
@@ -99,13 +100,15 @@ describe('Svelte model settings in isolated Zotero', function () {
       assert.include(checkbox.getAttribute('aria-label'), 'New model');
       await click(original + ' .model-card-list > button');
       await input('#model-search-input', 'new MODEL');
+      await wait(() => get('#model-select-list').children.length === 1, 'match the existing model by name');
       await key('#model-search-input', 'Enter');
-      assert.equal(get(original).querySelectorAll('[data-model-id]').length, 1);
+      assert.equal(get(original).querySelectorAll('[data-model-id]').length, 1, 'models after duplicate selection');
       await click('#add-provider-button');
       await input('#provider-search-input', 'google');
-      assert.equal(get('#add-provider-list').children.length, 1);
+      await wait(() => get('#add-provider-list').children.length === 1, 'expected one filtered provider');
+      assert.equal(get('#add-provider-list button').textContent?.trim(), 'Google');
       await click('#add-provider-list button');
-      assert.equal(get('[data-provider-id=google]').querySelectorAll('.env-input').length, 1);
+      assert.equal(get('[data-provider-id=google]').querySelectorAll('.env-input').length, 1, 'Google key fields');
       await click('[data-provider-id=google] button:first-child');
       assert.isNull(win.document.querySelector('[data-provider-id=google]'));
       await click('#add-provider-button');
@@ -127,8 +130,8 @@ describe('Svelte model settings in isolated Zotero', function () {
       last.dispatchEvent(new win!.Event('input', { bubbles: true }));
       win!.close();
       await wait(() => closed === 1, 'unload callback');
-      assert.equal(codexSettingsListeners.size, settingsCount);
-      assert.equal(codexRuntime.listeners.size, runtimeCount);
+      assert.equal(codexSettingsListeners.size, settingsCount, 'settings listeners after close');
+      assert.equal(codexRuntime.listeners.size, runtimeCount, 'runtime listeners after close');
       const saved = await loadV2Config();
       assert.deepInclude(saved?.addedModels[0], { providerId: 'openai', name: 'New model', id: 'new', enabled: false });
       assert.equal(saved?.addedModels[1].id, 'local-model');
@@ -145,10 +148,10 @@ describe('Svelte model settings in isolated Zotero', function () {
       await closeModelDialogsForShutdown(false);
       await wait(() => closed === 2, 'shutdown callback');
       const final = await loadV2Config();
-      assert.equal(final?.addedModels.length, 1);
+      assert.equal(final?.addedModels.length, 1, 'saved models after removing a custom row');
       assert.isTrue(final?.addedModels[0].enabled);
-      assert.equal(codexSettingsListeners.size, settingsCount);
-      assert.equal(codexRuntime.listeners.size, runtimeCount);
+      assert.equal(codexSettingsListeners.size, settingsCount, 'settings listeners after close');
+      assert.equal(codexRuntime.listeners.size, runtimeCount, 'runtime listeners after close');
     } finally {
       await closeModelDialogsForShutdown(false);
       globalThis.fetch = originalFetch;

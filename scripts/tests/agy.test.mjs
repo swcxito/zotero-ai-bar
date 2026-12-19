@@ -1023,10 +1023,10 @@ test('enabling, refreshing and removing Antigravity preserves other providers an
   assert.equal(prefs['agy.modelsVersion'], '1.5.19');
   await settings.refreshAgyModels('1.5.19');
   assert.equal(checkCalls, 1);
-  const head = settings.agyHeadDetailsBlock(true);
-  assert.equal(head.children[0].children[0].properties.textContent, 'a***@example.com');
-  assert.equal(head.children[0].children[1].properties.textContent, 'Google AI Pro');
-  assert.equal(head.children[1].properties.textContent, 'agy 1.5.19');
+  const head = settings.agyHeadDetails(true);
+  assert.equal(head.email, 'a***@example.com');
+  assert.equal(head.plan, 'Google AI Pro');
+  assert.equal(head.runtime, 'agy 1.5.19');
 
   savedConfig.active = { providerId: AGY_PROVIDER_ID, modelId: 'gemini-4-neon' };
   await settings.disconnectAgy();

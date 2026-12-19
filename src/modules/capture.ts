@@ -16,7 +16,8 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
-import { createImageNavigation } from '../utils/imageNavigation';
+import { getChatUI } from '../components/chatRuntime';
+import { windowServices } from '../components/windowServices';
 import { resolveAttachment } from '../utils/attachments';
 import { config } from '../../package.json';
 import { registerChatSkinRoot } from '../utils/chatSkin';
@@ -741,13 +742,21 @@ function waitForPDFReader(attachmentId: number, timeoutMs: number): Promise<_Zot
 }
 
 export function openCapturePreview(images: string[], startIndex: number): void {
+  if (!images.length) return;
+  const snapshot = [...images];
   const windowArgs = {
-    images,
-    startIndex,
-    createImageNavigation,
-    onBodyLoaded: (window: Window) => registerChatSkinRoot(window.document.documentElement),
+    onBodyLoaded(win: Window) {
+      const doc = win.document;
+      registerChatSkinRoot(doc.documentElement);
+      const view = getChatUI(doc).viewer(doc.getElementById('root')!, {
+        images: snapshot,
+        startIndex,
+        t: windowServices.t,
+        close: () => win.close(),
+      });
+      win.addEventListener('unload', view.destroy, { once: true });
+    },
   };
-
   const dialogWindow = Zotero.getMainWindow().openDialog(
     `chrome://${config.addonRef}/content/captureWindow.html`,
     `${config.addonRef}-capture-preview`,

@@ -1,4 +1,7 @@
 import { assert } from 'chai';
+import { InputArea } from '../../src/components/inputArea';
+import { ChatBox, disposeChatMessage } from '../../src/components/chatBox';
+import { normalizeTranslationResultCandidate } from '../../src/utils/translation';
 import { Session } from '../../src/modules/chatManager';
 import {
   attachMarkdownHandlers,
@@ -12,6 +15,9 @@ import {
   onToolCallStartV2,
   onToolCallEndV2,
   onTokenUsageUpdateV2,
+  onAgentAskUser,
+  onTranslationPartialV2,
+  clearTranslationPreviewV2,
 } from '../../src/modules/chatUI';
 import { contextTokenInfo } from '../../src/utils/tokenUsage';
 import { TOOL_FINAL_ANSWER_MARKER } from '../../src/utils/toolAnswer';
@@ -48,7 +54,81 @@ describe('API text streaming in isolated Zotero', function () {
 
   afterEach(function () {
     addon.data.sharedInputAreas.delete(wrapper);
+    disposeChatMessage(pop);
     wrapper.remove();
+  });
+
+  it('updates dictionary cards in place and keeps optional examples as plain text', function () {
+    onTranslationPartialV2(session, { textType: 'word', originalText: 'set' });
+    const card = pop.querySelector('.translate-result')!;
+    const result = normalizeTranslationResultCandidate({
+      textType: 'word',
+      originalText: 'set',
+      translatedText: '集合',
+      pos: 'n.',
+      otherMeanings: [{ pos: 'v.', translatedText: ['设置'] }],
+      examples: ['<b>Set a value.</b>'],
+    })!;
+    onTranslationPartialV2(session, result);
+    assert.strictEqual(pop.querySelector('.translate-result'), card);
+    assert.include(card.textContent, '设置');
+    assert.equal(card.querySelector('.translation-example')?.textContent, '<b>Set a value.</b>');
+    assert.isNull(card.querySelector('b'));
+    clearTranslationPreviewV2(session);
+    assert.isNull(pop.querySelector('.translate-result'));
+  });
+
+  it('collects multiple and custom answers once and masks secrets in the result', function () {
+    const answers: any[] = [];
+    session.pending.userAnswerResolve = (value) => answers.push(value);
+    onAgentAskUser(session, {
+      questions: [
+        {
+          question: 'Pick',
+          options: [
+            { label: 'A', description: 'Alpha' },
+            { label: 'B', description: 'Beta' },
+          ],
+          isOther: true,
+          isSecret: false,
+          multiple: true,
+        },
+        { question: 'Secret', options: null, isOther: false, isSecret: true },
+      ],
+    });
+    const form = pop.querySelector('.agent-ask-user')!;
+    const checks = form.querySelectorAll<HTMLInputElement>('input[type=checkbox]');
+    checks[0].click();
+    checks[1].click();
+    for (const [type, value] of [
+      ['text', 'other'],
+      ['password', 'sensitive'],
+    ]) {
+      const input = form.querySelector<HTMLInputElement>('input[type=' + type + ']')!;
+      input.value = value;
+      input.dispatchEvent(new pop.ownerDocument.defaultView!.Event('input', { bubbles: true }));
+    }
+    const submit = form.querySelector('button')!;
+    submit.click();
+    submit.click();
+    assert.lengthOf(answers, 1);
+    assert.deepEqual(answers[0][0].selectedOptions, ['A', 'B']);
+    assert.equal(answers[0][0].customInput, 'other');
+    assert.equal(answers[0][1].customInput, 'sensitive');
+    assert.notInclude(pop.textContent, 'sensitive');
+    assert.include(pop.textContent, '••••');
+    assert.isNull(pop.querySelector('.agent-ask-user'));
+  });
+
+  it('dismisses an aborted question without submitting it', function () {
+    const controller = new AbortController();
+    session.pending.abortController = controller;
+    let rejected = '';
+    session.pending.userAnswerReject = (reason) => (rejected = reason.name);
+    onAgentAskUser(session, { questions: [{ question: 'Pick', options: null, isSecret: false, isOther: true }] });
+    controller.abort();
+    assert.equal(rejected, 'AbortError');
+    assert.isNull(pop.querySelector('.agent-ask-user'));
   });
 
   async function consume(parts: any[]) {
@@ -256,28 +336,36 @@ describe('API text streaming in isolated Zotero', function () {
   });
 
   it('updates cumulative consumption while streaming and keeps reply usage separate', function () {
-    const indicator = pop.ownerDocument!.createElement('span');
-    indicator.classList.add('input-context-tokens');
-    wrapper.appendChild(indicator);
-    const actions = pop.ownerDocument!.createElement('div');
-    actions.classList.add('chat-actions');
-    pop.appendChild(actions);
-    const usage = {
-      promptTokens: 350,
-      completionTokens: 90,
-      totalTokens: 440,
-      cumulative: { promptTokens: 450, completionTokens: 120, totalTokens: 570 },
-      context: { promptTokens: 200, completionTokens: 50, totalTokens: 250 },
-      contextWindow: 1000,
-    };
-    onTokenUsageUpdateV2(session, usage);
-    assert.equal(indicator.textContent, `${getString('token-usage-context')}: 250 / 1.0K · 25%`);
-    assert.include(indicator.title, '200');
-    assert.include(indicator.title, '50');
-    onLLMStreamEndV2(session, usage);
-    assert.equal(pop.querySelector('.chat-token-usage')!.textContent, '↑350 ↓90');
-    assert.equal(session.lastUsage!.cumulative!.totalTokens, 570);
-    assert.equal(contextTokenInfo(session.lastUsage, 1000).text, indicator.textContent, 'Remounted inputs restore the session usage');
+    const doc = pop.ownerDocument;
+    const input = InputArea(doc, session.id);
+    wrapper.appendChild(input);
+    addon.data.sharedInputAreas.add(input);
+    const indicator = input.querySelector<HTMLElement>('.input-context-tokens')!;
+    pop.remove();
+    pop = ChatBox({ doc, response: 'streaming' });
+    wrapper.appendChild(pop);
+    session.pending.messagePop = pop;
+    try {
+      const usage = {
+        promptTokens: 350,
+        completionTokens: 90,
+        totalTokens: 440,
+        cumulative: { promptTokens: 450, completionTokens: 120, totalTokens: 570 },
+        context: { promptTokens: 200, completionTokens: 50, totalTokens: 250 },
+        contextWindow: 1000,
+      };
+      onTokenUsageUpdateV2(session, usage);
+      assert.equal(indicator.dataset.summary, `${getString('token-usage-context')}: 250 / 1.0K · 25%`);
+      assert.include(indicator.dataset.detail, '200');
+      assert.include(indicator.dataset.detail, '50');
+      onLLMStreamEndV2(session, usage);
+      assert.equal(pop.querySelector('.chat-token-usage')!.textContent, '↑350 ↓90');
+      assert.equal(session.lastUsage!.cumulative!.totalTokens, 570);
+      assert.equal(contextTokenInfo(session.lastUsage, 1000).text, indicator.dataset.summary, 'Remounted inputs restore the session usage');
+    } finally {
+      (input as any)._inputAreaAPI.dispose();
+      addon.chatManager.sessionsMap.delete(session.id);
+    }
   });
 
   it('keeps API context occupancy formatting and clears empty sessions', function () {

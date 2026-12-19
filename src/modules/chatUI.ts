@@ -19,23 +19,24 @@
 import type { ModelMessage } from 'ai';
 import { sessionElement } from '../utils/chatSessionDOM';
 import { metadataItem, creatorNames } from '../utils/attachments';
-import { ChatBox } from '../components/chatBox';
+import { getChatUI, ownChatView, releaseChatView } from '../components/chatRuntime';
+import type { ToolDetails, TranslationData } from '../ui/chat/contract';
+import type { View } from '../ui/shared/contract';
+import { ChatBox, finishChatMessage } from '../components/chatBox';
 import { ToolCallBox, updateToolCallBox } from '../components/toolCallBox';
 import { createToolActivity } from '../components/toolActivity';
 import { renderMarkdown, type MarkdownRenderContext } from '../utils/markdown';
 import { createStreamRenderer } from '../utils/streamRenderer';
 import { updateMarkdownContent } from '../utils/markdownContent';
-import { setSendBtnEnabled, setSendButtonMode } from '../components/buttons/sendButton';
 import type { Session, TokenUsage } from './chatManager';
 import { isContextOverflowError } from './contextCompaction';
 import { IconView } from '../components/iconView';
 import { Icons } from '../components/common';
 import { getString } from '../utils/locale';
-import { createImageViewer } from '../components/imagePreview';
-import { getReaderByTabId } from './tabObserver';
+import { showChatImages } from '../components/imagePreview';
 import { buildErrorMessage } from './llm';
 import { getActiveModelContextLimit, saveV2Config } from '../utils/providers';
-import { contextTokenInfo, formatTokenCount, normalizeUsage } from '../utils/tokenUsage';
+import { contextTokenInfo, normalizeUsage } from '../utils/tokenUsage';
 import { openCitation } from './citationAction';
 import { getItemFullTextByPage } from '../utils/zoteroItemAccess';
 import { normalizePartOfSpeech, type TranslationResult } from '../utils/translation';
@@ -83,7 +84,7 @@ export async function renderPersistedTranscript(session: Session, container: HTM
     attachMarkdownHandlers(content);
     pop.dataset.markdown = turn.assistantMarkdown;
     captureAssistantPreviewSnapshot(pop);
-    pop.querySelector('.chat-actions')?.classList.remove('hidden');
+    finishChatMessage(pop);
     fragment.appendChild(pop);
     container.appendChild(fragment);
   }
@@ -727,12 +728,8 @@ export function onLLMStreamEndV2(session: Session, usage?: TokenUsage, aborted?:
       }
     }
     captureAssistantPreviewSnapshot(pop as HTMLElement);
-    const actions = pop.querySelector('.chat-actions');
-    if (actions) {
-      actions.classList.remove('hidden');
-      appendUsageBadge(actions as HTMLElement, usage);
-      maybeAutoScroll(session);
-    }
+    finishChatMessage(pop, normalizeUsage(usage));
+    maybeAutoScroll(session);
 
     // Auto-copy to clipboard if flag is set
     if (session.pending.shouldCopyResponse) {
@@ -793,52 +790,12 @@ export function onTokenUsageUpdateV2(session: Session, usage: TokenUsage): void 
   updateContextTokenIndicator(session.id, session.lastUsage);
 }
 
-function appendUsageBadge(actions: HTMLElement, usage: any): void {
-  const normalized = normalizeUsage(usage);
-  const hasAny = normalized.promptTokens !== undefined || normalized.completionTokens !== undefined || normalized.totalTokens !== undefined;
-  if (!hasAny) return;
-  const doc = actions.ownerDocument!;
-  const existing = actions.querySelector('.chat-token-usage');
-  if (existing) existing.remove();
-  const badge = doc.createElement('span');
-  badge.classList.add(
-    'chat-token-usage',
-    'ml-auto',
-    'text-xs',
-    'font-medium',
-    'px-2',
-    'py-0.5',
-    'rounded-md',
-    'bg-slate-200/80',
-    'text-slate-700',
-    'dark:bg-zinc-700/80',
-    'dark:text-zinc-200',
-    'select-none',
-    'whitespace-nowrap'
-  );
-  const promptStr = formatTokenCount(normalized.promptTokens);
-  const compStr = formatTokenCount(normalized.completionTokens);
-  badge.textContent = `↑${promptStr} ↓${compStr}`;
-  const titleParts: string[] = [];
-  if (normalized.promptTokens !== undefined) titleParts.push(`${getString('token-usage-input')}: ${normalized.promptTokens.toLocaleString()}`);
-  if (normalized.completionTokens !== undefined)
-    titleParts.push(`${getString('token-usage-output')}: ${normalized.completionTokens.toLocaleString()}`);
-  if (normalized.totalTokens !== undefined) titleParts.push(`${getString('token-usage-total')}: ${normalized.totalTokens.toLocaleString()}`);
-  badge.title = titleParts.join(' · ');
-  actions.appendChild(badge);
-}
-
 function updateContextTokenIndicator(sessionId: string, usage: TokenUsage): void {
   // Total context = previous turn's input + output (what the next request would carry).
   const contextLimit = getActiveModelContextLimit();
   const info = contextTokenInfo(usage, contextLimit);
   for (const wrapper of addon.data.sharedInputAreas) {
     (wrapper as any)._inputAreaAPI?.setContextTokens?.(sessionId, info, contextLimit);
-  }
-  const indicator = querySessionElement(sessionId, '.input-context-tokens') as HTMLElement | null;
-  if (indicator && !indicator.querySelector('.input-context-ring')) {
-    indicator.textContent = info.text;
-    indicator.title = info.title;
   }
 }
 
@@ -859,10 +816,7 @@ export function onLLMStreamErrorV2(data: { session: Session; error: string }) {
   }
 
   if (pop) {
-    const actions = pop.querySelector('.chat-actions');
-    if (actions) {
-      actions.classList.remove('hidden');
-    }
+    finishChatMessage(pop);
     const chatMessage = pop.querySelector<HTMLElement>('.chat-message');
     if (chatMessage) {
       removeThinkingPlaceholder(chatMessage);
@@ -1008,28 +962,8 @@ function querySessionElement(sessionId: string, selector: string): Element | nul
  * Called after isStreaming changes so the UI reflects current state.
  */
 function updateSectionInputArea(sessionId: string, isStreaming: boolean) {
-  let handledBySharedInput = false;
   for (const wrapper of addon.data.sharedInputAreas) {
     (wrapper as any)._inputAreaAPI?.setStreaming?.(sessionId, isStreaming);
-    if (wrapper.dataset.sessionId === sessionId) handledBySharedInput = true;
-  }
-  if (handledBySharedInput) return;
-  const body = addon.data.sidePaneBodyMap?.get(sessionId);
-  if (!body) return;
-  const inputArea = querySessionElement(sessionId, '.input-area');
-  if (!inputArea) return;
-
-  const doc = body.ownerDocument;
-  const textarea = inputArea.querySelector('textarea') as HTMLTextAreaElement | null;
-  const hasText = (textarea?.value?.trim()?.length ?? 0) > 0;
-
-  const sendBtn = inputArea.querySelector('.input-send-btn') as HTMLButtonElement | null;
-  if (!sendBtn) return;
-
-  setSendButtonMode(sendBtn, isStreaming);
-  if (!isStreaming) {
-    const images = (inputArea.closest('.input-area-wrapper') as any)?._imagePreviewAPI?.getCount?.() ?? 0;
-    setSendBtnEnabled(sendBtn, hasText || images > 0);
   }
 }
 
@@ -1106,7 +1040,7 @@ export function onToolCallEndV2(session: Session, toolResult: any) {
 
   if (toolResult.toolName === 'grep' && output && typeof output === 'object') {
     const input = toolResult.input ?? toolResult.args ?? {};
-    const detailsEl = buildGrepDetails(box.ownerDocument!, input, output);
+    const detailsEl = buildGrepDetails(input, output);
     const excerpts = Array.isArray(output.excerpts) ? output.excerpts : [];
     const matchCount = typeof output.matches === 'number' ? output.matches : excerpts.length;
     const patternStr = typeof input.pattern === 'string' && input.pattern ? `“${input.pattern}”` : '';
@@ -1141,84 +1075,26 @@ export function onToolCallEndV2(session: Session, toolResult: any) {
   }
 
   if (toolResult.toolName === 'capture_page' && output && typeof output === 'object' && output.dataUrl) {
-    const imgDoc = box.ownerDocument;
-    const img = imgDoc.createElement('img');
-    img.src = output.dataUrl;
-    img.classList.add('max-w-full', 'max-h-96', 'object-contain', 'rounded-lg', 'cursor-pointer');
-    img.addEventListener('click', () => {
-      const root = box.getRootNode() as any;
-      let parent: HTMLElement;
-      let ownerDoc: Document;
-      if (root.host) {
-        const reader = session.sourceTabId ? getReaderByTabId(session.sourceTabId) : null;
-        if (reader) {
-          const iframeWindow = (reader as any)._iframeWindow;
-          const readerDoc = iframeWindow?.[0]?.document;
-          if (readerDoc?.body) {
-            parent = readerDoc.body;
-            ownerDoc = readerDoc;
-          } else {
-            parent = root as unknown as HTMLElement;
-            ownerDoc = imgDoc;
-          }
-        } else {
-          parent = root as unknown as HTMLElement;
-          ownerDoc = imgDoc;
-        }
-      } else {
-        parent = imgDoc.body;
-        ownerDoc = imgDoc;
-      }
-      createImageViewer([output.dataUrl], 0, parent, ownerDoc);
-    });
-    updateToolCallBox(box, `Page ${output.pageNumber}`, img);
+    const open = () => showChatImages(box, [output.dataUrl], 0, session.sourceTabId);
+    updateToolCallBox(box, `Page ${output.pageNumber}`, { kind: 'image', src: output.dataUrl, open });
     if (!session.capturedPageImages) session.capturedPageImages = [];
     session.capturedPageImages.push(output.dataUrl);
     return;
   }
 
   if (hasError) {
-    const errDoc = box.ownerDocument;
-    const errEl = errDoc.createElement('span');
-    errEl.classList.add('text-red-600', 'dark:text-red-400');
-    errEl.textContent = JSON.stringify(output, null, 2);
-    updateToolCallBox(box, getString('tool-call-status-error'), errEl);
+    updateToolCallBox(box, getString('tool-call-status-error'), { kind: 'error', message: JSON.stringify(output, null, 2) });
   } else {
     updateToolCallBox(box, getString('tool-call-status-done'), JSON.stringify(output, null, 2));
   }
 }
 
-function buildGrepDetails(doc: Document, input: any, output: any): HTMLElement {
-  const container = doc.createElement('div');
-  container.classList.add('flex', 'flex-col', 'gap-2');
-
-  const params = doc.createElement('div');
-  params.classList.add('flex', 'flex-wrap', 'gap-x-3', 'gap-y-1.5', 'pb-2', 'border-b', 'border-slate-200', 'dark:border-zinc-700');
+function buildGrepDetails(input: any, output: any): ToolDetails {
   const paramItems: string[] = [];
   if (typeof input.pattern === 'string' && input.pattern) paramItems.push(`pattern: ${input.pattern}`);
   if (input.useRegex) paramItems.push('regex: true');
   if (input.maxResults != null) paramItems.push(`max: ${input.maxResults}`);
   if (input.itemId != null) paramItems.push(`itemId: ${input.itemId}`);
-  for (const item of paramItems) {
-    const pill = doc.createElement('span');
-    pill.classList.add(
-      'inline-flex',
-      'items-center',
-      'px-1.5',
-      'py-0',
-      'rounded-md',
-      'bg-slate-200/70',
-      'dark:bg-zinc-700/70',
-      'text-slate-600',
-      'dark:text-zinc-300'
-    );
-    pill.textContent = item;
-    params.appendChild(pill);
-  }
-  container.appendChild(params);
-
-  const results = doc.createElement('div');
-  results.classList.add('whitespace-pre-wrap');
   const excerpts = Array.isArray(output.excerpts) ? output.excerpts : [];
   const lines: string[] = [];
   for (const m of excerpts) {
@@ -1228,156 +1104,45 @@ function buildGrepDetails(doc: Document, input: any, output: any): HTMLElement {
     lines.push(`${source}${lineNo}${pageStr}| ${m?.excerpt ?? ''}`);
   }
   const unavailable = (output.unreadableAttachments ?? []).map((entry: any) => `${entry.attachmentTitle} (#${entry.attachmentId}): ${entry.error}`);
-  results.textContent = [...(lines.length ? lines : ['(no matches)']), ...unavailable].join('\n');
-  container.appendChild(results);
-
-  return container;
+  return { kind: 'grep', params: paramItems, results: [...(lines.length ? lines : ['(no matches)']), ...unavailable].join('\n') };
 }
 
-export function buildTranslateDetails(doc: Document, output: TranslationResult | any): HTMLElement {
-  const t = output.textType as string;
-  const container = doc.createElement('div');
-  container.classList.add(
-    'translate-result',
-    'flex',
-    'flex-col',
-    'gap-1',
-    'my-2',
-    'p-4',
-    'rounded-xl',
-    'shadow-lg',
-    'border',
-    'border-slate-200',
-    'dark:border-zinc-700',
-    'border-l-4',
-    'border-l-rose-500',
-    'bg-white',
-    'dark:bg-zinc-900'
-  );
+const translations = new WeakMap<HTMLElement, View<TranslationData>>();
+function translationData(output: any): TranslationData {
+  const validOtherMeanings: Array<{ pos: string; translatedText: string[] }> = Array.isArray(output.otherMeanings)
+    ? output.otherMeanings
+        .map((meaning: any) => ({
+          pos: normalizePartOfSpeech(meaning?.pos),
+          translatedText: Array.isArray(meaning?.translatedText)
+            ? meaning.translatedText.filter((text: any) => typeof text === 'string' && Boolean(text.trim()))
+            : [],
+        }))
+        .filter((meaning: any): meaning is { pos: string; translatedText: string[] } => Boolean(meaning.pos && meaning.translatedText.length > 0))
+    : [];
+  return {
+    textType: output.textType,
+    originalText: output.originalText,
+    translatedText: output.translatedText,
+    pronunciation: output.pronunciation,
+    fullForm: output.fullForm,
+    explanation: output.explanation,
+    pos: normalizePartOfSpeech(output.pos),
+    otherMeanings: validOtherMeanings,
+    examples: Array.isArray(output.examples) ? output.examples.filter((x: unknown) => typeof x === 'string') : [],
+  };
+}
 
-  if (t === 'word') {
-    const normalizedPos = normalizePartOfSpeech(output.pos);
-    const wordEl = doc.createElement('div');
-    wordEl.classList.add('text-2xl', 'font-bold', 'text-slate-800', 'dark:text-zinc-100');
-    wordEl.textContent = output.originalText;
-    container.appendChild(wordEl);
-
-    if (output.pronunciation) {
-      const pronEl = doc.createElement('div');
-      pronEl.classList.add('text-base', 'text-rose-600', 'dark:text-rose-400', 'font-mono');
-      pronEl.textContent = output.pronunciation;
-      container.appendChild(pronEl);
-    }
-
-    if (normalizedPos || output.translatedText) {
-      const meaningEl = doc.createElement('div');
-      meaningEl.classList.add('text-lg', 'text-slate-700', 'dark:text-zinc-200');
-      if (normalizedPos) {
-        const posSpan = doc.createElement('span');
-        posSpan.classList.add('mr-1');
-        posSpan.style.fontFamily = `ui-serif, Georgia, 'Times New Roman', Cambria, 'Songti SC', 'SimSun', 'Noto Serif CJK SC', serif`;
-        posSpan.style.fontStyle = 'italic';
-        posSpan.textContent = normalizedPos;
-        meaningEl.appendChild(posSpan);
-      }
-      if (output.translatedText) {
-        const meaningText = doc.createElement('span');
-        meaningText.classList.add('font-bold');
-        meaningText.textContent = output.translatedText;
-        meaningEl.appendChild(meaningText);
-      }
-      container.appendChild(meaningEl);
-    }
-
-    if (output.explanation) {
-      const explanationEl = doc.createElement('div');
-      explanationEl.classList.add('text-sm', 'leading-relaxed', 'text-slate-500', 'dark:text-zinc-400');
-      explanationEl.textContent = output.explanation;
-      container.appendChild(explanationEl);
-    }
-
-    const validOtherMeanings: Array<{ pos: string; translatedText: string[] }> = Array.isArray(output.otherMeanings)
-      ? output.otherMeanings
-          .map((meaning: any) => ({
-            pos: normalizePartOfSpeech(meaning?.pos),
-            translatedText: Array.isArray(meaning?.translatedText)
-              ? meaning.translatedText.filter((text: any) => typeof text === 'string' && Boolean(text.trim()))
-              : [],
-          }))
-          .filter((meaning: any): meaning is { pos: string; translatedText: string[] } => Boolean(meaning.pos && meaning.translatedText.length > 0))
-      : [];
-    if (validOtherMeanings.length > 0) {
-      const divider = doc.createElement('div');
-      divider.classList.add('border-t', 'border-slate-200', 'dark:border-zinc-600', 'my-1');
-      container.appendChild(divider);
-
-      for (const m of validOtherMeanings) {
-        const otherEl = doc.createElement('div');
-        otherEl.classList.add('text-base', 'text-slate-500', 'dark:text-zinc-400');
-        const posSpan = doc.createElement('span');
-        posSpan.classList.add('mr-1');
-        posSpan.style.fontFamily = `ui-serif, Georgia, 'Times New Roman', Cambria, 'Songti SC', 'SimSun', 'Noto Serif CJK SC', serif`;
-        posSpan.style.fontStyle = 'italic';
-        posSpan.textContent = m.pos;
-        otherEl.appendChild(posSpan);
-        otherEl.appendChild(doc.createTextNode(m.translatedText.join('；')));
-        container.appendChild(otherEl);
-      }
-    }
-  } else if (t === 'abbreviation') {
-    const abbrEl = doc.createElement('div');
-    abbrEl.classList.add('text-2xl', 'font-bold', 'text-slate-800', 'dark:text-zinc-100');
-    abbrEl.textContent = output.originalText;
-    container.appendChild(abbrEl);
-
-    if (output.fullForm) {
-      const fullEl = doc.createElement('div');
-      fullEl.classList.add(
-        'rounded-md',
-        'bg-rose-100',
-        'dark:bg-rose-900/40',
-        'px-1.5',
-        'py-0.5',
-        'font-mono',
-        'text-base',
-        'font-medium',
-        'text-rose-700',
-        'dark:text-rose-300',
-        'inline-block'
-      );
-      fullEl.textContent = output.fullForm;
-      container.appendChild(fullEl);
-    }
-
-    const trans = output.translatedText;
-    if (trans) {
-      const transEl = doc.createElement('div');
-      transEl.classList.add('text-lg', 'text-slate-700', 'dark:text-zinc-200');
-      const label = doc.createElement('span');
-      label.classList.add('text-sm', 'text-slate-500', 'dark:text-zinc-400', 'mr-1');
-      label.textContent = 'abbr.';
-      transEl.appendChild(label);
-      const transText = doc.createElement('span');
-      transText.classList.add('font-bold');
-      transText.textContent = trans;
-      transEl.appendChild(transText);
-      container.appendChild(transEl);
-    }
-
-    if (output.explanation) {
-      const explEl = doc.createElement('div');
-      explEl.classList.add('text-base', 'text-slate-500', 'dark:text-zinc-400');
-      explEl.textContent = output.explanation;
-      container.appendChild(explEl);
-    }
-  } else if (t === 'text') {
-    const translationEl = doc.createElement('div');
-    translationEl.classList.add('translation-markdown', 'whitespace-pre-wrap', 'text-lg', 'leading-relaxed', 'text-slate-700', 'dark:text-zinc-200');
-    translationEl.textContent = output.translatedText || '';
-    container.appendChild(translationEl);
-  }
-
-  return container;
+export function buildTranslateDetails(doc: Document, output: Partial<TranslationResult>): HTMLElement {
+  const card = doc.createElement('div');
+  card.className =
+    'translate-result my-2 flex flex-col gap-1 rounded-xl border border-l-4 border-slate-200 border-l-rose-500 bg-white p-4 shadow-lg dark:border-zinc-700 dark:bg-zinc-900';
+  const view = getChatUI(doc).translation(card, translationData(output));
+  translations.set(card, view);
+  ownChatView(card, () => {
+    translations.delete(card);
+    view.destroy();
+  });
+  return card;
 }
 
 /** Replace the empty streaming placeholder with a validated translation card. */
@@ -1408,8 +1173,10 @@ export function onTranslationPartialV2(session: Session, output: Partial<Transla
   if (!output.textType && !output.translatedText) return;
 
   for (const content of chatMessage.querySelectorAll('.chat-message-content')) content.remove();
-  for (const card of chatMessage.querySelectorAll('.translate-result')) card.remove();
-  chatMessage.appendChild(buildTranslateDetails(chatMessage.ownerDocument!, output));
+  const existing = chatMessage.querySelector<HTMLElement>('.translate-result:not(.chat-tool-translation)');
+  const view = existing && translations.get(existing);
+  if (view) view.update(translationData(output));
+  else chatMessage.appendChild(buildTranslateDetails(chatMessage.ownerDocument!, output));
   session.pending.currentTextSegment = null;
   maybeAutoScroll(session);
 }
@@ -1418,7 +1185,10 @@ export function clearTranslationPreviewV2(session: Session): void {
   const pop = session.pending.messagePop as HTMLElement | undefined;
   const chatMessage = pop?.querySelector('.chat-message') as HTMLElement | null;
   if (!chatMessage) return;
-  for (const card of chatMessage.querySelectorAll('.translate-result')) card.remove();
+  for (const card of chatMessage.querySelectorAll('.translate-result:not(.chat-tool-translation)')) {
+    releaseChatView(card);
+    card.remove();
+  }
 }
 
 export function onReasoningStartV2(session: Session) {
@@ -1430,15 +1200,14 @@ export function onReasoningStartV2(session: Session) {
   removeThinkingPlaceholder(chatMessage);
 
   const doc = pop.ownerDocument!;
-  const reasoningText = doc.createElement('div');
-  reasoningText.classList.add('whitespace-pre-wrap');
+  const summary = getString('thinking-card-title');
 
   const box = ToolCallBox({
     doc,
     toolName: 'thinking',
     icon: Icons.Brain,
-    summary: getString('thinking-card-title'),
-    details: reasoningText,
+    summary,
+    details: { kind: 'reasoning', text: '' },
     isExpanded: true,
   });
   box.classList.add('chat-reasoning');
@@ -1460,18 +1229,16 @@ export function onReasoningStartV2(session: Session) {
   }
 
   session.pending.reasoningBox = box;
+  const reasoningText = box.querySelector<HTMLElement>('.chat-reasoning-text')!;
   session.pending.reasoningTextEl = reasoningText;
   const pending = session.pending;
-  const node = doc.createTextNode('');
-  reasoningText.appendChild(node);
   let buffer = '';
   let committed = 0;
   const commit = (text: string) => {
     if (session.pending !== pending || pending.reasoningTextEl !== reasoningText || !reasoningText.isConnected) return;
-    node.appendData(text.slice(committed));
+    if (text.length === committed) return;
     committed = text.length;
-    const details = box.querySelector('.tool-call-details') as HTMLElement | null;
-    if (details) details.scrollTop = details.scrollHeight;
+    updateToolCallBox(box, summary, { kind: 'reasoning', text });
     maybeAutoScroll(session);
   };
   const renderer = createStreamRenderer(async (text, isCurrent) => {
@@ -1510,16 +1277,9 @@ export function onReasoningEndV2(session: Session, aborted?: boolean) {
   const box = session.pending.reasoningBox as HTMLElement | undefined;
   if (!box) return;
 
-  const summaryEl = box.querySelector('.tool-call-summary') as HTMLElement | null;
-  if (summaryEl) summaryEl.textContent = getString(aborted ? 'thinking-card-stopped' : 'thinking-card-done');
-  updateToolActivityStatus(session, getString(aborted ? 'thinking-card-stopped' : 'thinking-card-done'));
-
-  // Preserve the reasoning card's existing end-of-segment behavior.
-  const detailsPanel = box.querySelector('.tool-call-details');
-  detailsPanel?.classList.remove('max-h-[32rem]', 'overflow-y-auto');
-  detailsPanel?.classList.add('max-h-0', 'overflow-hidden');
-  box.querySelector('.tool-call-chevron')?.classList.remove('rotate-180');
-
+  const status = getString(aborted ? 'thinking-card-stopped' : 'thinking-card-done');
+  updateToolCallBox(box, status, undefined, false);
+  updateToolActivityStatus(session, status);
   session.pending.reasoningBox = undefined;
   session.pending.reasoningTextEl = undefined;
 }
@@ -1688,18 +1448,16 @@ export async function consumeAgentStream(
           ztoolkit.log('[chatUI] agent stream tool error part:', part);
           enterToolPhase();
           const errMsg = part.error || 'Tool execution failed';
-          const errEl = doc.createElement('span');
-          errEl.classList.add('text-red-600', 'dark:text-red-400');
-          errEl.textContent = errMsg;
+          const error: ToolDetails = { kind: 'error', message: String(errMsg) };
           const box = session.pending.toolCallBoxes?.get(part.toolCallId);
           if (box) {
-            updateToolCallBox(box, getString('tool-call-status-error'), errEl);
+            updateToolCallBox(box, getString('tool-call-status-error'), error);
           } else {
             const errBox = ToolCallBox({
               doc,
               toolName: part.toolName || 'unknown',
               summary: getString('tool-call-status-error'),
-              details: errEl,
+              details: error,
             });
             chatMessage!.appendChild(errBox);
             showToolActivity(chatMessage!);
@@ -1825,267 +1583,48 @@ export function onAgentAskUser(session: Session, payload: AskUserPayload) {
   const doc = pop.ownerDocument!;
   removeThinkingPlaceholder(chatMessage);
   endTextSegment(session);
-  const questions = payload.questions || [];
-
+  const pending = session.pending;
+  const signal = pending.abortController?.signal;
+  const questions = payload.questions;
   const wrapper = doc.createElement('div');
-  wrapper.classList.add(
-    'agent-ask-user',
-    'rounded-xl',
-    'border',
-    'border-slate-200',
-    'dark:border-zinc-700',
-    'bg-slate-50',
-    'dark:bg-zinc-800',
-    'p-3',
-    'my-2'
-  );
-
-  const state: Array<{ selected: Set<number>; customInput: string }> = questions.map(() => ({ selected: new Set(), customInput: '' }));
-
-  questions.forEach((q, qIndex) => {
-    const qWrapper = doc.createElement('div');
-    qWrapper.classList.add('agent-ask-user-question', 'mb-3');
-
-    const qTitle = doc.createElement('div');
-    qTitle.classList.add('text-sm', 'font-medium', 'text-slate-800', 'dark:text-zinc-100', 'mb-2');
-    qTitle.textContent = q.question;
-    qWrapper.appendChild(qTitle);
-
-    const options = q.options || [];
-    const hasOptions = q.options !== null;
-    const inputType = q.multiple ? 'checkbox' : 'radio';
-    const groupName = `agent-ask-${session.id}-${qIndex}`;
-    const customOptIndex = options.length; // virtual index for the custom input option
-    let customAnswerInput: HTMLInputElement | undefined;
-
-    options.forEach((option, optIndex) => {
-      const label = doc.createElement('label');
-      label.classList.add('flex', 'items-start', 'gap-2', 'text-sm', 'text-slate-700', 'dark:text-zinc-200', 'mb-2', 'cursor-pointer');
-
-      const input = ztoolkit.UI.createElement(doc, 'input', { namespace: 'html' }) as HTMLInputElement;
-      input.type = inputType;
-      input.name = groupName;
-      input.value = option.label;
-      input.classList.add('mt-0.5', 'flex-shrink-0');
-      input.addEventListener('change', () => {
-        if (inputType === 'radio') {
-          state[qIndex].selected.clear();
-          state[qIndex].selected.add(optIndex);
-          // clear custom input when a preset option is selected
-          state[qIndex].customInput = '';
-          if (customAnswerInput) customAnswerInput.value = '';
-        } else {
-          if (input.checked) {
-            state[qIndex].selected.add(optIndex);
-          } else {
-            state[qIndex].selected.delete(optIndex);
-          }
-        }
-      });
-
-      label.appendChild(input);
-      const optionText = doc.createElement('span');
-      optionText.classList.add('flex', 'min-w-0', 'flex-col');
-      const optionLabel = doc.createElement('span');
-      optionLabel.classList.add('font-medium');
-      optionLabel.textContent = option.label;
-      optionText.appendChild(optionLabel);
-      if (option.description) {
-        const optionDescription = doc.createElement('span');
-        optionDescription.classList.add('text-xs', 'text-slate-500', 'dark:text-zinc-400');
-        optionDescription.textContent = option.description;
-        optionText.appendChild(optionDescription);
+  wrapper.className = 'agent-ask-user my-2 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-zinc-700 dark:bg-zinc-800';
+  let settled = false;
+  function cancel() {
+    if (settled) return;
+    settled = true;
+    pending.userAnswerReject?.(new DOMException('Aborted', 'AbortError'));
+    pending.userAnswerResolve = pending.userAnswerReject = undefined;
+    releaseChatView(wrapper);
+    wrapper.remove();
+    if (session.pending === pending) updateSectionInputArea(session.id, false);
+  }
+  const view = getChatUI(doc).ask(wrapper, {
+    t: getString,
+    questions,
+    submit(answers) {
+      if (settled || session.pending !== pending || signal?.aborted) return;
+      settled = true;
+      const done = getString('tool-call-status-done');
+      try {
+        const shown = answers.map((answer, index) => (questions[index].isSecret && answer.customInput ? { ...answer, customInput: '••••' } : answer));
+        wrapper.replaceWith(ToolCallBox({ doc, toolName: 'ask_user', summary: done, details: { kind: 'answers', answers: shown } }));
+        updateToolActivityStatus(session, done);
+      } finally {
+        releaseChatView(wrapper);
+        pending.userAnswerResolve?.(answers);
+        pending.userAnswerResolve = pending.userAnswerReject = undefined;
       }
-      label.appendChild(optionText);
-      qWrapper.appendChild(label);
-    });
-
-    if (!hasOptions || q.isOther) {
-      const customLabel = doc.createElement('label');
-      customLabel.classList.add('flex', 'items-center', 'gap-2', 'text-sm', 'text-slate-700', 'dark:text-zinc-200', 'mb-1');
-
-      let customSelector: HTMLInputElement | undefined;
-      if (hasOptions) {
-        customSelector = ztoolkit.UI.createElement(doc, 'input', { namespace: 'html' }) as HTMLInputElement;
-        customSelector.type = inputType;
-        customSelector.name = groupName;
-        customSelector.value = '__custom__';
-        customSelector.addEventListener('change', () => {
-          if (inputType === 'radio') {
-            state[qIndex].selected.clear();
-            state[qIndex].selected.add(customOptIndex);
-          } else if (customSelector!.checked) {
-            state[qIndex].selected.add(customOptIndex);
-          } else {
-            state[qIndex].selected.delete(customOptIndex);
-          }
-        });
-        customLabel.appendChild(customSelector);
-      }
-
-      const customInput = ztoolkit.UI.createElement(doc, 'input', { namespace: 'html' }) as HTMLInputElement;
-      customAnswerInput = customInput;
-      customInput.type = q.isSecret ? 'password' : 'text';
-      customInput.classList.add(
-        'flex-1',
-        'px-2',
-        'py-1',
-        'text-sm',
-        'rounded',
-        'border',
-        'border-slate-300',
-        'dark:border-zinc-600',
-        'bg-white',
-        'dark:bg-zinc-900',
-        'text-slate-800',
-        'dark:text-zinc-100'
-      );
-      customInput.placeholder = getString(hasOptions ? 'tool-call-ask-user-custom-placeholder' : 'tool-call-ask-user-input-placeholder');
-
-      customInput.addEventListener('focus', () => {
-        if (customSelector && !customSelector.checked) {
-          customSelector.checked = true;
-          customSelector.dispatchEvent(new Event('change'));
-        }
-      });
-      customInput.addEventListener('input', () => {
-        state[qIndex].customInput = customInput.value;
-      });
-
-      customLabel.appendChild(customInput);
-      qWrapper.appendChild(customLabel);
-    }
-
-    wrapper.appendChild(qWrapper);
+    },
   });
-
-  const submitBtn = ztoolkit.UI.createElement(doc, 'button', { namespace: 'html' }) as HTMLButtonElement;
-  submitBtn.textContent = getString('tool-call-ask-user-submit');
-  submitBtn.classList.add(
-    'px-3',
-    'py-1.5',
-    'text-sm',
-    'font-medium',
-    'rounded-lg',
-    'bg-rose-500',
-    'text-white',
-    'hover:bg-rose-600',
-    'transition-colors'
-  );
-
-  let onAbort: (() => void) | undefined;
-  const abortSignal = session.pending.abortController?.signal;
-
-  submitBtn.addEventListener('click', () => {
-    if (onAbort && abortSignal) {
-      abortSignal.removeEventListener('abort', onAbort);
-    }
-
-    const answers = questions.map((q, i) => {
-      const options = q.options || [];
-      const selectedIndices = Array.from(state[i].selected).sort((a, b) => a - b);
-      const selectedOptions = selectedIndices.filter((idx) => idx < options.length).map((idx) => options[idx].label);
-      const hasCustom = q.options === null || (q.isOther && selectedIndices.includes(options.length));
-      return {
-        question: q.question,
-        selectedOptions,
-        customInput: hasCustom && state[i].customInput ? state[i].customInput : undefined,
-      };
-    });
-
-    try {
-      // Replace question controls with a collapsible Q&A result card
-      const details = doc.createElement('div');
-      details.classList.add('flex', 'flex-col', 'gap-3');
-
-      answers.forEach((a, i) => {
-        const block = doc.createElement('div');
-        block.classList.add('flex', 'flex-col', 'gap-2');
-        if (i < answers.length - 1) {
-          block.classList.add('border-b', 'border-slate-200', 'dark:border-zinc-700', 'pb-3');
-        }
-
-        const questionRow = doc.createElement('div');
-        questionRow.classList.add('flex', 'items-center', 'gap-2');
-        const qIcon = ztoolkit.UI.createElement(
-          doc,
-          'span',
-          IconView({ iconMarkup: Icons.CircleQuestion, sizeRem: 0.9, extraClasses: ['text-rose-500', 'flex-shrink-0'] })
-        );
-        questionRow.appendChild(qIcon);
-        const qText = doc.createElement('div');
-        qText.classList.add('text-xs', 'font-medium', 'text-slate-700', 'dark:text-zinc-200');
-        qText.textContent = a.question;
-        questionRow.appendChild(qText);
-        block.appendChild(questionRow);
-
-        const answerRow = doc.createElement('div');
-        answerRow.classList.add('flex', 'items-center', 'gap-2');
-        const aIcon = ztoolkit.UI.createElement(
-          doc,
-          'span',
-          IconView({ iconMarkup: Icons.MessageSquare, sizeRem: 0.9, extraClasses: ['text-emerald-500', 'flex-shrink-0'] })
-        );
-        answerRow.appendChild(aIcon);
-        const aText = doc.createElement('div');
-        aText.classList.add('text-xs', 'text-slate-600', 'dark:text-zinc-300');
-        const selected = a.selectedOptions?.length ? a.selectedOptions.join(', ') : '(none)';
-        const custom = a.customInput ? ` — ${a.customInput}` : '';
-        aText.textContent = `${selected}${custom}`;
-        answerRow.appendChild(aText);
-        block.appendChild(answerRow);
-
-        details.appendChild(block);
-      });
-
-      const resultBox = ToolCallBox({
-        doc,
-        toolName: 'ask_user',
-        summary: getString('tool-call-status-done'),
-        details,
-        isExpanded: false,
-      });
-
-      wrapper.parentNode?.replaceChild(resultBox, wrapper);
-      updateToolActivityStatus(session, getString('tool-call-status-done'));
-    } catch (e: any) {
-      Zotero.debug('[zaibar-chatui] ask_user submit failed: ' + (e?.message || e));
-      ztoolkit.log('[chatUI] ask_user submit failed:', e);
-    }
-
-    if (session.pending.userAnswerResolve) {
-      session.pending.userAnswerResolve(answers);
-      session.pending.userAnswerResolve = undefined;
-      session.pending.userAnswerReject = undefined;
-    }
+  ownChatView(wrapper, () => {
+    signal?.removeEventListener('abort', cancel);
+    view.destroy();
+    if (!settled) cancel();
   });
-
-  const btnRow = doc.createElement('div');
-  btnRow.classList.add('flex', 'justify-end');
-  btnRow.appendChild(submitBtn);
-  wrapper.appendChild(btnRow);
-
   chatMessage.appendChild(wrapper);
   showToolActivity(chatMessage);
   updateToolActivityStatus(session, getString('tool-call-status-pending'));
-
-  if (abortSignal) {
-    onAbort = () => {
-      abortSignal.removeEventListener('abort', onAbort!);
-      if (session.pending.userAnswerReject) {
-        session.pending.userAnswerReject(new DOMException('Aborted', 'AbortError'));
-        session.pending.userAnswerResolve = undefined;
-        session.pending.userAnswerReject = undefined;
-      }
-      wrapper.remove();
-      updateSectionInputArea(session.id, false);
-    };
-    if (abortSignal.aborted) {
-      onAbort();
-      return;
-    }
-    abortSignal.addEventListener('abort', onAbort);
-  }
-
+  if (signal?.aborted) return cancel();
+  signal?.addEventListener('abort', cancel, { once: true });
   maybeAutoScroll(session);
 }

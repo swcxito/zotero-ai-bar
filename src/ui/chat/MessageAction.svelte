@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { BUTTON_VARIANTS } from '../../components/buttons/buttonVariants';
-  import { showRipple } from '../../components/buttons/ripple';
+  import { BUTTON_VARIANTS } from '../shared/buttonVariants';
+  import { showRipple } from '../shared/ripple';
   import type { WindowServices } from '../shared/contract';
 
   const {

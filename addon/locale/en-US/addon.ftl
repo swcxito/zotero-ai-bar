@@ -262,3 +262,11 @@ subscription-runtime-path = Executable path (blank = auto-detect)
 subscription-runtime-settings = Runtime settings
 subscription-npm-not-found = npm was not found. Install Node.js or follow the installation help.
 subscription-install-failed = Installation failed. Check Node.js, npm and your network, or follow the installation help.
+
+chat-image-preview = Preview image
+chat-image-remove = Remove image
+chat-image-previous = Previous image
+chat-image-next = Next image
+chat-image-copy = Copy
+chat-image-close = Close
+chat-image-copy-error = Could not copy image

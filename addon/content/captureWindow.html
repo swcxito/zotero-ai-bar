@@ -121,81 +121,9 @@
     </style>
   </head>
   <body>
-    <div id="toolbar">
-      <button id="copy-btn">Copy</button>
-      <span id="counter"></span>
-      <span id="info"></span>
-      <button id="close-btn">Close</button>
-    </div>
-    <div id="image-container">
-      <button id="prev-btn" class="nav-btn" style="display: none">
-        <svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6" /></svg>
-      </button>
-      <img id="captured-image" alt="Screenshot" />
-      <button id="next-btn" class="nav-btn" style="display: none">
-        <svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></svg>
-      </button>
-    </div>
-
+    <div id="root" style="display: contents"></div>
     <script>
-      window.addEventListener('load', () => {
-        window.arguments?.[0]?.onBodyLoaded?.(window);
-        const images = window.arguments?.[0]?.images;
-        const startIndex = window.arguments?.[0]?.startIndex || 0;
-        const img = document.getElementById('captured-image');
-        const prevBtn = document.getElementById('prev-btn');
-        const nextBtn = document.getElementById('next-btn');
-        const counter = document.getElementById('counter');
-        const info = document.getElementById('info');
-
-        if (!images || images.length === 0) {
-          info.textContent = 'No image data';
-          return;
-        }
-
-        const hasMultiple = images.length > 1;
-
-        function showImage(index, state) {
-          img.src = images[index];
-
-          if (hasMultiple) {
-            counter.textContent = state.counter;
-            prevBtn.style.display = state.hasPrevious ? '' : 'none';
-            nextBtn.style.display = state.hasNext ? '' : 'none';
-          }
-        }
-
-        const navigation = window.arguments[0].createImageNavigation(images.length, startIndex, showImage, () => window.close());
-
-        img.onload = () => {
-          info.textContent = `${img.naturalWidth} × ${img.naturalHeight} px`;
-        };
-
-        prevBtn.addEventListener('click', () => {
-          navigation.previous();
-        });
-
-        nextBtn.addEventListener('click', () => {
-          navigation.next();
-        });
-
-        document.addEventListener('keydown', (event) => navigation.key(event.key));
-
-        document.getElementById('close-btn').addEventListener('click', () => {
-          window.close();
-        });
-
-        document.getElementById('copy-btn').addEventListener('click', () => {
-          if (navigator.clipboard) {
-            fetch(images[navigation.index])
-              .then((res) => res.blob())
-              .then((blob) => {
-                const item = new ClipboardItem({ 'image/png': blob });
-                navigator.clipboard.write([item]);
-              });
-          }
-        });
-      });
+      window.addEventListener('load', () => window.arguments?.[0]?.onBodyLoaded?.(window));
     </script>
   </body>
 </html>

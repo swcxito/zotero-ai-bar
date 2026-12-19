@@ -1,7 +1,26 @@
 <script lang="ts">
-  import type { MessageProps } from './contract';
+  import { formatTokenCount } from '../../utils/tokenCount';
+  import type { MessageProps, ReplyUsage } from './contract';
   import MessageAction from './MessageAction.svelte';
   const { user, source, response, t, icon, text, images, reference, openImage, copy, retry }: MessageProps = $props();
+  let complete = $state(false);
+  let usage = $state.raw<ReplyUsage>();
+  export function finish(counts?: ReplyUsage) {
+    complete = true;
+    usage = counts;
+  }
+  const breakdown = $derived(
+    usage
+      ? [
+          [t('token-usage-input'), usage.promptTokens],
+          [t('token-usage-output'), usage.completionTokens],
+          [t('token-usage-total'), usage.totalTokens],
+        ]
+          .filter(([, value]) => value !== undefined)
+          .map(([label, value]) => label + ': ' + value!.toLocaleString())
+          .join(' · ')
+      : ''
+  );
   let expanded = $state(false);
   let clipped = $state(false);
   function measure(body: HTMLElement) {
@@ -86,13 +105,20 @@
   <div
     class={[
       'chat-actions mt-4 flex items-center gap-1.5 text-justify',
-      user ? 'justify-end' : 'hidden justify-start opacity-60 transition-opacity duration-300 hover:opacity-100',
+      user ? 'justify-end' : 'justify-start opacity-60 transition-opacity duration-300 hover:opacity-100',
+      !user && !complete && 'hidden',
     ]}
   >
     <MessageAction {icon} name="Copy" label="Copy" title={t('chat-copy-text')} run={() => copy(false)} />
     <MessageAction {icon} name="Markdown" label="COPY MD" title={t('chat-copy-markdown')} run={() => copy(true)} />
     {#if !user && retry}
       <MessageAction {icon} name="Redo" label="Retry" title={t('chat-regenerate-response')} run={retry} />
+    {/if}
+    {#if usage && breakdown}
+      <span
+        class="chat-token-usage ml-auto select-none whitespace-nowrap rounded-md bg-slate-200/80 px-2 py-0.5 text-xs font-medium text-slate-700 dark:bg-zinc-700/80 dark:text-zinc-200"
+        title={breakdown}>↑{formatTokenCount(usage.promptTokens)} ↓{formatTokenCount(usage.completionTokens)}</span
+      >
     {/if}
   </div>
 {/if}

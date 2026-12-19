@@ -1,4 +1,5 @@
-import { ChatBox } from './chatBox';
+import { getChatUI, ownChatView } from './chatRuntime';
+import { ChatBox, finishChatMessage, disposeChatMessage } from './chatBox';
 import { ToolCallBox } from './toolCallBox';
 import { renderMarkdown } from '../utils/markdown';
 import { attachMarkdownHandlers } from '../modules/chatUI';
@@ -63,16 +64,11 @@ export function createSkinPreview(doc: Document): HTMLElement {
   container.classList.add('zaibar-skin-preview', 'message-container');
   container.setAttribute('aria-label', '皮肤预览');
 
-  const note = doc.createElement('div');
-  note.classList.add('zaibar-skin-preview-note');
-  note.textContent = '视觉预览 · 固定对话内容 · 不写入聊天记录';
-  container.appendChild(note);
-
-  const user = ChatBox({ doc, isUser: true }) as HTMLElement;
-  const userText = user.querySelector('.chat-message') as HTMLElement;
-  userText.textContent = 'Transformer 为什么不需要循环结构？请结合论文解释它处理长距离依赖的优势，并给我一个直观例子。';
-  container.appendChild(user);
-
+  const user = ChatBox({
+    doc,
+    isUser: true,
+    message: { text: 'Transformer 为什么不需要循环结构？请结合论文解释它处理长距离依赖的优势，并给我一个直观例子。' },
+  });
   const tool = ToolCallBox({
     doc,
     toolName: 'search_papers',
@@ -80,60 +76,23 @@ export function createSkinPreview(doc: Document): HTMLElement {
     details: 'Attention Is All You Need (2017)\n相关文献 2 篇\n页码与引用信息已读取',
     isExpanded: true,
   });
-  container.appendChild(tool);
 
-  const assistant = ChatBox({ doc }) as HTMLElement;
-  const message = assistant.querySelector('.chat-message') as HTMLElement;
-  const content = doc.createElement('div');
-  content.classList.add('chat-message-content');
-  message.appendChild(content);
+  const assistant = ChatBox({ doc, response: 'saved' });
+  const content = assistant.querySelector<HTMLElement>('.chat-message-content')!;
   assistant.dataset.markdown = PREVIEW_ANSWER;
-  assistant.querySelector('.chat-actions')?.classList.remove('hidden');
-  container.appendChild(assistant);
+  finishChatMessage(assistant);
   void renderMarkdown(PREVIEW_ANSWER).then((html) => {
     if (!container.isConnected) return;
     content.innerHTML = html;
     attachMarkdownHandlers(content);
   });
 
-  const shortUser = ChatBox({ doc, isUser: true }) as HTMLElement;
-  const shortText = shortUser.querySelector('.chat-message') as HTMLElement;
-  shortText.textContent = '再简短总结一下。';
-  container.appendChild(shortUser);
-
-  const controls = doc.createElement('div');
-  controls.classList.add('zaibar-skin-preview-controls');
-  const label = doc.createElement('span');
-  label.textContent = '控件状态';
-  controls.appendChild(label);
-  for (const [text, disabled] of [
-    ['主要操作', false],
-    ['次要操作', false],
-    ['不可用', true],
-  ] as const) {
-    const button = ztoolkit.UI.createElement(doc, 'button', { namespace: 'html' }) as HTMLButtonElement;
-    button.type = 'button';
-    button.textContent = text;
-    button.disabled = disabled;
-    controls.appendChild(button);
-  }
-  const input = ztoolkit.UI.createElement(doc, 'input', { namespace: 'html' }) as HTMLInputElement;
-  input.placeholder = '输入框与焦点状态';
-  input.setAttribute('aria-label', '预览输入框');
-  controls.appendChild(input);
-  container.appendChild(controls);
-
-  const composer = doc.createElement('div');
-  composer.classList.add('input-area', 'zaibar-skin-preview-composer');
-  const textarea = ztoolkit.UI.createElement(doc, 'textarea', { namespace: 'html' }) as HTMLTextAreaElement;
-  textarea.placeholder = '消息输入区预览（不会发送）';
-  textarea.setAttribute('aria-label', '预览消息输入区');
-  composer.appendChild(textarea);
-  const send = ztoolkit.UI.createElement(doc, 'button', { namespace: 'html' }) as HTMLButtonElement;
-  send.classList.add('input-send-btn');
-  send.type = 'button';
-  send.textContent = '发送';
-  composer.appendChild(send);
-  container.appendChild(composer);
+  const shortUser = ChatBox({ doc, isUser: true, message: { text: '再简短总结一下。' } });
+  const messages = [user, tool, assistant, shortUser];
+  const destroy = getChatUI(doc).mountSkinPreview(container, messages);
+  ownChatView(container, () => {
+    for (const message of messages) disposeChatMessage(message);
+    destroy();
+  });
   return container;
 }

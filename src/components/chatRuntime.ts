@@ -12,13 +12,55 @@ export function getChatUI(doc: Document): ChatUI {
   if (cached) return cached;
   const win = doc.defaultView as (Window & { __zaibarChatUI?: ChatUI }) | null;
   if (!win) throw new Error('Missing chat window');
+  // A resource:// reader is a separate Gecko document group. Use an isolated
+  // realm with the reader's document, without exposing callbacks on the page.
+  let scope = win;
+  if (!doc.nodePrincipal.isSystemPrincipal) {
+    scope = Components.utils.Sandbox(Services.scriptSecurityManager.getSystemPrincipal(), {
+      sandboxName: 'Zotero AI Bar reader UI',
+      sandboxPrototype: Zotero.getMainWindow(),
+      wantXrays: true,
+    }) as unknown as typeof win;
+    for (const key of [
+      'document',
+      'Comment',
+      'EventTarget',
+      'HTMLMediaElement',
+      'Node',
+      'Element',
+      'HTMLElement',
+      'Text',
+      'ShadowRoot',
+      'Event',
+      'CustomEvent',
+      'ResizeObserver',
+      'IntersectionObserver',
+    ] as const) {
+      Object.defineProperty(scope, key, { value: win[key] });
+    }
+  }
   try {
-    Services.scriptloader.loadSubScript(chatContentUrl + 'scripts/chat.js', win);
-    const runtime = win.__zaibarChatUI;
+    Services.scriptloader.loadSubScript(chatContentUrl + 'scripts/chat.js', scope);
+    const runtime = scope.__zaibarChatUI;
     if (!runtime) throw new Error('Missing chat entry point');
     runtimes.set(doc, runtime);
     return runtime;
   } finally {
-    delete win.__zaibarChatUI;
+    delete scope.__zaibarChatUI;
   }
+}
+
+// Stream cards move into the activity group. Release them with the owning bubble,
+// or explicitly when replacing one card during a live turn.
+const cleanups = new WeakMap<Element, () => void>();
+export function ownChatView(root: HTMLElement, destroy: () => void) {
+  root.dataset.zaibarView = '';
+  cleanups.set(root, destroy);
+}
+
+export function releaseChatView(root: Element) {
+  const destroy = cleanups.get(root);
+  if (!destroy) return;
+  cleanups.delete(root);
+  destroy();
 }

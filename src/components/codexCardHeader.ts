@@ -1,8 +1,5 @@
-import type { TagElementProps } from 'zotero-plugin-toolkit';
+import type { AccountDetails } from '../ui/modelDialog/contract';
 import { codexString } from '../modules/codex/i18n';
-
-/** Marks the head detail block so refreshes can swap it without touching the rest of the card. */
-export const CODEX_HEAD_DETAILS_CLASS = 'codex-head-details';
 
 export function maskAccountEmail(email: string): string {
   const at = email.lastIndexOf('@');
@@ -11,7 +8,7 @@ export function maskAccountEmail(email: string): string {
   return `${local[0]}***${local.length > 4 ? local.at(-1) : ''}${email.slice(at)}`;
 }
 
-export function codexHeaderDetails(email: string, plan: string | undefined, runtime: string): TagElementProps[] {
+export function codexHeaderDetails(email: string, plan: string | undefined, runtime: string): AccountDetails {
   const tiers: Record<string, [string, string[]]> = {
     free: [codexString('codex-plan-free', 'Free'), ['border-zinc-400', 'text-zinc-600', 'dark:text-zinc-300']],
     go: [codexString('codex-plan-go', 'Go'), ['border-cyan-500', 'text-cyan-700', 'dark:text-cyan-300']],
@@ -26,42 +23,5 @@ export function codexHeaderDetails(email: string, plan: string | undefined, runt
     plan || codexString('codex-plan-unknown', 'Unknown plan'),
     ['border-zinc-400', 'text-zinc-600', 'dark:text-zinc-300'],
   ];
-  return [
-    {
-      tag: 'div',
-      classList: ['flex', 'flex-wrap', 'items-center', 'gap-x-3', 'gap-y-1', 'text-xs', 'text-zinc-600', 'dark:text-zinc-300'],
-      children: [
-        { tag: 'span', classList: ['break-all'], properties: { textContent: maskAccountEmail(email) } },
-        {
-          // `h-4` matches the `text-xs` line box of the email text; box-border keeps the 1px border inside it.
-          tag: 'span',
-          classList: [
-            'inline-flex',
-            'box-border',
-            'h-4',
-            'shrink-0',
-            'items-center',
-            'rounded-full',
-            'border',
-            'px-2',
-            'text-xs',
-            'leading-none',
-            'font-medium',
-            ...colors,
-          ],
-          properties: { textContent: label },
-        },
-      ],
-    },
-    { tag: 'div', classList: ['text-xs', 'text-zinc-500', 'dark:text-zinc-400', 'break-words'], properties: { textContent: runtime } },
-  ];
-}
-
-/** Head details wrapped in one node, so a refresh can replace the whole block in place. */
-export function codexHeadDetailsBlock(email: string, plan: string | undefined, runtime: string): TagElementProps {
-  return {
-    tag: 'div',
-    classList: [CODEX_HEAD_DETAILS_CLASS, 'flex', 'flex-col', 'gap-1', 'min-w-0'],
-    children: codexHeaderDetails(email, plan, runtime),
-  };
+  return { email: maskAccountEmail(email), plan: label, colors, runtime };
 }
