@@ -2,8 +2,6 @@ import { assert } from 'chai';
 import { codexRuntime, codexDirectory, runtimeNetworkEnvironment } from '../../src/modules/codex/runtime';
 import { codexSettingsListeners, publishModels } from '../../src/modules/codex/settings';
 import { maskAccountEmail } from '../../src/components/codexCardHeader';
-import { cardDataMap } from '../../src/components/common';
-import { ProviderCard } from '../../src/components/providerCard';
 import { openDialog } from '../../src/modules/modelDialog';
 import { CODEX_PROVIDER_ID } from '../../src/modules/codex/policy';
 import { CodexRpc } from '../../src/modules/codex/protocol';
@@ -48,33 +46,6 @@ describe('Codex in isolated Zotero', function () {
     assert.equal(Services.prefs.getIntPref('network.proxy.type'), 5);
     const network = await runtimeNetworkEnvironment();
     assert.isTrue(!network.HTTPS_PROXY || /^(https?|socks5h|socks4a):\/\//.test(network.HTTPS_PROXY));
-  });
-
-  it('changes a regular provider model through the displayed name and keeps its enabled state', function () {
-    const doc = Zotero.getMainWindow().document.implementation.createHTMLDocument();
-    let chooseModel: ((id: string, name: string) => void) | undefined;
-    const card = ProviderCard({
-      doc,
-      providerId: 'openai',
-      providerName: 'OpenAI',
-      iconUrl: '',
-      envKeys: [],
-      envValues: {},
-      isCustom: false,
-      models: [{ id: 'old', name: 'Old model', enabled: false }],
-      onAddModel: (select) => {
-        chooseModel = select;
-      },
-    }) as HTMLElement;
-    const name = card.querySelector<HTMLButtonElement>('button.model-row-name')!;
-    assert.equal(name.textContent, 'Old model');
-    assert.isNull(card.querySelector('.model-card-list input[type="text"]'));
-    name.click();
-    assert.isFunction(chooseModel);
-    chooseModel!('new', 'New model');
-    assert.equal(name.textContent, 'New model');
-    assert.deepEqual(cardDataMap.get(card)!().models, [{ id: 'new', name: 'New model', enabled: false }]);
-    assert.include(card.querySelector('input[type="checkbox"]')!.getAttribute('aria-label'), 'New model');
   });
 
   it('reveals subscription cards from the header and keeps app settings folded by default', async function () {

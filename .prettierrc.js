@@ -1,6 +1,6 @@
 // 配置几个常用的就可以
 export default {
-  plugins: ['prettier-plugin-tailwindcss'],
+  plugins: ['prettier-plugin-svelte', 'prettier-plugin-tailwindcss'],
   // 一行最多多少个字符
   printWidth: 150,
   // 指定每个缩进级别的空格数

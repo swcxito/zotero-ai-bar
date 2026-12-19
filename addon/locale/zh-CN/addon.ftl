@@ -84,6 +84,10 @@ model-dialog-chatgpt-connected = 已连接
 model-dialog-connect-options = 更多连接选项
 model-dialog-connect-claude-code = 连接 Claude Code
 model-dialog-connect-agy = 连接 Antigravity
+model-dialog-provider-name = 提供商名称
+model-dialog-base-url = 接口地址
+model-dialog-remove-provider = 移除提供商
+model-dialog-close-picker = 关闭
 model-dialog-model-label = 模型
 
 # Codex 订阅

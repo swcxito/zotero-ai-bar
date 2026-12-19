@@ -84,6 +84,10 @@ model-dialog-chatgpt-connected = Connected
 model-dialog-connect-options = More connection options
 model-dialog-connect-claude-code = Connect Claude Code
 model-dialog-connect-agy = Connect Antigravity
+model-dialog-provider-name = Provider name
+model-dialog-base-url = Base URL
+model-dialog-remove-provider = Remove provider
+model-dialog-close-picker = Close
 model-dialog-model-label = Model
 
 # Codex subscription

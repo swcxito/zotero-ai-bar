@@ -10,11 +10,8 @@ export interface ManagedModelDialog<TWindow extends object = Window> {
 /**
  * Coordinates open model-dialog windows across normal closes and plugin reloads.
  *
- * `ztoolkit.unregisterAll()` removes every DOM element created with
- * `ztoolkit.UI.createElement()` (including every ProviderCard and CardModelRow).
- * Closing and saving active dialogs *before* `unregisterAll()` prevents a reload
- * from stripping the cards out of the DOM and letting a later `unload` persist
- * an empty provider configuration.
+ * Save the mounted Svelte draft before closing the window. During shutdown
+ * the unload handler must only dispose the view, never save it a second time.
  */
 export class ModelDialogLifecycle<TWindow extends object = Window> {
   private readonly windows = new Set<TWindow>();

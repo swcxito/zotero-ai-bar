@@ -1,3 +1,4 @@
+import { sveltePlugin } from './scripts/svelte-plugin';
 import { installWebGlobals } from './src/utils/installWebGlobals';
 import { defineConfig } from 'zotero-plugin-scaffold';
 import stylePlugin from 'esbuild-style-plugin';
@@ -54,6 +55,17 @@ export default defineConfig({
         banner: {
           js: `(${installWebGlobals.toString()})(globalThis, typeof Zotero !== 'undefined' ? Zotero.getMainWindow?.() : undefined);`,
         },
+      },
+      {
+        entryPoints: ['src/ui/modelDialog/index.ts'],
+        outfile: '.scaffold/build/addon/content/scripts/modelDialog.js',
+        bundle: true,
+        platform: 'browser',
+        format: 'iife',
+        target: 'firefox115',
+        minify: process.env.NODE_ENV === 'production',
+        define: { 'process.env.NODE_ENV': '"production"' },
+        plugins: [sveltePlugin],
       },
       // CSS bundle with Tailwind
       {
