@@ -476,6 +476,7 @@ export function registerMainWindowSidePane(win: _ZoteroTypes.MainWindow): void {
   injectCSS(inputShadow, `../zoteroAIBar.css`);
   injectCSS(inputShadow, 'skins.css');
   const sharedInput = InputArea(doc, GLOBAL_AGENT_SESSION_ID, {
+    messageDeck: deck,
     sessionKind: 'global-agent',
     chatModeAdjustable: false,
     allowScreenshot: true,

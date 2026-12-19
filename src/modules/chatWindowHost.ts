@@ -315,6 +315,7 @@ export function ensureChatWindowUI(doc: Document) {
   inputHost.classList.add('zaibar-window-shared-input');
   inputHost.style.cssText = 'min-width:0;width:100%;max-width:100%;box-sizing:border-box;';
   const sharedInput = InputArea(doc, GLOBAL_AGENT_SESSION_ID, {
+    messageDeck: deck,
     sessionKind: 'global-agent',
     chatModeAdjustable: false,
     allowScreenshot: true,

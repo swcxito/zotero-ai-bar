@@ -71,6 +71,7 @@ export function InputArea(
   doc: Document,
   sectionId: string,
   opts?: {
+    messageDeck?: Pick<HTMLElement, 'style'>;
     onRenderUserBubble?: (bubble: HTMLElement, text: string, sessionId: string) => Promise<void> | void;
     sourceLabel?: string;
     sourceTabId?: string;
@@ -519,16 +520,43 @@ export function InputArea(
   // ─────────────────────────────────────────────────────────────────────────
   // Helper: auto-resize textarea height
   // ─────────────────────────────────────────────────────────────────────────
+  // Measure independently so shrinking never resets an in-flight transition.
+  let measuredWidth = 0;
+  let emptyHeight = 0;
   function autoResize() {
-    textarea.style.height = 'auto';
-    // InputArea is assembled before it is attached to the shadow root. An
-    // unattached textarea reports a zero scrollHeight; persisting that as an
-    // inline height leaves an almost unclickable input with a displaced
-    // placeholder. Leave the row-sized native height in place until layout is
-    // available.
-    if (!textarea.isConnected || textarea.scrollHeight <= 0) return;
-    textarea.style.height = Math.min(textarea.scrollHeight, 112) + 'px'; // 112 ≈ 7rem
+    if (!textarea.isConnected || !textarea.offsetWidth) return;
+    const probe = textarea.cloneNode(false) as HTMLTextAreaElement;
+    probe.removeAttribute('placeholder');
+    probe.style.cssText += `;position:absolute;visibility:hidden;transition:none;height:auto;overflow:hidden;width:${textarea.getBoundingClientRect().width}px`;
+    probe.value = '';
+    inputRow.appendChild(probe);
+    emptyHeight = probe.scrollHeight;
+    probe.value = textarea.value;
+    const height = Math.min(probe.scrollHeight, 112);
+    probe.remove();
+    if (height) textarea.style.height = `${height}px`;
   }
+
+  // The card content box includes both the animated preview strip and the
+  // input row, excluding the card's padding and border.
+  const ResizeObserverCtor = (doc.defaultView as any)?.ResizeObserver as typeof ResizeObserver | undefined;
+  const inputObserver =
+    ResizeObserverCtor &&
+    new ResizeObserverCtor((entries) => {
+      const width = textarea.getBoundingClientRect().width;
+      if (!width) return;
+      if (width !== measuredWidth) {
+        measuredWidth = width;
+        autoResize();
+      }
+      const card = entries.find((entry) => entry.target === container);
+      if (!card) return;
+      const baseline = Math.max(emptyHeight, sendBtn.getBoundingClientRect().height);
+      const growth = Math.max(0, card.contentRect.height - baseline);
+      opts?.messageDeck?.style.setProperty('--chat-input-growth', `${growth}px`);
+    });
+  inputObserver?.observe(container);
+  inputObserver?.observe(textarea);
 
   function resizeAfterMount() {
     const view = doc.defaultView;
@@ -674,7 +702,7 @@ export function InputArea(
     // Clear textarea and reset height
     textarea.value = '';
     persistTextDraft();
-    textarea.style.height = 'auto';
+    autoResize();
     updateSendBtnState();
 
     // Kick off the request
@@ -891,6 +919,8 @@ export function InputArea(
       disposed = true;
       persistTextDraft();
       cancelHintHide();
+      inputObserver?.disconnect();
+      opts?.messageDeck?.style.removeProperty('--chat-input-growth');
       if (resizeFrame !== undefined) doc.defaultView?.cancelAnimationFrame(resizeFrame);
       streamingBySession.clear();
       disposeMenusWithin(wrapper);
