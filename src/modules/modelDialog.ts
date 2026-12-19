@@ -32,7 +32,7 @@ import {
   filterGoogleEnvKeys,
   migrateGoogleEnvValues,
 } from '../utils/providers';
-import { analyzeModelName, getModelIconPath } from '../utils/modelAnalyzer';
+import { analyzeModelName } from '../utils/modelAnalyzer';
 import { CODEX_PROVIDER_ID } from './codex/policy';
 import { publishModels, disconnectCodex, codexSettingsListeners } from './codex/settings';
 import { codexRuntime } from './codex/runtime';
@@ -41,9 +41,8 @@ import { createClaudeCodeSettings, claudeCodeHeadDetailsBlock } from './claudeCo
 import { CLAUDE_CODE_PROVIDER_ID } from './claudeCode/protocol';
 import { createAgySettings, agyHeadDetailsBlock } from './agy/settings';
 import { AGY_PROVIDER_ID } from './agy/protocol';
-import { IconView } from '../components/iconView';
+import { windowServices } from '../components/windowServices';
 import { codexHeadDetailsBlock, CODEX_HEAD_DETAILS_CLASS } from '../components/codexCardHeader';
-import { Icons, ModelIcons } from '../components/common';
 import { isWindowAlive } from '../utils/window';
 import { ModelDialogLifecycle, type ManagedModelDialog } from '../utils/modelDialogLifecycle';
 import type { SubscriptionConnectKey } from '../utils/subscriptionConnectState';
@@ -166,17 +165,13 @@ class ModelDialog implements ManagedModelDialog<Window> {
       })
       .catch((error) => ztoolkit.log('[modelDialog] Using local catalog', error));
     const props: DialogProps = {
-      t: getString,
+      ...windowServices,
       initial: Object.keys(v2.addedProviders)
         .filter((id) => !subscriptionIds.includes(id))
         .map((id) => this.providerDraft(id)),
       subscriptions: this.createSubscriptions(),
       apps: this.apps,
       fallbackIcon: resolveProviderIcon,
-      icon: (target, key) => {
-        const markup = Object.hasOwn(Icons, key) ? Icons[key as keyof typeof Icons] : getModelIconPath(key);
-        if (markup && markup !== ModelIcons.custom) ztoolkit.UI.appendElement(IconView({ iconMarkup: markup }), target);
-      },
       providers: () =>
         Object.entries(this.activeProviders)
           .map(([id, p]) => ({ id, name: p.name, iconUrl: getModelsDevLogoUrl(id) }))

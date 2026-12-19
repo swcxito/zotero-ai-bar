@@ -1,4 +1,4 @@
-import type { FluentMessageId } from '../../../typings/i10n';
+import type { WindowServices } from '../shared/contract';
 import type { SubscriptionConnectKey, SubscriptionConnectStatus } from '../../utils/subscriptionConnectState';
 
 export interface ModelRow {
@@ -42,8 +42,7 @@ export interface Choice {
   family?: string;
 }
 
-export interface DialogProps {
-  t: (id: FluentMessageId) => string;
+export interface DialogProps extends WindowServices {
   initial: ProviderDraft[];
   subscriptions: Subscription[];
   apps: HTMLElement;
@@ -51,7 +50,6 @@ export interface DialogProps {
   models: (id: string) => Promise<Choice[]>;
   create: (id?: string) => Promise<ProviderDraft>;
   fallbackIcon: (id: string) => string;
-  icon: (target: HTMLElement, key: string) => void;
   connect: (key: SubscriptionConnectKey) => void;
   enableModel: (providerId: string, id: string, enabled: boolean) => void;
 }

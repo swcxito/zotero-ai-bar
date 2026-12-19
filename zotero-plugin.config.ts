@@ -57,8 +57,11 @@ export default defineConfig({
         },
       },
       {
-        entryPoints: ['src/ui/modelDialog/index.ts'],
-        outfile: '.scaffold/build/addon/content/scripts/modelDialog.js',
+        entryPoints: {
+          modelDialog: 'src/ui/modelDialog/index.ts',
+          promptEditor: 'src/ui/promptEditor/index.ts',
+        },
+        outdir: '.scaffold/build/addon/content/scripts',
         bundle: true,
         platform: 'browser',
         format: 'iife',

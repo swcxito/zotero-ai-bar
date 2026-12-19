@@ -83,6 +83,11 @@ pref-prompteditor-button-cancel = 取消
 pref-prompteditor-button-save = 保存
 pref-prompteditor-button-add = 添加提示词
 pref-prompteditor-empty-state = 暂无自定义提示词。
+pref-prompteditor-new = 新提示词
+pref-prompteditor-untitled = 未命名提示词
+pref-prompteditor-no-description = 暂无说明
+pref-prompteditor-delete = 删除提示词
+pref-prompteditor-drag = 拖动排序
 
 pref-context-rounds = 上下文保留轮数
 pref-context-rounds-desc = Agent模式不生效

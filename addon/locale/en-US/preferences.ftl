@@ -83,6 +83,11 @@ pref-prompteditor-button-cancel = Cancel
 pref-prompteditor-button-save = Save
 pref-prompteditor-button-add = Add Prompt
 pref-prompteditor-empty-state = No custom prompts yet.
+pref-prompteditor-new = New Prompt
+pref-prompteditor-untitled = Untitled Prompt
+pref-prompteditor-no-description = No description
+pref-prompteditor-delete = Delete prompt
+pref-prompteditor-drag = Drag to reorder
 
 pref-context-rounds = Context History Rounds
 pref-context-rounds-desc = Not used in Agent mode

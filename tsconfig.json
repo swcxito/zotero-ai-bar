@@ -1,5 +1,5 @@
 {
   "extends": "zotero-types/entries/sandbox/",
   "include": ["src", "typings", "dev_ref/examples.ts"],
-  "exclude": ["build", "addon", "src/ui/modelDialog/index.ts"]
+  "exclude": ["build", "addon", "src/ui/*/index.ts", "src/ui/shared/mountWindow.ts"]
 }

@@ -3,7 +3,7 @@ import { registerPrefsScripts } from './modules/preferenceScript';
 import { createZToolkit } from './utils/ztoolkit';
 import { registerAIBarStyleSheet, registerKaTeXFontSheet, registerReaderInitializer, unregisterReaderInitializer } from './modules/readerBarPopup';
 import { closeModelDialogsForShutdown, onModelDialogLoad } from './modules/modelDialog';
-import { onPromptEditorLoad } from './modules/promptEditor';
+import { closePromptEditorForShutdown, onPromptEditorLoad } from './modules/promptEditor';
 import { getPref, setPref, registerPrefs } from './utils/prefs';
 import { ensureChatWindowReady } from './utils/window';
 import { registerChatToolbarButton, registerMainWindowSidePane, unregisterMainWindowSidePane } from './modules/mainWindowSidePane';
@@ -165,6 +165,7 @@ async function onMainWindowLoad(win: _ZoteroTypes.MainWindow): Promise<void> {
 }
 
 async function onMainWindowUnload(win: Window): Promise<void> {
+  closePromptEditorForShutdown();
   await closeModelDialogsForShutdown(false);
   ztoolkit.unregisterAll();
   unregisterMainWindowSidePane(win);
@@ -173,6 +174,7 @@ async function onMainWindowUnload(win: Window): Promise<void> {
 }
 
 async function onShutdown(): Promise<void> {
+  closePromptEditorForShutdown();
   await closeModelDialogsForShutdown(true);
   stopWebDavAutoSync();
   stopChatSkinSync();

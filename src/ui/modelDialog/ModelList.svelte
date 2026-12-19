@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { DialogProps, ModelRow, Subscription } from './contract';
-  import { BUTTON_VARIANTS } from '../../components/buttons/buttonVariants';
+  import InlineButton from '../shared/InlineButton.svelte';
+  import IconButton from '../shared/IconButton.svelte';
   let {
     models,
     t,
@@ -39,13 +40,13 @@
       />
       <div class="relative flex min-w-0 flex-1 items-center">
         {#if edit}
-          <button
-            type="button"
+          <IconButton
+            {icon}
+            name="QuickInput"
             class="mr-2 inline-flex shrink-0 items-center justify-center rounded-md p-1.5 text-gray-400 transition-all duration-200 hover:bg-white hover:text-rose-400 dark:hover:bg-zinc-700"
-            title={t('model-dialog-browse-model')}
+            label={t('model-dialog-browse-model')}
             onclick={() => edit?.(row)}
-            use:icon={'QuickInput'}
-          ></button>
+          />
           <button
             type="button"
             class="model-row-name min-w-0 flex-1 truncate text-left text-sm font-semibold hover:underline"
@@ -58,25 +59,23 @@
         {/if}
       </div>
       {#if edit}
-        <button
-          type="button"
+        <IconButton
+          {icon}
+          name="Delete"
           class="inline-flex shrink-0 items-center justify-center rounded-lg p-2 text-gray-300 transition-all duration-200 hover:text-red-500"
-          title={t('model-dialog-delete-model')}
+          label={t('model-dialog-delete-model')}
           onclick={() => models.splice(models.indexOf(row), 1)}
-          use:icon={'Delete'}
-        ></button>
+        />
       {/if}
     </div>
   {/each}
-  <button
-    type="button"
-    class={BUTTON_VARIANTS.inline.join(' ')}
+  <InlineButton
+    {icon}
+    name={edit ? 'Add' : 'Redo'}
+    label={t(edit ? 'model-dialog-add-model' : 'codex-refresh-models')}
     disabled={subscription?.busy}
     id={subscription ? subscription.key + '-refresh-models' : undefined}
     onclick={() => (edit ? edit() : subscription?.refresh())}
-  >
-    <span class="inline-flex" use:icon={edit ? 'Add' : 'Redo'}></span>
-    <span class="inline-button-label">{t(edit ? 'model-dialog-add-model' : 'codex-refresh-models')}</span>
-  </button>
+  />
   {#if apps}<section class="contents" use:attach={apps}></section>{/if}
 </div>

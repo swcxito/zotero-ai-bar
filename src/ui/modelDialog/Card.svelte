@@ -1,6 +1,7 @@
 <script lang="ts">
   import { flushSync, untrack } from 'svelte';
   import ModelList from './ModelList.svelte';
+  import IconButton from '../shared/IconButton.svelte';
   import type { DialogProps, ProviderDraft, Subscription, ModelRow } from './contract';
   let {
     card,
@@ -67,13 +68,13 @@
       {/if}
       <div class="flex shrink-0 items-center gap-1">
         {#if remove}
-          <button
-            type="button"
+          <IconButton
+            {icon}
+            name="Delete"
             class="inline-flex items-center justify-center rounded-lg p-2 text-zinc-500 transition-colors duration-200 hover:bg-white/50 hover:text-red-600 dark:hover:bg-red-950"
             onclick={remove}
-            title={t('model-dialog-remove-provider')}
-            use:icon={'Delete'}
-          ></button>
+            label={t('model-dialog-remove-provider')}
+          />
         {/if}
         <button
           class="provider-card-collapse inline-flex items-center justify-center rounded-lg p-2 text-zinc-500 transition-all duration-200 hover:bg-white/50 hover:text-black dark:hover:bg-zinc-800 dark:hover:text-white"
