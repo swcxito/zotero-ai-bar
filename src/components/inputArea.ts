@@ -32,10 +32,12 @@ import type { ChatSessionKind } from '../modules/chatWorkspace';
 
 import { startCaptureMode } from '../modules/capture';
 import { getReaderByTabId } from '../modules/tabObserver';
-import { setSendBtnEnabled, setSendButtonMode } from './buttons/sendButton';
+import { getChatUI } from './chatRuntime';
+import { windowServices } from './windowServices';
 import { checkModelSupportsImage, getActiveModelContextLimit, promptModelImageUnsupported } from '../utils/providers';
 import { createContextRingIndicator } from './contextRing';
 import { contextTokenInfo, type ContextTokenInfo } from '../utils/tokenUsage';
+import { disposeChatMessage } from './chatBox';
 import { createUserMessageBubble } from './userBubble';
 import { readChatTextDraft, writeChatTextDraft } from '../utils/chatDraft';
 import { applyChatInputFontSize } from '../utils/chatFontSize';
@@ -113,154 +115,6 @@ export function InputArea(
     () => captureSourceTabId
   );
 
-  // ── input row ─────────────────────────────────────────────────────────────
-  const container = doc.createElement('div');
-  container.classList.add(
-    'input-area',
-    'w-full',
-    'flex',
-    'flex-col',
-    'bg-white',
-    'dark:bg-neutral-900',
-    'px-1.5',
-    'py-1.5',
-    'rounded-2xl',
-    'border',
-    'border-slate-200',
-    'dark:border-neutral-700',
-    'shadow-sm',
-    'focus-within:border-rose-300',
-    'dark:focus-within:border-rose-900',
-    'transition-all',
-    'duration-300'
-  );
-  // The input surface forms an opaque foreground layer. The selection hint
-  // slides underneath this layer when dismissed instead of fading in front
-  // of the input controls.
-  container.style.position = 'relative';
-  container.style.zIndex = '2';
-
-  // ── selection hint bar ────────────────────────────────────────────────────
-  // A light strip that merges with the top of the input box into one rounded
-  // shape: it expands when text is selected in the reader (driven by
-  // refreshSelectionHints) and collapses when the selection is cleared.
-  // While expanded, the strip provides the shape's top rounded corners and
-  // the input box drops its own top edge/corners (restored on collapse).
-  const hintBar = doc.createElement('div');
-  hintBar.classList.add(
-    'selection-hint-bar',
-    'w-full',
-    'flex',
-    'items-center',
-    'gap-1.5',
-    'flex-shrink-0',
-    'px-2.5',
-    'rounded-t-2xl',
-    'bg-slate-100',
-    'dark:bg-neutral-800',
-    'border',
-    'border-slate-200',
-    'dark:border-neutral-700',
-    'text-xs',
-    'text-slate-500',
-    'dark:text-neutral-400',
-    'select-none',
-    'transition-all',
-    'duration-300',
-    'ease-in-out'
-  );
-  // Keep the hint out of normal flow so selection changes never resize the
-  // shared input host (and therefore never push or pull the message viewport).
-  hintBar.style.position = 'absolute';
-  hintBar.style.left = '0';
-  hintBar.style.top = '0';
-  hintBar.style.zIndex = '1';
-  hintBar.style.height = '28px';
-  hintBar.style.minHeight = '28px';
-  hintBar.style.opacity = '0';
-  hintBar.style.visibility = 'hidden';
-  hintBar.style.overflow = 'hidden';
-  hintBar.style.borderWidth = '1px 1px 0 1px';
-  hintBar.style.pointerEvents = 'none';
-  hintBar.style.transform = 'translateY(0)';
-  hintBar.style.transition = 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)';
-
-  const hintIcon = ztoolkit.UI.createElement(doc, 'span', IconView({ iconMarkup: Icons.Quote, sizeRem: 0.75 })) as HTMLElement;
-  hintIcon.classList.add('flex-shrink-0', 'opacity-70');
-  hintBar.appendChild(hintIcon);
-
-  const hintText = doc.createElement('span');
-  hintText.classList.add('selection-hint-text', 'flex-1', 'min-w-0', 'truncate');
-  hintBar.appendChild(hintText);
-
-  let hintAnimationSequence = 0;
-  let hintTimer: number | undefined;
-  let finishHintHide: (() => void) | undefined;
-
-  function cancelHintHide() {
-    if (hintTimer !== undefined) doc.defaultView?.clearTimeout(hintTimer);
-    hintTimer = undefined;
-    if (finishHintHide) hintBar.removeEventListener('transitionend', finishHintHide);
-    finishHintHide = undefined;
-  }
-
-  function showSelectionHint(text: string) {
-    if (disposed) return;
-    cancelHintHide();
-    const oneLine = text.replace(/\s+/g, ' ').trim();
-    if (!oneLine) return;
-    hintText.textContent = `“${oneLine}”`;
-    hintBar.title = oneLine;
-    hintAnimationSequence += 1;
-    hintBar.style.visibility = 'visible';
-    hintBar.style.opacity = '1';
-    hintBar.style.transform = 'translateY(-100%)';
-    wrapper.dataset.selectionHintVisible = 'true';
-    // The floating hint owns the merged shape's top outline. Keep the input
-    // height stable by replacing the top border with padding. A transparent
-    // border leaves diagonal gaps where it joins the two side borders.
-    container.style.borderTopWidth = '0';
-    container.style.paddingTop = 'calc(0.375rem + 1px)';
-    container.style.borderTopLeftRadius = '0';
-    container.style.borderTopRightRadius = '0';
-  }
-
-  function hideSelectionHint() {
-    if (disposed) return;
-    cancelHintHide();
-    const sequence = ++hintAnimationSequence;
-    hintBar.style.transform = 'translateY(0)';
-    wrapper.dataset.selectionHintVisible = 'false';
-    // Restore the top border and its matching padding together so the input
-    // height stays constant while the floating bar slides underneath.
-    container.style.borderTopWidth = '';
-    container.style.paddingTop = '';
-    container.style.borderTopLeftRadius = '';
-    container.style.borderTopRightRadius = '';
-
-    const finishHide = () => {
-      if (sequence !== hintAnimationSequence || hintBar.style.transform !== 'translateY(0)') return;
-      cancelHintHide();
-      hintBar.style.opacity = '0';
-      hintBar.style.visibility = 'hidden';
-    };
-    finishHintHide = finishHide;
-    hintBar.addEventListener('transitionend', finishHide, { once: true });
-    hintTimer = doc.defaultView?.setTimeout(finishHide, 260);
-  }
-
-  function updateSelectionHint(text?: string, selectedTabId?: string) {
-    if (allowSelectionHint && text && selectedTabId === sourceTabId) {
-      showSelectionHint(text);
-    } else {
-      hideSelectionHint();
-    }
-  }
-
-  // ── chat mode selector button (left) ──────────────────────────────────────
-  // Replaces the old full-text toggle. Three modes: normal / full-text / agent.
-  // UI mirrors the thinking-effort button (click-open dropdown) but the popup
-  // is left-aligned and each item shows an icon + label.
   let session = addon.chatManager.getOrCreateSession({
     sessionId: activeSectionId,
     kind: sessionKind,
@@ -276,108 +130,6 @@ export function InputArea(
   };
   const chatModeLabel = (mode: string) => getString(`chat-mode-${mode}` as any);
 
-  // Lives in the status row below the input card, shown as icon + label text.
-  // Status row controls share `.input-status-btn` (hover/open highlight in
-  // zoteroAIBar.css and skins.css), matching the model selector.
-  const chatModeBtn = doc.createElement('button');
-  chatModeBtn.title = getString('input-chat-mode-tooltip');
-  chatModeBtn.classList.add(
-    'input-chat-mode-btn',
-    'input-status-btn',
-    'flex',
-    'items-center',
-    'gap-1',
-    'px-1.5',
-    'py-0.5',
-    'rounded-md',
-    'text-xs',
-    'transition-colors',
-    'text-slate-500',
-    'dark:text-neutral-400',
-    'flex-shrink-0'
-  );
-  chatModeBtn.style.position = 'relative';
-
-  function updateChatModeBtnAppearance() {
-    const mode = session.effectiveChatMode;
-    chatModeBtn.innerHTML = '';
-    chatModeBtn.appendChild(ztoolkit.UI.createElement(doc, 'span', IconView({ iconMarkup: chatModeIconMap[mode], sizeRem: 0.875 })));
-    const label = doc.createElement('span');
-    label.textContent = chatModeLabel(mode);
-    chatModeBtn.appendChild(label);
-    chatModeBtn.title = chatModeAdjustable ? getString('input-chat-mode-tooltip') : getString('chat-mode-fixed');
-    chatModeBtn.removeAttribute('aria-disabled');
-    chatModeBtn.setAttribute('aria-haspopup', 'menu');
-    chatModeBtn.tabIndex = 0;
-    chatModeBtn.classList.remove('cursor-default');
-
-    if (mode !== 'normal') {
-      chatModeBtn.classList.remove('text-slate-500', 'dark:text-neutral-400');
-      chatModeBtn.classList.add('text-rose-500', 'dark:text-rose-400');
-    } else {
-      chatModeBtn.classList.remove('text-rose-500', 'dark:text-rose-400');
-      chatModeBtn.classList.add('text-slate-500', 'dark:text-neutral-400');
-    }
-  }
-  updateChatModeBtnAppearance();
-
-  // ── screenshot button (left) ──────────────────────────────────────────
-  const screenshotBtn = doc.createElement('button');
-  screenshotBtn.title = getString('input-screenshot-tooltip');
-  screenshotBtn.classList.add(
-    'input-screenshot-btn',
-    'flex',
-    'items-center',
-    'justify-center',
-    'w-8',
-    'h-8',
-    'rounded-lg',
-    'hover:bg-slate-100',
-    'dark:hover:bg-neutral-800',
-    'text-slate-400',
-    'dark:text-neutral-500',
-    'hover:text-rose-500',
-    'transition-colors',
-    'flex-shrink-0'
-  );
-  screenshotBtn.appendChild(ztoolkit.UI.createElement(doc, 'span', IconView({ iconMarkup: Icons.Screenshot, sizeRem: 1 })));
-
-  // ── textarea ──────────────────────────────────────────────────────────────
-  const textarea = doc.createElement('textarea') as HTMLTextAreaElement;
-  textarea.rows = 1;
-  textarea.placeholder = getString('reader-bar-ask-placeholder');
-  textarea.classList.add(
-    'flex-1',
-    'min-w-0',
-    'bg-transparent',
-    'border-none',
-    'outline-none',
-    'text-slate-900',
-    'dark:text-white',
-    'placeholder-slate-400',
-    'dark:placeholder-neutral-600',
-    'resize-none',
-    'text-sm',
-    // Whole-pixel line height: a fractional one leaves a sub-pixel overflow
-    // after autoResize and shows a scrollbar. One line + py-1 = 32px, the
-    // height of the screenshot and send buttons.
-    'leading-6',
-    'py-1',
-    'px-1',
-    'overflow-y-auto'
-  );
-  // Zotero 8's global key handler only recognises text inputs and
-  // [contenteditable="true"] as editable targets. Keep the native textarea,
-  // but add the marker so reader shortcuts never consume typed characters.
-  textarea.setAttribute('contenteditable', 'true');
-  // max-height approximately 5 lines, overflow scrolls
-  textarea.style.maxHeight = '7rem';
-  applyChatInputFontSize(wrapper);
-
-  // ── model selector (status row, right) ────────────────────────────────────
-  // Reuses the ModelInfo component from the reader popup in its inline label
-  // form. The dropdown anchors to `wrapper` via the
-  // [data-model-dropdown-container] attribute and pops upward.
   const modelInfoSpec = ModelInfo({ dropUp: true, variant: 'label' });
   const modelInfoBtn = ztoolkit.UI.createElement(doc, modelInfoSpec.tag, modelInfoSpec) as HTMLElement;
   registerModelInfoAnchor(modelInfoBtn);
@@ -420,105 +172,36 @@ export function InputArea(
     return { efforts: effortOrder, current: session.thinkingEffort, set: (e) => (session.thinkingEffort = e as typeof session.thinkingEffort) };
   }
 
-  // ── thinking effort (status row, right of the model) ──────────────────────
-  const thinkingBtn = doc.createElement('button');
-  thinkingBtn.classList.add(
-    'input-thinking-btn',
-    'input-status-btn',
-    'flex',
-    'items-center',
-    'gap-1',
-    'px-1.5',
-    'py-0.5',
-    'rounded-md',
-    'text-xs',
-    'text-slate-500',
-    'dark:text-neutral-400',
-    'transition-colors',
-    'flex-shrink-0'
-  );
-  thinkingBtn.style.position = 'relative';
-  const thinkingIcon = ztoolkit.UI.createElement(doc, 'span', IconView({ iconMarkup: Icons.Brain, sizeRem: 0.875 }));
-  thinkingIcon.setAttribute('aria-hidden', 'true');
-  const thinkingLabel = doc.createElement('span');
-  thinkingBtn.append(thinkingIcon, thinkingLabel);
+  const contextRing = createContextRingIndicator(doc, wrapper);
+  const composer = getChatUI(doc).mountComposer(wrapper, {
+    ...windowServices,
+    preview: preview.container,
+    model: modelInfoBtn,
+    ring: contextRing.element,
+    modeIcon(target, mode) {
+      ztoolkit.UI.appendElement(IconView({ iconMarkup: chatModeIconMap[mode], sizeRem: 0.875 }), target);
+    },
+  });
+  const { textarea, screenshotBtn, sendBtn, chatModeBtn, thinkingBtn } = composer.controls;
+  applyChatInputFontSize(wrapper);
+
+  function updateChatModeBtnAppearance() {
+    const mode = session.effectiveChatMode;
+    composer.setMode(mode, chatModeLabel(mode), chatModeAdjustable);
+  }
 
   function updateThinkingBtnAppearance() {
     const { efforts, current } = effortState();
-    // A model without adjustable effort (e.g. Claude Haiku) shows no control.
-    thinkingBtn.style.display = efforts.length ? '' : 'none';
-    thinkingLabel.textContent = current ? effortLabelMap[current] || current : getString('thinking-effort-default');
-    thinkingBtn.title = `${getString('input-thinking-tooltip')}: ${thinkingLabel.textContent}`;
+    composer.setEffort(current ? effortLabelMap[current] || current : getString('thinking-effort-default'), efforts.length > 0);
   }
-  updateThinkingBtnAppearance();
 
-  // ── send / stop button (right) ────────────────────────────────────────────
-  const sendBtn = doc.createElement('button') as HTMLButtonElement;
-  sendBtn.disabled = true;
-  sendBtn.dataset.mode = 'send';
-  sendBtn.style.marginLeft = '2px';
-  sendBtn.classList.add(
-    'input-send-btn',
-    'flex',
-    'items-center',
-    'justify-center',
-    'w-8',
-    'h-8',
-    'rounded-full',
-    'transition-all',
-    'bg-slate-200',
-    'dark:bg-neutral-800',
-    'text-slate-400',
-    'dark:text-neutral-600',
-    'flex-shrink-0'
-  );
-  sendBtn.appendChild(
-    ztoolkit.UI.createElement(
-      doc,
-      'span',
-      IconView({
-        iconMarkup: Icons.Send,
-        sizeRem: 1.25,
-        extraClasses: ['text-white'],
-      })
-    )
-  );
+  function updateSelectionHint(text?: string, selectedTabId?: string) {
+    if (disposed) return;
+    const hint = allowSelectionHint && selectedTabId === sourceTabId ? text?.replace(/\s+/g, ' ').trim() || '' : '';
+    wrapper.dataset.selectionHintVisible = String(!!hint);
+    composer.setHint(hint);
+  }
 
-  // Layout modeled on the Claude composer: the card holds only attachments,
-  // the text and its two direct actions; mode, model and effort sit below it.
-  container.appendChild(preview.container);
-
-  const inputRow = doc.createElement('div');
-  inputRow.classList.add('flex', 'items-end', 'gap-1');
-  inputRow.appendChild(screenshotBtn);
-  inputRow.appendChild(textarea);
-  inputRow.appendChild(sendBtn);
-
-  container.appendChild(inputRow);
-
-  // ── status row: chat mode (left) · context tokens, model, effort (right) ──
-  const statusRow = doc.createElement('div');
-  statusRow.classList.add('input-status-row', 'flex', 'items-center', 'gap-0.5', 'mt-1', 'px-1', 'min-w-0', 'select-none');
-
-  const statusSpacer = doc.createElement('div');
-  statusSpacer.classList.add('flex-1', 'min-w-0');
-
-  const contextRing = createContextRingIndicator(doc, wrapper);
-
-  statusRow.append(chatModeBtn, statusSpacer, contextRing.element, modelInfoBtn, thinkingBtn);
-
-  const disclaimer = doc.createElement('div');
-  disclaimer.classList.add('input-disclaimer', 'text-[11px]', 'leading-4', 'text-center', 'text-slate-400', 'dark:text-neutral-500', 'select-none');
-  disclaimer.textContent = getString('input-ai-disclaimer');
-
-  wrapper.appendChild(hintBar);
-  wrapper.appendChild(container);
-  wrapper.appendChild(statusRow);
-  wrapper.appendChild(disclaimer);
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // Helper: auto-resize textarea height
-  // ─────────────────────────────────────────────────────────────────────────
   function autoResize() {
     textarea.style.height = 'auto';
     // InputArea is assembled before it is attached to the shadow root. An
@@ -552,19 +235,11 @@ export function InputArea(
     const hasText = textarea.value.trim().length > 0;
     const hasImages = preview.getCount() > 0;
     const canSend = hasText || hasImages;
-    setSendBtnEnabled(sendBtn, canSend);
+    composer.setSend(sendBtn.dataset.mode === 'stop', canSend);
   }
 
   function updateScreenshotBtnState() {
-    if (!allowScreenshot || preview.isFull() || !captureSourceTabId) {
-      screenshotBtn.classList.add('opacity-40', 'cursor-not-allowed');
-      screenshotBtn.style.pointerEvents = 'none';
-      screenshotBtn.title = preview.isFull() ? getString('input-screenshot-full-tooltip') : getString('input-screenshot-tooltip');
-    } else {
-      screenshotBtn.classList.remove('opacity-40', 'cursor-not-allowed');
-      screenshotBtn.style.pointerEvents = '';
-      screenshotBtn.title = getString('input-screenshot-tooltip');
-    }
+    composer.setCapture(allowScreenshot, !!captureSourceTabId, preview.isFull());
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -667,8 +342,13 @@ export function InputArea(
     }
 
     const userBubble = createUserMessageBubble(doc, text, imageUrls, openBubbleImageViewer, selectionSnapshot.text);
-    await opts?.onRenderUserBubble?.(userBubble, text, requestContext.sessionId);
-    messageContainer.appendChild(userBubble);
+    try {
+      await opts?.onRenderUserBubble?.(userBubble, text, requestContext.sessionId);
+      if (disposed || !messageContainer.isConnected) return;
+      messageContainer.appendChild(userBubble);
+    } finally {
+      if (!userBubble.isConnected) disposeChatMessage(userBubble);
+    }
     scrollToBottom();
 
     // Clear textarea and reset height
@@ -866,23 +546,8 @@ export function InputArea(
 
   const streamingBySession = new Map<string, boolean>();
 
-  function setCapabilityVisible(button: HTMLElement, visible: boolean, animate: boolean = true) {
-    button.style.overflow = 'hidden';
-    button.style.transition = animate
-      ? 'opacity 180ms ease, transform 180ms ease, max-width 220ms ease, padding 220ms ease, margin 220ms ease'
-      : 'none';
-    button.style.opacity = visible ? '1' : '0';
-    button.style.transform = visible ? 'scale(1)' : 'scale(0.82)';
-    button.style.maxWidth = visible ? '52px' : '0';
-    button.style.paddingInline = visible ? '' : '0';
-    button.style.marginInline = visible ? '' : '-2px';
-    button.style.pointerEvents = visible && !button.classList.contains('cursor-not-allowed') ? '' : 'none';
-    button.setAttribute('aria-hidden', String(!visible));
-  }
-
   function renderSendState(isStreaming: boolean) {
-    setSendButtonMode(sendBtn, isStreaming, 1.25);
-    if (!isStreaming) updateSendBtnState();
+    composer.setSend(isStreaming, !!textarea.value.trim() || preview.getCount() > 0);
   }
 
   const inputAreaAPI: InputAreaAPI = {
@@ -890,7 +555,6 @@ export function InputArea(
       if (disposed) return;
       disposed = true;
       persistTextDraft();
-      cancelHintHide();
       if (resizeFrame !== undefined) doc.defaultView?.cancelAnimationFrame(resizeFrame);
       streamingBySession.clear();
       disposeMenusWithin(wrapper);
@@ -902,8 +566,8 @@ export function InputArea(
       }
       clipboardReaders.clear();
       preview.destroy();
+      composer.destroy();
       addon.data.sharedInputAreas.delete(wrapper);
-      hintAnimationSequence++;
     },
     setContext(context) {
       if (disposed) return;
@@ -927,10 +591,6 @@ export function InputArea(
       updateChatModeBtnAppearance();
       updateThinkingBtnAppearance();
       updateScreenshotBtnState();
-      // The mode button is permanently present in every workspace; it is not
-      // passed through setCapabilityVisible, whose width clamp would cut off
-      // its label and whose clipping would hide its dropdown.
-      setCapabilityVisible(screenshotBtn, allowScreenshot);
       updateSelectionHint(addon.data.selection.text, (addon.data.selection.currentReader as any)?.tabID);
       syncContextRing();
       renderSendState(streamingBySession.get(activeSectionId) ?? !!session.pending.userMessage);

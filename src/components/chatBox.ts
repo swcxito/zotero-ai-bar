@@ -16,15 +16,18 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
-import { Icons } from './common';
-import { getString } from '../utils/locale';
+import { getChatUI } from './chatRuntime';
+import { windowServices } from './windowServices';
+import type { MessageProps } from '../ui/chat/contract';
 import { renderedElementToPlainText } from '../utils/chatSelectionCopy';
-import { ActionButton } from './buttons/actionButton';
 
 export interface ChatBoxProps {
   doc: Document;
   isUser?: boolean;
   onRegenerate?: () => void;
+  source?: string;
+  response?: MessageProps['response'];
+  message?: Pick<MessageProps, 'text' | 'reference' | 'images' | 'openImage'>;
 }
 
 /**
@@ -41,141 +44,61 @@ function getAnswerText(messageEl: Element | null | undefined): string {
   return renderedElementToPlainText(clone);
 }
 
-export function ChatBox({ doc, isUser = false, onRegenerate }: ChatBoxProps): Element {
-  const box = ztoolkit.UI.createElement(doc, 'div', {
-    tag: 'div',
-    classList: [
-      'w-full',
-      'min-w-0',
-      'flex',
-      'animate-in',
-      'fade-in',
-      'slide-in-from-bottom-3',
-      'duration-300',
-      'flex-col',
-      ...(isUser ? ['items-end', 'min-w-[160px]', 'w-full', 'justify-end', 'self-end'] : ['items-start', 'w-full']),
-    ],
-    children: [
-      {
-        tag: 'div',
-        classList: [
-          'chat-message',
-          'min-w-0',
-          'transition-all',
-          'duration-300',
-          'w-full',
-          'text-justify',
-          'break-words',
-          ...(isUser
-            ? [
-                'px-5',
-                'py-3.5',
-                'rounded-2xl',
-                'bg-rose-500',
-                'text-white',
-                'dark:bg-rose-600',
-                'rounded-tr-none',
-                'shadow-md',
-                'shadow-rose-200/50',
-                'dark:shadow-none',
-                'text-sm',
-                'leading-relaxed',
-              ]
-            : ['pr-4', 'w-full', 'text-slate-800', 'dark:text-rose-50/90', 'text-[15px]', 'leading-relaxed', 'py-1']),
-        ],
-      },
-      //todo: add streaming indicator
-      // Actions container
-      {
-        tag: 'div',
-        classList: [
-          'chat-actions',
-          'mt-4',
-          'flex',
-          'items-center',
-          'gap-1.5',
-          ...(isUser ? ['justify-end'] : ['justify-start', 'opacity-60', 'hover:opacity-100', 'transition-opacity', 'duration-300', 'hidden']),
-        ],
-        styles: {
-          textAlign: 'justify',
-          // textJustify: "inter-ideograph",
-        },
-        children: [
-          ActionButton({
-            label: 'Copy',
-            icon: Icons.Copy,
-            title: getString('chat-copy-text'),
-            onClick: (_e, btn) => {
-              const container = btn.closest('.items-start') || btn.closest('.items-end');
-              const messageEl = container?.querySelector('.chat-message');
-              const text = getAnswerText(messageEl);
-              if (text) {
-                new ztoolkit.Clipboard().addText(text, 'text/plain').copy();
-                const span = btn.querySelector('.btn-label');
-                if (span) {
-                  const originalText = span.textContent;
-                  span.textContent = 'Copied';
-                  setTimeout(() => {
-                    span.textContent = originalText;
-                  }, 4000);
-                }
-              }
-            },
-          }),
-          ActionButton({
-            label: 'COPY MD',
-            icon: Icons.Markdown,
-            title: getString('chat-copy-markdown'),
-            onClick: (_e, btn) => {
-              const container = btn.closest('.items-start') || btn.closest('.items-end');
-              const messageEl = container?.querySelector('.chat-message');
-              const markdown = (container as HTMLElement)?.dataset?.markdown || (messageEl as HTMLElement)?.dataset?.markdown;
+const destroyMessage = new WeakMap<Node, () => void>();
 
-              const textToCopy = markdown || getAnswerText(messageEl);
+export function disposeChatMessage(node: Node) {
+  destroyMessage.get(node)?.();
+  destroyMessage.delete(node);
+}
 
-              if (textToCopy) {
-                new ztoolkit.Clipboard().addText(textToCopy, 'text/plain').copy();
-                const span = btn.querySelector('.btn-label');
-                if (span) {
-                  const originalText = span.textContent;
-                  span.textContent = 'Copied';
-                  setTimeout(() => {
-                    span.textContent = originalText;
-                  }, 4000);
-                }
-              }
-            },
-          }),
-          ...(!isUser && onRegenerate
-            ? [
-                // createActionButton({
-                //   label: "NOTE",
-                //   icon: Icons.Note,
-                //   title: getString("chat-save-as-note"),
-                //   // TODO: Add note logic
-                //   onClick: (_e, _btn) => {
-                //     // Placeholder for NOTE functionality
-                //     if (!Zotero.getMainWindow().ZoteroContextPane.activeEditor || !annotation)
-                //       return;
-                //     annotation.comment = (_btn.closest(".items-start") as HTMLElement).dataset.markdown || "";
-                //     addon.data.currentReader?._addToNote([annotation]);
-                //   }
-                // }),
-                ActionButton({
-                  label: 'Retry',
-                  icon: Icons.Redo,
-                  title: getString('chat-regenerate-response'),
-                  classList: ['retry-action'],
-                  onClick: (_e, _btn) => {
-                    if (onRegenerate) onRegenerate();
-                  },
-                }),
-              ]
-            : []),
-        ],
-      },
-    ],
-  }) as HTMLElement;
-  if (!isUser) box.dataset.chatRole = 'assistant';
+// Retry and history replay can remove bubbles independently of their session page.
+// Observe direct children only, so streaming into a message causes no extra work.
+export function watchChatMessages(container: HTMLElement) {
+  const release = (node: Node) => {
+    disposeChatMessage(node);
+    if (node.nodeType === 1 && (node as Element).classList.contains('zaibar-skin-preview')) {
+      for (const child of Array.from(node.childNodes)) disposeChatMessage(child);
+    }
+  };
+  const removed = (records: MutationRecord[]) => {
+    for (const record of records) {
+      for (const node of Array.from(record.removedNodes)) if (node && !node.isConnected) release(node);
+    }
+  };
+  const observer = new container.ownerDocument.defaultView!.MutationObserver(removed);
+  observer.observe(container, { childList: true });
+  return () => {
+    removed(observer.takeRecords());
+    observer.disconnect();
+    for (const child of Array.from(container.childNodes)) release(child);
+  };
+}
+
+export function ChatBox({ doc, isUser = false, onRegenerate, message, source, response }: ChatBoxProps): HTMLElement {
+  const box = doc.createElement('div');
+  box.className = 'flex min-w-0 flex-col duration-300 animate-in fade-in slide-in-from-bottom-3';
+  if (isUser) {
+    box.classList.add('items-end', 'min-w-[160px]', 'justify-end', 'self-end');
+    if (message) box.classList.add('max-w-[95%]', 'sm:max-w-[85%]');
+    else box.classList.add('w-full');
+  } else box.classList.add('items-start', 'w-full');
+  box.dataset.chatRole = isUser ? 'user' : 'assistant';
+  const destroy = getChatUI(doc).mountMessage(box, {
+    ...windowServices,
+    ...message,
+    user: isUser,
+    source,
+    response,
+    retry: onRegenerate,
+    copy(markdown) {
+      const content = box.querySelector<HTMLElement>('.chat-message');
+      const raw = markdown && (box.dataset.markdown || content?.dataset.markdown);
+      const text = raw || getAnswerText(content);
+      if (!text) return false;
+      new ztoolkit.Clipboard().addText(text, 'text/plain').copy();
+      return true;
+    },
+  });
+  destroyMessage.set(box, destroy);
   return box;
 }

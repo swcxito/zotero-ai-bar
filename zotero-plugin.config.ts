@@ -58,12 +58,14 @@ export default defineConfig({
       },
       {
         entryPoints: {
+          chat: 'src/ui/chat/index.ts',
           modelDialog: 'src/ui/modelDialog/index.ts',
           promptEditor: 'src/ui/promptEditor/index.ts',
         },
         outdir: '.scaffold/build/addon/content/scripts',
         bundle: true,
         platform: 'browser',
+        external: ['chrome://*'],
         format: 'iife',
         target: 'firefox115',
         minify: process.env.NODE_ENV === 'production',

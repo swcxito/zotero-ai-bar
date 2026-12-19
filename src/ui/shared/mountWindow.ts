@@ -3,9 +3,9 @@ import { flushSync, mount, unmount, type Component } from 'svelte';
 // Called from the browser entry for each window. Only the view contract crosses into the sandbox.
 export function mountWindow<Props extends Record<string, any>, Exports extends Record<string, any>>(
   component: Component<Props, Exports>,
-  props: Props
+  props: Props,
+  target = document.getElementById('root')
 ) {
-  const target = document.getElementById('root');
   if (!target) throw new Error('Missing Svelte window root');
   const app = mount(component, { target, props });
   flushSync();

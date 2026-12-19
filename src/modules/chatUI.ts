@@ -69,31 +69,18 @@ export async function renderPersistedTranscript(session: Session, container: HTM
 
   for (const turn of turns) {
     if (!isCurrentRender()) return;
+    // Wait for Markdown before mounting either bubble. A newer render may take over.
+    const html = await renderMarkdown(turn.assistantMarkdown, itemId);
+    if (!isCurrentRender()) return;
     const fragment = container.ownerDocument.createDocumentFragment();
     if (turn.userText) {
       fragment.appendChild(createUserMessageBubble(container.ownerDocument, turn.userText, [], () => undefined, turn.referenceText));
     }
-    const pop = ChatBox({ doc: container.ownerDocument, isUser: false }) as HTMLElement;
+    const pop = ChatBox({ doc: container.ownerDocument, source: turn.sourceLabel, response: 'saved' });
     setChatTranslationPreview(pop, !turn.userText ? turn.referenceText : undefined);
-    const chatMessage = pop.querySelector('.chat-message') as HTMLElement | null;
-    if (chatMessage) {
-      if (turn.sourceLabel) {
-        const sourceEl = container.ownerDocument.createElement('div');
-        sourceEl.classList.add('chat-source-label', 'text-xs', 'tracking-wider', 'font-semibold', 'text-slate-400', 'dark:text-neutral-500', 'mb-1');
-        sourceEl.textContent = `Source: ${turn.sourceLabel}`;
-        sourceEl.style.userSelect = 'none';
-        chatMessage.appendChild(sourceEl);
-      }
-      const content = container.ownerDocument.createElement('div');
-      content.classList.add('chat-message-content');
-      const html = await renderMarkdown(turn.assistantMarkdown, itemId);
-      // A newer render or conversation reset may have taken over during Markdown
-      // parsing/citation resolution. Never append either half of a stale turn.
-      if (!isCurrentRender()) return;
-      content.innerHTML = html;
-      attachMarkdownHandlers(content);
-      chatMessage.appendChild(content);
-    }
+    const content = pop.querySelector<HTMLElement>('.chat-message-content')!;
+    content.innerHTML = html;
+    attachMarkdownHandlers(content);
     pop.dataset.markdown = turn.assistantMarkdown;
     captureAssistantPreviewSnapshot(pop);
     pop.querySelector('.chat-actions')?.classList.remove('hidden');
@@ -481,67 +468,20 @@ export function onLLMStreamStartV2(session: Session) {
 
   const pop = ChatBox({
     doc,
-    isUser: false,
+    response: 'streaming',
+    source: session.pending.isNewSource ? session.sourceLabel : undefined,
     onRegenerate: () => addon.chatManager.regenerateLastResponse(session),
-  }) as HTMLElement;
+  });
   setChatTranslationPreview(pop, session.pending.translationRequest?.selectedText);
-  // pop.setAttribute("data-request-id", data.requestId);
-
-  const chatMessage = pop.querySelector('.chat-message') as HTMLElement | null;
-  if (chatMessage) {
-    const sourceLabel = session.sourceLabel;
-    const shouldShowSourceLabel = !!sourceLabel && !!session.pending.isNewSource;
-
-    if (sourceLabel) {
-      pop.dataset.sourceLabel = sourceLabel;
-    }
-
-    if (shouldShowSourceLabel) {
-      const sourceEl = doc.createElement('div');
-      sourceEl.classList.add('chat-source-label', 'text-xs', 'tracking-wider', 'font-semibold', 'text-slate-400', 'dark:text-neutral-500', 'mb-1');
-      sourceEl.textContent = `Source: ${sourceLabel}`;
-      sourceEl.style.userSelect = 'none';
-      chatMessage.appendChild(sourceEl);
-    }
-
-    const contentEl = doc.createElement('div');
-    contentEl.classList.add('chat-message-content');
-    contentEl.appendChild(createThinkingPlaceholder(doc));
-    chatMessage.appendChild(contentEl);
-    // Non-agent path: the single content element is the active text segment.
-    session.pending.currentTextSegment = contentEl;
-  }
+  if (session.sourceLabel) pop.dataset.sourceLabel = session.sourceLabel;
+  session.pending.currentTextSegment = pop.querySelector<HTMLElement>('.chat-message-content');
 
   container.appendChild(pop);
   session.pending.messagePop = pop;
   // Track the latest assistant bubble for Retry (disable on next turn, locate
   // for removal on retry).
-  session.lastAssistantPop = pop as HTMLElement;
+  session.lastAssistantPop = pop;
   maybeAutoScroll(session);
-}
-
-function createThinkingPlaceholder(doc: Document): HTMLElement {
-  const placeholder = doc.createElement('div');
-  placeholder.classList.add('zaibar-thinking-placeholder');
-  placeholder.setAttribute('role', 'status');
-  placeholder.setAttribute('aria-live', 'polite');
-
-  const label = doc.createElement('span');
-  label.classList.add('zaibar-thinking-placeholder-label');
-  label.textContent = getString('thinking-card-title');
-  placeholder.appendChild(label);
-
-  const dots = doc.createElement('span');
-  dots.classList.add('zaibar-thinking-placeholder-dots');
-  dots.setAttribute('aria-hidden', 'true');
-  for (let index = 0; index < 3; index++) {
-    const dot = doc.createElement('span');
-    dot.classList.add('zaibar-thinking-placeholder-dot');
-    dot.textContent = '•';
-    dots.appendChild(dot);
-  }
-  placeholder.appendChild(dots);
-  return placeholder;
 }
 
 function removeThinkingPlaceholder(chatMessage: HTMLElement): void {

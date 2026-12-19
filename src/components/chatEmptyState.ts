@@ -1,14 +1,8 @@
-import { config } from '../../package.json';
-import { IconView } from './iconView';
+import { getChatUI, chatContentUrl } from './chatRuntime';
+import type { ChatUI, Poem } from '../ui/chat/contract';
 import { getString } from '../utils/locale';
 import { getPref, setPref } from '../utils/prefs';
 import type { Session } from '../modules/chatManager';
-
-interface Poem {
-  text: string;
-  attribution: string;
-  sourceUrl?: string;
-}
 
 interface PoemState {
   poem?: Poem;
@@ -35,8 +29,6 @@ const REQUEST_GAP_MS = 650;
 const REQUEST_TIMEOUT_MS = 5000;
 const POEM_MORPH_MS = 260;
 const MIN_POEM_FONT_SIZE_PX = 22;
-const POEM_BREAK_MARKS = new Set(['，', ',', '。', '.', '？', '?']);
-const POEM_END_MARKS = new Set(['，', ',', '。', '.', '？', '?', '！', '!', '；', ';', '…']);
 // Count first loads and manual refreshes across global-assistant conversations in this plugin session.
 let todayRequests = 0;
 let nextRequestAt = 0;
@@ -217,7 +209,7 @@ class ChatEmptyState {
   private readonly greeting: HTMLParagraphElement;
   private readonly poemButton: HTMLButtonElement;
   private readonly poemText: HTMLSpanElement;
-  private readonly poemIcon: HTMLImageElement;
+  private readonly view: ReturnType<ChatUI['mountEmpty']>;
   private poemSegments: HTMLSpanElement[] = [];
   private poemBreaks: HTMLBRElement[] = [];
   private readonly sourceRow: HTMLDivElement;
@@ -240,49 +232,21 @@ class ChatEmptyState {
     this.root = doc.createElement('div');
     this.root.className = 'chat-empty-state';
     this.root.hidden = true;
-    this.content = doc.createElement('div');
-    this.content.className = 'chat-empty-content';
-    this.greeting = doc.createElement('p');
-    this.greeting.className = 'chat-empty-greeting';
-    this.greeting.textContent = getString('chat-empty-greeting');
-
-    this.poemButton = ztoolkit.UI.createElement(doc, 'button', {
-      namespace: 'html',
-      classList: ['chat-empty-poem'],
-      properties: { type: 'button' },
-      attributes: { 'data-zaibar-copy-ignore': 'true' },
-    }) as HTMLButtonElement;
-    this.poemText = doc.createElement('span');
-    this.poemText.className = 'chat-empty-poem-text';
-    this.poemIcon = ztoolkit.UI.createElement(
-      doc,
-      'img',
-      IconView({ iconMarkup: `chrome://${config.addonRef}/content/icons/favicon.svg`, sizeRem: 1, extraClasses: ['chat-empty-cursor'] })
-    ) as HTMLImageElement;
-    this.poemIcon.style.width = '0.7em';
-    this.poemIcon.style.height = 'auto';
-    this.poemIcon.setAttribute('aria-hidden', 'true');
-    this.poemButton.append(this.poemText);
-    this.poemButton.addEventListener('click', () => {
-      if (this.session && this.shouldShowPoem()) requestPoem(this.key, true, this.session.kind);
+    this.view = getChatUI(doc).mountEmpty(this.root, {
+      t: getString,
+      cursor: chatContentUrl + 'icons/favicon.svg',
+      launch: (url) => Zotero.launchURL(url),
+      next: () => {
+        if (this.session && this.shouldShowPoem()) requestPoem(this.key, true, this.session.kind);
+      },
     });
-
-    this.sourceRow = doc.createElement('div');
-    this.sourceRow.className = 'chat-empty-source';
-    this.sourceText = doc.createElement('span');
-    this.sourceLink = ztoolkit.UI.createElement(doc, 'a', {
-      namespace: 'html',
-      attributes: { 'data-zaibar-copy-ignore': 'true' },
-    }) as HTMLAnchorElement;
-    this.sourceLink.addEventListener('click', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      const url = this.sourceLink.href;
-      if (url) Zotero.launchURL(url);
-    });
-    this.sourceRow.append(this.sourceText, this.sourceLink);
-    this.content.append(this.greeting, this.poemButton, this.sourceRow);
-    this.root.appendChild(this.content);
+    this.content = this.root.querySelector<HTMLDivElement>('.chat-empty-content')!;
+    this.greeting = this.root.querySelector<HTMLParagraphElement>('.chat-empty-greeting')!;
+    this.poemButton = this.root.querySelector<HTMLButtonElement>('.chat-empty-poem')!;
+    this.poemText = this.root.querySelector<HTMLSpanElement>('.chat-empty-poem-text')!;
+    this.sourceRow = this.root.querySelector<HTMLDivElement>('.chat-empty-source')!;
+    this.sourceText = this.sourceRow.querySelector('span')!;
+    this.sourceLink = this.sourceRow.querySelector('a')!;
     shell.appendChild(this.root);
 
     const MutationObserverCtor = doc.defaultView?.MutationObserver;
@@ -292,51 +256,6 @@ class ChatEmptyState {
     this.resizeObserver = ResizeObserverCtor ? new ResizeObserverCtor(() => this.fitLayout(true)) : undefined;
     this.resizeObserver?.observe(this.root);
     views.add(this);
-  }
-
-  private setPoemSegments(text: string): void {
-    this.poemSegments = [];
-    this.poemBreaks = [];
-    this.poemText.replaceChildren();
-    if (!text) return;
-
-    const characters = Array.from(text);
-    let start = 0;
-    const parts: string[] = [];
-    for (let i = 0; i < characters.length - 1; i++) {
-      if (i <= start || !POEM_BREAK_MARKS.has(characters[i]) || POEM_BREAK_MARKS.has(characters[i + 1])) continue;
-      parts.push(characters.slice(start, i + 1).join(''));
-      start = i + 1;
-    }
-    parts.push(characters.slice(start).join(''));
-    const doc = this.root.ownerDocument;
-    for (let i = 0; i < parts.length; i++) {
-      const segment = doc.createElement('span');
-      segment.className = 'chat-empty-poem-segment';
-      if (i === parts.length - 1) {
-        const lastCharacters = Array.from(parts[i]);
-        let punctuationStart = lastCharacters.length;
-        while (punctuationStart > 0 && POEM_END_MARKS.has(lastCharacters[punctuationStart - 1])) punctuationStart--;
-        const body = lastCharacters.slice(0, punctuationStart);
-        segment.textContent = body.slice(0, -2).join('');
-        const ending = doc.createElement('span');
-        ending.className = 'chat-empty-poem-ending';
-        ending.textContent = body.slice(-2).join('') + lastCharacters.slice(punctuationStart).join('');
-        this.poemIcon.classList.toggle('chat-empty-cursor--overlap-punctuation', punctuationStart < lastCharacters.length);
-        ending.append(this.poemIcon);
-        segment.append(ending);
-      } else {
-        segment.textContent = parts[i];
-      }
-      this.poemSegments.push(segment);
-      this.poemText.append(segment);
-      if (i < parts.length - 1) {
-        const lineBreak = doc.createElement('br');
-        lineBreak.hidden = true;
-        this.poemBreaks.push(lineBreak);
-        this.poemText.append(lineBreak);
-      }
-    }
   }
 
   private setPoemBreaks(indices: number[]): void {
@@ -570,24 +489,14 @@ class ChatEmptyState {
   }
 
   private applyPoem(poem?: Poem): void {
-    const text = poem?.text || '';
-    if (text !== this.displayedPoemText) this.setPoemSegments(text);
+    this.view.update(poem);
+    if (this.displayedPoemText !== (poem?.text || '')) {
+      this.poemSegments = Array.from(this.poemText.querySelectorAll<HTMLSpanElement>('.chat-empty-poem-segment'));
+      this.poemBreaks = Array.from(this.poemText.querySelectorAll('br'));
+    }
     this.displayedPoemText = poem?.text || '';
     this.displayedAttribution = poem?.attribution || '';
-    const label = getString(poem ? 'chat-empty-next-poem' : 'chat-empty-retry-poem');
-    this.poemButton.title = label;
-    this.poemButton.setAttribute('aria-label', label);
     this.sourceRow.hidden = !poem?.attribution;
-    this.sourceText.hidden = !!poem?.sourceUrl;
-    this.sourceLink.hidden = !poem?.sourceUrl;
-    if (poem?.sourceUrl) {
-      this.sourceLink.href = poem.sourceUrl;
-      this.sourceLink.textContent = poem.attribution;
-      this.sourceLink.title = getString('chat-empty-open-source');
-    } else {
-      this.sourceLink.removeAttribute('href');
-      this.sourceText.textContent = poem?.attribution || '';
-    }
     this.fitLayout();
   }
 
@@ -691,6 +600,7 @@ class ChatEmptyState {
     this.observer?.disconnect();
     this.resizeObserver?.disconnect();
     views.delete(this);
+    this.view.destroy();
     this.root.remove();
   }
 }

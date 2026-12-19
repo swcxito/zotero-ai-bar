@@ -5,6 +5,7 @@ import { config } from '../../package.json';
 import { Icons } from '../components/common';
 import { IconView } from '../components/iconView';
 import { InputArea, type InputAreaAPI } from '../components/inputArea';
+import { watchChatMessages } from '../components/chatBox';
 import { createChatTurnNavigator, disposeChatTurnNavigatorHost, setChatTurnNavigatorHost } from '../components/chatTurnNavigator';
 import { mountChatEmptyState, syncChatEmptyState } from '../components/chatEmptyState';
 import { renderMarkdown } from '../utils/markdown';
@@ -147,11 +148,13 @@ function createWindowSessionPage(doc: Document, sessionId: string): HTMLElement 
   applyChatFontSize(messageContainer);
   registerChatSelectionCopyContainer(messageContainer);
 
+  const disposeMessages = watchChatMessages(messageContainer);
   const navigator = createChatTurnNavigator(doc, messageContainer);
   registerChatSkinRoot(navigator.shell);
   const disposeEmptyState = mountChatEmptyState(doc, messageContainer, navigator.shell);
   page.appendChild(navigator.shell);
   setChatTurnNavigatorHost(page, () => {
+    disposeMessages();
     disposeEmptyState();
     navigator.dispose();
   });
@@ -368,7 +371,6 @@ export function onChatWindowLoad(window: Window) {
       addon.data.sharedInputAreas.delete(sharedInput);
     }
     root?.querySelectorAll(`.${WINDOW_DECK_CLASS} > [${SESSION_ID_ATTR}]`).forEach((page) => disposeChatTurnNavigatorHost(page));
-    (root?.querySelector(`.${WINDOW_HISTORY_CLASS}`)?.firstElementChild as any)?._disposeHistory?.();
     addon.data.sidePaneBodyMap?.clear();
     if (window.arguments?.[0]?.onWindowClosed) {
       window.arguments[0].onWindowClosed(window);

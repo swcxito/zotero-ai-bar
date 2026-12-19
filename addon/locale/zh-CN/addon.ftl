@@ -36,6 +36,7 @@ reader-bar-expand-placeholder = 更多选项即将推出...
 reader-bar-ask-placeholder = 问问 AI...
 input-ai-disclaimer = 以上内容由AI生成，未必正确无误。
 input-full-text-tooltip = 附加全文
+input-send-tooltip = 发送消息
 input-stop-tooltip = 停止生成
 input-screenshot-tooltip = 截图
 input-screenshot-full-tooltip = 已达到 9 张图片上限

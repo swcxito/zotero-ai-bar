@@ -1,6 +1,6 @@
 import { sessionMessageContainer } from '../utils/chatSessionDOM';
 import { config } from '../../package.json';
-import { ChatHistoryPanel } from '../components/chatHistoryPanel';
+import { mountChatHistoryPanel } from '../components/chatHistoryPanel';
 import { resetChatEmptyState } from '../components/chatEmptyState';
 import type { InputAreaContext } from '../components/inputArea';
 import { getString } from '../utils/locale';
@@ -56,6 +56,7 @@ export function createChatHistoryController() {
   let animating = false;
   let sequence = 0;
   let currentView: HistoryView | undefined;
+  let unmountPanel: (() => void) | undefined;
   let animations: Animation[] = [];
   function stopAnimations() {
     animations.forEach((animation) => animation.cancel());
@@ -74,11 +75,13 @@ export function createChatHistoryController() {
     return true;
   }
   function disposePanel(view: HistoryView) {
-    (view.historyHost.firstElementChild as any)?._disposeHistory?.();
+    unmountPanel?.();
+    unmountPanel = undefined;
     view.historyHost.replaceChildren();
     delete view.historyHost.dataset.sessionId;
   }
   function update(session: Session, page: HTMLElement, view: HistoryView) {
+    if (currentView && currentView.historyHost !== view.historyHost) disposePanel(currentView);
     currentView = view;
     const supportsHistory = session.kind !== 'translation';
     if (!supportsHistory) visible = false;
@@ -103,26 +106,24 @@ export function createChatHistoryController() {
         const container = sessionMessageContainer(session.id);
         if (container) await renderPersistedTranscript(session, container, true);
       };
-      view.historyHost.appendChild(
-        ChatHistoryPanel(view.historyHost.ownerDocument, session, {
-          onActivate: async () => {
-            if (!isCurrentPanel()) return;
-            await render();
-            if (!isCurrentPanel()) return;
+      unmountPanel = mountChatHistoryPanel(view.historyHost, session, {
+        onActivate: async () => {
+          if (!isCurrentPanel()) return;
+          await render();
+          if (!isCurrentPanel()) return;
+          visible = false;
+          view.refresh();
+        },
+        onCurrentDeleted: async () => {
+          if (isCurrentPanel()) await render();
+        },
+        onClose: () => {
+          if (isCurrentPanel() && !animating) {
             visible = false;
             view.refresh();
-          },
-          onCurrentDeleted: async () => {
-            if (isCurrentPanel()) await render();
-          },
-          onClose: () => {
-            if (isCurrentPanel() && !animating) {
-              visible = false;
-              view.refresh();
-            }
-          },
-        })
-      );
+          }
+        },
+      });
     }
     const oldVisible = view.historyHost.dataset.visible;
     const id = ++sequence;

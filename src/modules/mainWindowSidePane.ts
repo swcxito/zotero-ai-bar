@@ -53,6 +53,7 @@ import { createChatHistoryController, workspaceSession, workspaceInputContext } 
 
 import { config } from '../../package.json';
 import { InputArea, type InputAreaAPI } from '../components/inputArea';
+import { watchChatMessages } from '../components/chatBox';
 import { createChatTurnNavigator, disposeChatTurnNavigatorHost, setChatTurnNavigatorHost } from '../components/chatTurnNavigator';
 import { mountChatEmptyState, syncChatEmptyState } from '../components/chatEmptyState';
 import { getString } from '../utils/locale';
@@ -620,7 +621,7 @@ export function unregisterMainWindowSidePane(win?: Window, options: { removeTool
     (sharedInput as HTMLElement & { _inputAreaAPI?: InputAreaAPI })._inputAreaAPI?.dispose();
     addon.data.sharedInputAreas.delete(sharedInput);
   }
-  (els.pane.querySelector(`#${HISTORY_HOST_ID}`)?.firstElementChild as any)?._disposeHistory?.();
+  sidePaneHistory.dispose();
   for (const child of Array.from(els.deck.children)) disposeChatTurnNavigatorHost(child);
   els.splitter.remove();
   els.pane.remove();
@@ -628,7 +629,6 @@ export function unregisterMainWindowSidePane(win?: Window, options: { removeTool
   addon.data.sidePaneBodyMap?.clear();
   sidePaneHistory.visible = false;
   sidePaneSkinPreviewVisible = false;
-  sidePaneHistory.dispose();
   sidePaneCollapsed = false;
   sidePaneUserWidth = DEFAULT_WIDTH;
   sidePaneRenderedWidth = DEFAULT_WIDTH;
@@ -1053,11 +1053,13 @@ function ensureSidePanePage(sessionId: string): HTMLElement {
   registerChatSkinRoot(messageContainer);
   applyChatFontSize(messageContainer);
   registerChatSelectionCopyContainer(messageContainer);
+  const disposeMessages = watchChatMessages(messageContainer);
   const navigator = createChatTurnNavigator(doc, messageContainer);
   registerChatSkinRoot(navigator.shell);
   const disposeEmptyState = mountChatEmptyState(doc, messageContainer, navigator.shell);
   shadowRoot.appendChild(navigator.shell);
   setChatTurnNavigatorHost(page, () => {
+    disposeMessages();
     disposeEmptyState();
     navigator.dispose();
   });

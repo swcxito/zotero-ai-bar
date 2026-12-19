@@ -36,6 +36,7 @@ reader-bar-expand-placeholder = More options coming soon...
 reader-bar-ask-placeholder = Ask AI...
 input-ai-disclaimer = AI-generated content may not be accurate.
 input-full-text-tooltip = Attach full text
+input-send-tooltip = Send message
 input-stop-tooltip = Stop generating
 input-screenshot-tooltip = Screenshot
 input-screenshot-full-tooltip = Image limit reached (9)

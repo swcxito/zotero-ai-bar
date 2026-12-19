@@ -155,6 +155,7 @@ export type FluentMessageId =
   | 'input-full-text-tooltip'
   | 'input-screenshot-full-tooltip'
   | 'input-screenshot-tooltip'
+  | 'input-send-tooltip'
   | 'input-stop-tooltip'
   | 'input-thinking-tooltip'
   | 'model-dialog-add-model'
