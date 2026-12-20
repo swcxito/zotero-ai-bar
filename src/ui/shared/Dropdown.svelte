@@ -144,7 +144,7 @@
           }}
         >
           {#if item.modelIcon}<span class="model-dropdown-icon-holder" aria-hidden="true"
-              ><Icon markup={item.modelIcon} size={1.2} class="model-dropdown-icon" /></span
+              ><Icon model={item.modelIcon} size={1.2} class="model-dropdown-icon" /></span
             >
           {:else if item.iconMarkup}<span class="dropdown-item-icon-text" aria-hidden="true"><Icon markup={item.iconMarkup} /></span>
           {:else if item.iconText}<span class="dropdown-item-icon-text" aria-hidden="true">{item.iconText}</span>{/if}<span>{item.label}</span>

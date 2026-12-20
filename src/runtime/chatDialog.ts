@@ -9,7 +9,7 @@ function ensureDialogStyles(doc: Document) {
   const parent = doc.head ?? doc.documentElement;
   if (!parent) return;
   const existing = new Set(Array.from(doc.querySelectorAll('link[rel="stylesheet"]')).map((link) => link.getAttribute('href')));
-  const chatCssHref = chatContentUrl + 'scripts/chat.css';
+  const chatCssHref = chatContentUrl + 'scripts/ui.css';
   const skinCssHref = chatContentUrl + 'styles/skins.css';
   const skinLink = Array.from(doc.querySelectorAll('link[rel="stylesheet"]')).find((link) => link.getAttribute('href') === skinCssHref);
 

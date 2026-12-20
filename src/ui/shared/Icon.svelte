@@ -4,16 +4,18 @@
   let {
     name,
     markup,
+    model,
     size,
     class: classes,
   }: {
     name?: string;
     markup?: string;
+    model?: string;
     size?: number;
     class?: string;
   } = $props();
 
-  const resolved = $derived(resolveIconValue({ name, markup }));
+  const resolved = $derived(resolveIconValue({ name, markup, model }));
   const sizeRem = $derived(size ?? resolved.defaultSize);
   const isSvg = $derived(!!resolved.value && resolved.value.startsWith('<svg'));
 

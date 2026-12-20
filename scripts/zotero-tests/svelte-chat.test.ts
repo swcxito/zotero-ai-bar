@@ -336,7 +336,7 @@ describe('Svelte chat views in isolated Zotero', function () {
     try {
       assert.strictEqual(ui, getChatUI(doc));
       if (!sidebar) assert.notStrictEqual(ui, getChatUI(main.document));
-      assert.isUndefined((win as any).__zaibarChatUI);
+      assert.isUndefined((win as any).__zaibarUI);
       const empty = sessionPage.shell.querySelector<HTMLElement>('.chat-empty-state')!;
       assert.isOk(empty, 'EmptyState renders inside ChatSessionPage shell');
       sessionPage.refreshEmpty();

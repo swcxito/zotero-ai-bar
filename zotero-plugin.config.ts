@@ -58,11 +58,9 @@ export default defineConfig({
       },
       {
         entryPoints: {
-          // Keep compiled preview templates out of each production window.
-          chat: process.env.NODE_ENV === 'production' ? 'src/ui/chat/index.ts' : 'src/ui/chat/development.ts',
-          modelDialog: 'src/ui/modelDialog/index.ts',
-          promptEditor: 'src/ui/promptEditor/index.ts',
-          preferences: 'src/ui/preferences/index.ts',
+          // Single browser UI bundle shared across chat, dialogs and preferences so
+          // Svelte runtime, shared components and icon tables are packaged once.
+          ui: process.env.NODE_ENV === 'production' ? 'src/ui/index.ts' : 'src/ui/development.ts',
         },
         outdir: '.scaffold/build/addon/content/scripts',
         bundle: true,

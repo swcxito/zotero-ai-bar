@@ -55,8 +55,9 @@ describe('Svelte prompt editor in isolated Zotero', function () {
     try {
       addon.data.userPrompts = [];
       await show();
-      assert.isFunction((win! as any).mountPromptEditor);
-      assert.isUndefined((win! as any).mountModelDialog);
+      assert.isUndefined((win! as any).__zaibarUI);
+      assert.isUndefined((win! as any).mountPromptEditor);
+      assert.isTrue(get(name) instanceof win!.HTMLElement);
       assert.isTrue(get(name).matches(':disabled'));
       assert.isOk(get(add + ' svg'));
       assert.include(get('#prompt-list').textContent, getString('pref-prompteditor-empty-state'));

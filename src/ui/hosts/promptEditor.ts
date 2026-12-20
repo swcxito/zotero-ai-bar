@@ -1,6 +1,6 @@
 import { config } from '../../../package.json';
 import { windowServices } from '../../runtime/windowServices';
-import type { MountPromptEditor } from '../promptEditor/contract';
+import { getBrowserUI } from '../../runtime/uiRuntime';
 import { setPref } from '../../utils/prefs';
 import { registerChatSkinRoot } from '../../utils/chatSkin';
 import { isWindowAlive } from '../../utils/window';
@@ -32,7 +32,7 @@ export function onPromptEditorLoad(win: Window) {
     registerChatSkinRoot(win.document.documentElement);
     const initial = addon.data.userPrompts ?? [];
     const original = JSON.stringify(initial);
-    const view = (win as Window & { mountPromptEditor: MountPromptEditor }).mountPromptEditor({ ...windowServices, initial });
+    const view = getBrowserUI(win.document).mountPromptEditor({ ...windowServices, initial });
     const onUnload = () => {
       current.dispose?.();
       win.arguments[0].onWindowClosed();

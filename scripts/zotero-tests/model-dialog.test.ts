@@ -82,8 +82,9 @@ describe('Svelte model settings in isolated Zotero', function () {
         addedModels: [{ providerId: 'openai', id: 'old', name: 'Old model', enabled: false }],
       } as any;
       await show();
-      assert.isFunction((win! as any).mountModelDialog);
-      assert.isUndefined((Zotero.getMainWindow() as any).mountModelDialog);
+      assert.isUndefined((win! as any).__zaibarUI);
+      assert.isUndefined((Zotero.getMainWindow() as any).__zaibarUI);
+      assert.isUndefined((win! as any).mountModelDialog);
       assert.isTrue(get(original) instanceof win!.HTMLElement);
       assert.equal(win!.getComputedStyle(get(original)).minWidth, '0px');
       const name = get(original + ' button.model-row-name');

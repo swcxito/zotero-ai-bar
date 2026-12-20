@@ -21,7 +21,7 @@ import { registerChatMessageList } from './messages';
 function sidebarRoot(host: HTMLElement) {
   registerChatSkinRoot(host);
   const root = host.attachShadow({ mode: 'open' });
-  for (const path of ['styles/katex.min.css', 'styles/atom-one.css', 'app.css', 'zoteroAIBar.css', 'scripts/chat.css', 'styles/skins.css']) {
+  for (const path of ['styles/katex.min.css', 'styles/atom-one.css', 'app.css', 'zoteroAIBar.css', 'scripts/ui.css', 'styles/skins.css']) {
     const link = host.ownerDocument.createElement('link');
     link.rel = 'stylesheet';
     link.href = chatContentUrl + path;

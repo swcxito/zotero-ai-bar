@@ -20,7 +20,7 @@ import { isConnectedNode, isUsableNode } from '../../../utils/domLife';
 import type { ModelSelectorBridge } from '../../chat/contract';
 import { setPref } from '../../../utils/prefs';
 import { saveV2Config } from '../../../utils/providers';
-import { analyzeModelName, getModelIconPath } from '../../../utils/modelAnalyzer';
+import { analyzeModelName } from '../../../utils/modelAnalyzer';
 import { openDialog } from '../modelDialog';
 
 function resolveModelDisplayName(): string {
@@ -37,7 +37,7 @@ function resolveModelDisplayName(): string {
 function readModel() {
   const modelName = resolveModelDisplayName();
   const modelAnalysis = analyzeModelName(modelName);
-  const iconPath = getModelIconPath(addon.data.userProviderConfigV2?.active?.providerId === 'codex-subscription' ? 'gpt' : modelAnalysis.family);
+  const iconPath = addon.data.userProviderConfigV2?.active?.providerId === 'codex-subscription' ? 'gpt' : modelAnalysis.family;
 
   return {
     icon: iconPath,
@@ -69,7 +69,7 @@ export const modelSelector: ModelSelectorBridge = {
         provider: config.addedProviders[m.providerId]?.name ?? m.providerId,
         id: m.id,
         name: m.name,
-        icon: getModelIconPath(m.providerId === 'codex-subscription' ? 'gpt' : m.family),
+        icon: m.providerId === 'codex-subscription' ? 'gpt' : m.family || 'custom',
         selected: config.active?.providerId === m.providerId && config.active?.modelId === m.id,
       }));
   },

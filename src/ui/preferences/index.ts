@@ -16,5 +16,3 @@ export const preferencesUI: PreferencesUI = {
     };
   },
 };
-
-Object.assign(globalThis, { __zaibarPrefsUI: preferencesUI });

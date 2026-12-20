@@ -42,11 +42,12 @@ import { CLAUDE_CODE_PROVIDER_ID } from '../../modules/claudeCode/protocol';
 import { createAgySettings, agyHeadDetails } from '../../modules/agy/settings';
 import { AGY_PROVIDER_ID } from '../../modules/agy/protocol';
 import { windowServices } from '../../runtime/windowServices';
+import { getBrowserUI } from '../../runtime/uiRuntime';
 import { maskAccountEmail } from '../../utils/maskAccountEmail';
 import { isWindowAlive } from '../../utils/window';
 import { ModelDialogLifecycle, type ManagedModelDialog } from '../../utils/modelDialogLifecycle';
 import type { SubscriptionConnectKey } from '../../utils/subscriptionConnectState';
-import type { DialogProps, DialogView, MountDialog, ProviderDraft, Subscription, RuntimeSettings, AccountDetails } from '../modelDialog/contract';
+import type { DialogProps, DialogView, ProviderDraft, Subscription, RuntimeSettings, AccountDetails } from '../modelDialog/contract';
 import type { UserProviderConfigV2, CommonProviders, AddedProvider, AddedModel } from '../../utils/providers';
 
 const subscriptionIds: readonly string[] = [CODEX_PROVIDER_ID, CLAUDE_CODE_PROVIDER_ID, AGY_PROVIDER_ID];
@@ -153,7 +154,7 @@ class ModelDialog implements ManagedModelDialog<Window> {
     await ensureCommonProviders();
     if (this.discarded || !isAddonAlive() || !isWindowAlive(this.window) || modelDialogLifecycle.isShuttingDown) return;
     const v2 = addon.data.userProviderConfigV2!;
-    const mount = (this.window as Window & { mountModelDialog: MountDialog }).mountModelDialog;
+    const mount = getBrowserUI(this.window.document).mountModelDialog;
     const live = fetchLiveProviders()
       .then((providers) => {
         if (isAddonAlive()) addon.data.liveProviders = providers;

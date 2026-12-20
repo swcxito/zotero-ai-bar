@@ -1,7 +1,20 @@
 import { Icons, ModelIcons } from '../../utils/icons';
-import { getModelIconPath } from '../../utils/modelAnalyzer';
 
 export const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+
+export function getModelIconPath(family?: string): string {
+  if (!family) return ModelIcons.custom;
+  const normalizedFamily = family.toLowerCase();
+  if (ModelIcons[normalizedFamily]) return ModelIcons[normalizedFamily];
+  if (normalizedFamily === 'o' || normalizedFamily.startsWith('o-')) return ModelIcons.gpt;
+  let lastDash = normalizedFamily.lastIndexOf('-');
+  while (lastDash > 0) {
+    const prefix = normalizedFamily.slice(0, lastDash);
+    if (ModelIcons[prefix]) return ModelIcons[prefix];
+    lastDash = normalizedFamily.lastIndexOf('-', lastDash - 1);
+  }
+  return ModelIcons.custom;
+}
 
 export const DEFAULT_ICON_SIZES: Record<string, number> = {
   CloseCircle: 0.875,
@@ -195,7 +208,14 @@ export function buildSafeSvgElement(doc: Document, markup: string): SVGElement {
   return materializeNode(doc, spec);
 }
 
-export function resolveIconValue(input: { name?: string; markup?: string }): { value?: string; defaultSize: number } {
+export function resolveIconValue(input: { name?: string; markup?: string; model?: string }): { value?: string; defaultSize: number } {
+  if (input.model !== undefined) {
+    const trimmed = input.model.trim();
+    if (trimmed.startsWith('<svg') || /^(?:chrome|resource|https?|data):/i.test(trimmed)) {
+      return { value: trimmed, defaultSize: 1 };
+    }
+    return { value: getModelIconPath(trimmed).trim(), defaultSize: 1 };
+  }
   if (input.markup !== undefined) {
     const trimmed = input.markup.trim();
     if (!trimmed) return { defaultSize: 1 };

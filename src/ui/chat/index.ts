@@ -94,5 +94,3 @@ export const chatUI: ChatUI = {
     };
   },
 };
-
-Object.assign(globalThis, { __zaibarChatUI: chatUI });

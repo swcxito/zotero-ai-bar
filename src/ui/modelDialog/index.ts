@@ -4,7 +4,7 @@ import ModelDialog from './ModelDialog.svelte';
 import type { MountDialog } from './contract';
 
 // This entry runs in the dialog's own Window. Never load Svelte into the plugin sandbox.
-const mountDialog: MountDialog = (props) => {
+export const mountModelDialog: MountDialog = (props) => {
   const { app, destroy } = mountWindow(ModelDialog, props);
   return {
     read: app.read,
@@ -12,4 +12,3 @@ const mountDialog: MountDialog = (props) => {
     destroy,
   };
 };
-Object.assign(window, { mountModelDialog: mountDialog });

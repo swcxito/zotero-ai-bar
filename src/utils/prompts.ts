@@ -16,7 +16,6 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 import { FluentMessageId } from '../../typings/i10n';
-import { Icons } from './icons';
 import { TOOL_FINAL_ANSWER_MARKER } from './toolAnswer';
 
 export const SYSTEM_PROMPT_PREFIX = `# Role
@@ -154,7 +153,7 @@ export const IMAGE_ANALYSIS_AGENT_SUFFIX = `\nIf you are unsure about content de
 export const aiBarCommands: Record<string, AIBarCommand> = {
   explain: {
     id: 'explain',
-    icon: Icons.Book,
+    icon: 'Book',
     label: 'reader-bar-explain',
     getPrompt: (targetLanguage: string) =>
       `${targetLanguage ? `\n**IMPORTANT: You must output your entire explanation in ${targetLanguage}.**\n` : ''}
@@ -183,14 +182,14 @@ Please analyze the <selected> text and choose the most appropriate explanation s
   },
   summarize: {
     id: 'summarize',
-    icon: Icons.Summary,
+    icon: 'Summary',
     label: 'reader-bar-summarize',
     getPrompt: (targetLanguage: string) =>
       `Summarize the <selected> text concisely${targetLanguage ? ` in ${targetLanguage}` : ''}, highlighting the key points.`,
   },
   translate: {
     id: 'translate',
-    icon: Icons.Translate,
+    icon: 'Translate',
     label: 'reader-bar-translate',
     getPrompt: (targetLanguage: string) => `
 # Task
@@ -257,7 +256,7 @@ Output:
   },
   smartCopy: {
     id: 'smartCopy',
-    icon: Icons.SmartCopy,
+    icon: 'SmartCopy',
     label: 'reader-bar-smart-copy',
     getPrompt: () => `
 # Task

@@ -225,7 +225,7 @@ describe('Selected library papers in real Zotero', function () {
       mouse('mouseup', 10);
       assert.match(result, /^data:image\/png;base64,/);
       assert.isNull(doc.querySelector('.capture-overlay'));
-      assert.isFalse('__zaibarChatUI' in win);
+      assert.isFalse('__zaibarUI' in win);
     } finally {
       cancelCaptureMode();
       opened.close();
@@ -262,7 +262,7 @@ describe('Selected library papers in real Zotero', function () {
       } as any);
       const bar = target.querySelector<HTMLElement>('.ai-bar-container')!;
       assert.exists(bar);
-      assert.isFalse('__zaibarChatUI' in win);
+      assert.isFalse('__zaibarUI' in win);
       bar.querySelector<HTMLElement>('.expand-trigger-btn')!.dispatchEvent(new win.MouseEvent('mouseenter'));
       assert.exists(bar.querySelector('.model-dropdown-item'));
       const field = bar.querySelector('textarea')!;

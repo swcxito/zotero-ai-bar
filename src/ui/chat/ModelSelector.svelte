@@ -60,7 +60,7 @@
   class={['model-info-container', label && 'is-label input-status-btn']}
   data-variant={label ? 'label' : 'badge'}
 >
-  <Icon markup={model.icon} size={label ? 0.875 : 1.5} class={label ? 'model-info-label-icon' : 'model-info-icon'} />
+  <Icon model={model.icon} size={label ? 0.875 : 1.5} class={label ? 'model-info-label-icon' : 'model-info-icon'} />
   {#if label}<span class="model-info-label-text">{name}</span>
   {:else}
     {#if version}<span class="model-info-version">{version}</span>{/if}

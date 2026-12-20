@@ -88,7 +88,7 @@ describe('Svelte preferences custom widgets in isolated Zotero', function () {
       const promptBox = doc.querySelector<HTMLElement>('#zaibar-prompt-table-container .zaibar-prompt-preview')!;
       assert.include(promptBox.textContent || '', getString('pref-no-custom-prompts'));
       assert.isNull(promptBox.querySelector('table'));
-      assert.notEqual(computed(promptBox).borderTopWidth, '0px', 'preferences.css should style PromptPreview');
+      assert.notEqual(computed(promptBox).borderTopWidth, '0px', 'ui.css should style PromptPreview');
 
       addon.data.userPrompts = [
         { id: 'p1', name: '摘要提炼', description: '提炼核心结论', prompt: 'Summarize' },

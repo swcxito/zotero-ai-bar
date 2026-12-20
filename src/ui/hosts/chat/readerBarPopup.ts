@@ -27,7 +27,6 @@ import { aiBarCommands } from '../../../utils/prompts';
 import { getChatUI, ownChatView, releaseChatView } from '../../../runtime/chatRuntime';
 import { modelSelector, unregisterModelInfoAnchors } from './modelSelection';
 import type { DropdownMenuItem } from '../../shared/contract';
-import { Icons } from '../../../utils/icons';
 import { refreshSelectionHints } from './selectionHint';
 import { getArticleSessionId } from '../../../modules/chatWorkspace';
 
@@ -122,7 +121,7 @@ export function getReaderSourceLabel(reader?: _ZoteroTypes.ReaderInstance<'pdf' 
  **/
 export function registerAIBarStyleSheet(win: _ZoteroTypes.MainWindow) {
   const doc = win.document;
-  for (const path of ['zoteroAIBar.css', 'scripts/chat.css', 'styles/skins.css']) {
+  for (const path of ['zoteroAIBar.css', 'scripts/ui.css', 'styles/skins.css']) {
     const link = doc.createElementNS('http://www.w3.org/1999/xhtml', 'link') as HTMLLinkElement;
     link.type = 'text/css';
     link.rel = 'stylesheet';
@@ -336,7 +335,7 @@ async function sendStructuredTranslation(
 
 function renderAIBar(doc: Document, reader: _ZoteroTypes.ReaderInstance<'pdf' | 'epub' | 'snapshot'>): DocumentFragment {
   // ── Insert styles ────────────────
-  for (const path of ['zoteroAIBar.css', 'scripts/chat.css', 'styles/skins.css']) {
+  for (const path of ['zoteroAIBar.css', 'scripts/ui.css', 'styles/skins.css']) {
     const href = `chrome://${addon.data.config.addonRef}/content/${path}`;
     if (!doc.querySelector(`link[href="${href}"]`)) {
       const link = doc.createElementNS('http://www.w3.org/1999/xhtml', 'link') as HTMLLinkElement;
@@ -398,7 +397,7 @@ function renderAIBar(doc: Document, reader: _ZoteroTypes.ReaderInstance<'pdf' | 
   for (const up of userPrompts) {
     expandMenuItems.push({
       id: `user-${up.id}`,
-      iconMarkup: Icons.Sparkle,
+      iconMarkup: 'Sparkle',
       label: up.name,
       onClick: async () => {
         const selectedText = addon.data.selection.text;
@@ -430,8 +429,8 @@ function renderAIBar(doc: Document, reader: _ZoteroTypes.ReaderInstance<'pdf' | 
     model: modelSelector,
     t: getString,
     send: handleAction,
-    sendIcon: Icons.Send,
-    expandIcon: Icons.Chevron,
+    sendIcon: 'Send',
+    expandIcon: 'Chevron',
     menuId: 'expand-' + crypto.randomUUID(),
     menuItems: expandMenuItems,
   });
