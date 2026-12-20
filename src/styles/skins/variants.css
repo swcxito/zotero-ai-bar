@@ -1,0 +1,156 @@
+/*
+ * Per-skin structural and behavioral refinements.
+ * Imported after `components.css` so they override shared rules by source order
+ * without double-attribute specificity hacks or `!important`.
+ */
+
+/* Rose: pill-shaped model rows inside provider cards */
+html[data-zaibar-skin='rose'] .provider-card .model-card-list > [data-model-id] {
+  border-radius: 9999px;
+}
+
+/* Aurora, Moss, Amber: thicker quote accent rule */
+:is([data-zaibar-skin='aurora'], [data-zaibar-skin='moss'], [data-zaibar-skin='amber']) .chat-message blockquote {
+  border-left-width: 3px;
+}
+
+/* Paper: letterpress shadow on user bubbles, dotted citations, notched choice card */
+[data-zaibar-skin='paper'] .items-end > .chat-message {
+  border-color: #c6b8a8;
+  box-shadow: 2px 3px 0 #d8cec2;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-zaibar-skin='paper'] .items-end > .chat-message {
+    border-color: #687276;
+    box-shadow: 2px 3px 0 #15191a;
+  }
+}
+
+[data-zaibar-skin='paper'] .chat-message .zaibar-cite {
+  border-style: dotted;
+}
+
+[data-zaibar-skin='paper'].zaibar-skin-choice {
+  clip-path: var(--za-control-clip-path);
+}
+
+/* Ink: vermilion seal accents, wider heading tracking, minimal rules */
+[data-zaibar-skin='ink'] .chat-message blockquote {
+  border-left-width: 3px;
+}
+
+[data-zaibar-skin='ink'] .chat-message :is(h1, h2) {
+  letter-spacing: 0.02em;
+}
+
+[data-zaibar-skin='ink'] .chat-message hr {
+  border: 0;
+  border-top: 1px solid var(--za-line);
+  background: none;
+}
+
+[data-zaibar-skin='ink'] .chat-message .zaibar-cite {
+  border-style: solid;
+}
+
+/* Tactical: uppercase label on skin picker choice */
+[data-zaibar-skin='tactical'].zaibar-skin-choice {
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* Neumorphism: inset inputs, flush picker rows with hover/focus relief, quiet floating popups */
+[data-zaibar-skin='neumorphism']
+  :is(input:not([type='checkbox']):not([type='radio']):not([type='range']), select, textarea):not(.input-area textarea):not(.input-group textarea) {
+  background: var(--za-raised);
+  box-shadow: var(--za-neu-inset);
+}
+
+[data-zaibar-skin='neumorphism'] .selection-hint-bar {
+  background: color-mix(in srgb, var(--za-soft) 55%, transparent);
+}
+
+[data-zaibar-skin='neumorphism'] :is(#add-provider-list, #add-provider-custom, #model-select-list) > button {
+  flex-shrink: 0;
+  border: 0;
+  background: transparent;
+  color: var(--za-text);
+  box-shadow: none;
+  cursor: pointer;
+}
+
+[data-zaibar-skin='neumorphism']
+  :is(#add-provider-list, #add-provider-custom, #model-select-list)
+  > button:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--za-accent-soft);
+  color: var(--za-accent-soft-ink);
+  box-shadow: var(--za-neu-control-shadow);
+}
+
+[data-zaibar-skin='neumorphism'] :is(#add-provider-list, #add-provider-custom, #model-select-list) > button:active:not(:disabled) {
+  box-shadow: var(--za-neu-control-inset);
+}
+
+[data-zaibar-skin='neumorphism'] :is(.input-send-btn, .input-chat-mode-btn, .zaibar-image-viewer-button, #toolbar button):hover:not(:disabled) {
+  border-color: var(--za-accent);
+}
+
+[data-zaibar-skin='neumorphism']
+  :is(#provider-search-input, #model-search-input, #prompt-edit-panel input, #prompt-edit-panel textarea):focus-visible {
+  outline: 2px solid var(--za-accent);
+  outline-offset: 2px;
+  box-shadow: var(--za-neu-inset);
+}
+
+[data-zaibar-skin='neumorphism']:is(.ai-bar-container, .chat-selection-copy-popover) {
+  box-shadow: var(--za-neu-popup-shadow);
+}
+
+[data-zaibar-skin='neumorphism'].chat-selection-copy-popover .chat-selection-copy-button {
+  background: var(--za-raised);
+  border: 1px solid var(--za-line);
+}
+
+[data-zaibar-skin='neumorphism'].chat-selection-copy-popover .chat-selection-copy-button:hover:not(:disabled) {
+  background: var(--za-soft);
+  color: var(--za-accent-soft-ink);
+}
+
+/* Contrast: WCAG AAA 3px focus rings, 2px solid borders, underlined links, AAA syntax colors */
+[data-zaibar-skin='contrast'] :focus-visible {
+  outline: 3px solid var(--za-accent);
+  outline-offset: 2px;
+}
+
+[data-zaibar-skin='contrast'] .chat-message a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+[data-zaibar-skin='contrast'] .items-end > .chat-message {
+  border: 2px solid var(--za-control-line);
+}
+
+[data-zaibar-skin='contrast'] .chat-message blockquote {
+  border-left-width: 4px;
+  color: var(--za-text);
+}
+
+[data-zaibar-skin='contrast'] .chat-message .zaibar-cite {
+  border: 1px solid var(--za-control-line);
+}
+
+[data-zaibar-skin='contrast'] :is(.tool-call-box, .agent-ask-user, .chat-code-block, .zaibar-modal-dialog) {
+  border: 2px solid var(--za-control-line);
+}
+
+[data-zaibar-skin='contrast'] .input-send-btn:disabled {
+  outline: 1px dashed var(--za-muted);
+}
+
+/* Guarantee >= 7:1 syntax contrast on #000 and #141414 in Contrast skin */
+[data-zaibar-skin='contrast'] .hljs-comment,
+[data-zaibar-skin='contrast'] .hljs-quote {
+  color: #b8c2cc;
+}

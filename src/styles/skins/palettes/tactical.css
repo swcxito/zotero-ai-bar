@@ -1,0 +1,79 @@
+/* Tactical skin: sharp industrial geometry, signal orange accents and hard offset shadows. */
+@layer za-skin-palette {
+  [data-zaibar-skin='tactical'] {
+    --za-font: 'Segoe UI', 'Noto Sans SC', sans-serif;
+    --za-title-font: Impact, 'Arial Narrow', 'Noto Sans SC', sans-serif;
+    --za-radius: 0px;
+    --za-small-radius: 0px;
+    --za-border-width: 1.5px;
+    --za-shadow: 8px 8px 0 #3030302e;
+    --za-card-shadow: 3px 3px 0 #30303026;
+
+    --za-page-highlight: #e8e8e5;
+    --za-page-base: #e8e8e5;
+
+    --za-page: #e8e8e5;
+    --za-surface: #f5f5f2;
+    --za-raised: #fff;
+    --za-soft: #e1e2de;
+    --za-text: #292b2d;
+    --za-muted: #4c5052;
+    --za-faint: #5a5e60;
+    --za-line: #a1a4a2;
+    --za-accent: #a64118;
+    --za-accent-hover: #883312;
+    --za-accent-ink: #fff;
+    --za-accent-soft: #f4dccd;
+    --za-accent-soft-ink: #963c17;
+    --za-user: #383a3b;
+    --za-user-ink: #fff;
+    --za-code: #202325;
+    --za-code-ink: #f0f0ed;
+    --za-success: #286b53;
+    --za-warning: #9a4b00;
+    --za-danger: #a62b17;
+    --za-danger-ink: #fff;
+    --za-danger-soft: #f5dcd6;
+    --za-connect-bg: #303337;
+    --za-connect-ink: #fff;
+    --za-connect-hover: #4b4e52;
+    --za-connect-ok-bg: #2b6049;
+    --za-connect-ok-ink: #fff;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    [data-zaibar-skin='tactical'] {
+      --za-page-highlight: #191b1c;
+      --za-page-base: #191b1c;
+      --za-shadow: 8px 8px 0 #0008;
+      --za-card-shadow: 3px 3px 0 #0006;
+      --za-page: #191b1c;
+      --za-surface: #242728;
+      --za-raised: #2c3031;
+      --za-soft: #34383a;
+      --za-text: #f0f0ed;
+      --za-muted: #c3c6c7;
+      --za-faint: #979e9f;
+      --za-line: #686e70;
+      --za-accent: #ff8b4c;
+      --za-accent-hover: #ffb17e;
+      --za-accent-ink: #28170f;
+      --za-accent-soft: #5c3b2a;
+      --za-accent-soft-ink: #ffb17e;
+      --za-user: #b9582b;
+      --za-user-ink: #fff;
+      --za-code: #121415;
+      --za-code-ink: #f0f0ed;
+      --za-success: #91c9aa;
+      --za-warning: #ffb04c;
+      --za-danger: #ff8c7a;
+      --za-danger-ink: #29120e;
+      --za-danger-soft: #572924;
+      --za-connect-bg: #e7e6df;
+      --za-connect-ink: #1d2021;
+      --za-connect-hover: #fff;
+      --za-connect-ok-bg: #cce8d2;
+      --za-connect-ok-ink: #1d5333;
+    }
+  }
+}

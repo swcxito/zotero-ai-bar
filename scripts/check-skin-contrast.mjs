@@ -3,7 +3,7 @@
  * Checks WCAG 2.2 contrast ratios for the color tokens of each chat skin.
  *
  * Usage: node scripts/check-skin-contrast.mjs [skin ...] [--verbose]
- * Without skin names every stylesheet in addon/content/styles/skins is checked.
+ * Without skin names every stylesheet in src/styles/skins/palettes is checked.
  * Text pairs need 4.5:1 (AA, 1.4.3); the `contrast` skin needs 7:1 (AAA, 1.4.6).
  * Focus rings and control borders need 3:1 (AA, 1.4.11).
  */
@@ -13,31 +13,35 @@ import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
-const SKIN_DIR = join(dirname(fileURLToPath(import.meta.url)), '../addon/content/styles/skins');
+const SKIN_DIR = join(dirname(fileURLToPath(import.meta.url)), '../src/styles/skins/palettes');
 const AAA_SKINS = new Set(['contrast']);
-// Shared defaults from skins.css, used unless a skin overrides them.
+// Shared defaults from src/styles/skins/base.css, used unless a skin overrides them.
 const SHARED = { light: { 'za-control-line': '#666' }, dark: { 'za-control-line': '#aaa' } };
 
 /** [foreground, background, kind]; `a|b` means token a, falling back to b. */
 const PAIRS = [
-  ...['page', 'surface', 'raised', 'soft'].map((bg) => ['text', bg, 'text']),
-  ...['page', 'surface', 'raised', 'soft'].map((bg) => ['muted', bg, 'text']),
-  ...['page', 'surface', 'raised'].map((bg) => ['faint', bg, 'text']),
-  ...['accent-soft', 'page', 'surface', 'soft'].map((bg) => ['accent-soft-ink', bg, 'text']),
-  ['accent-ink', 'accent', 'text'],
-  ['accent-ink', 'accent-hover', 'text'],
-  ['user-ink', 'user', 'text'],
-  ['code-ink', 'code', 'text'],
-  ['success', 'surface', 'text'],
-  ['success', 'page', 'text'],
-  ['cite-ink|accent-soft-ink', 'cite-bg|accent-soft', 'text'],
-  ['connect-ink', 'connect-bg', 'text'],
-  ['connect-ink', 'connect-hover', 'text'],
-  ['connect-ok-ink', 'connect-ok-bg', 'text'],
-  ['accent', 'page', 'ui'],
-  ['accent', 'surface', 'ui'],
-  ['za-control-line', 'surface', 'ui'],
-  ['za-control-line', 'raised', 'ui'],
+  ...['za-page', 'za-surface', 'za-raised', 'za-soft'].map((bg) => ['za-text', bg, 'text']),
+  ...['za-page', 'za-surface', 'za-raised', 'za-soft'].map((bg) => ['za-muted', bg, 'text']),
+  ...['za-page', 'za-surface', 'za-raised'].map((bg) => ['za-faint', bg, 'text']),
+  ...['za-accent-soft', 'za-page', 'za-surface', 'za-soft'].map((bg) => ['za-accent-soft-ink', bg, 'text']),
+  ['za-accent-ink', 'za-accent', 'text'],
+  ['za-accent-ink', 'za-accent-hover', 'text'],
+  ['za-user-ink', 'za-user', 'text'],
+  ['za-code-ink', 'za-code', 'text'],
+  ['za-success', 'za-surface', 'text'],
+  ['za-success', 'za-page', 'text'],
+  ['za-danger', 'za-surface', 'text'],
+  ['za-danger', 'za-page', 'text'],
+  ['za-danger-ink', 'za-danger', 'text'],
+  ['za-warning', 'za-surface', 'ui'],
+  ['za-cite-ink|za-accent-soft-ink', 'za-cite-bg|za-accent-soft', 'text'],
+  ['za-connect-ink', 'za-connect-bg', 'text'],
+  ['za-connect-ink', 'za-connect-hover', 'text'],
+  ['za-connect-ok-ink', 'za-connect-ok-bg', 'text'],
+  ['za-accent', 'za-page', 'ui'],
+  ['za-accent', 'za-surface', 'ui'],
+  ['za-control-line', 'za-surface', 'ui'],
+  ['za-control-line', 'za-raised', 'ui'],
 ];
 
 function parseHex(hex) {
@@ -82,7 +86,9 @@ function parseSkin(css, skin) {
       let j = open + 1;
       while (depth && j < text.length) ((depth += text[j] === '{' ? 1 : text[j] === '}' ? -1 : 0), j++);
       const body = text.slice(open + 1, j - 1);
-      if (prelude.startsWith('@media')) {
+      if (prelude.startsWith('@layer')) {
+        walk(body, scheme);
+      } else if (prelude.startsWith('@media')) {
         const q = prelude.replace(/\s+/g, '');
         if (q.includes('prefers-color-scheme:dark')) walk(body, 'dark');
         else if (q.includes('prefers-color-scheme:light')) walk(body, 'lightOnly');
@@ -130,7 +136,7 @@ for (const skin of skins) {
   const lines = [];
   let worst = Infinity;
   for (const [scheme, tokens] of Object.entries(schemes)) {
-    const page = parseHex(resolve(tokens, 'page').colors[0]);
+    const page = parseHex(resolve(tokens, 'za-page').colors[0]);
     for (const [fgSpec, bgSpec, kind] of PAIRS) {
       const fg = resolve(tokens, fgSpec);
       const bg = resolve(tokens, bgSpec);
@@ -148,7 +154,7 @@ for (const skin of skins) {
         if (!ok) failures++;
         if (!ok || verbose)
           lines.push(
-            `  ${ok ? '✓' : '✗'} ${scheme.padEnd(5)} ${`--${fg.name}`.padEnd(18)} on ${`--${bg.name} ${bgHex}`.padEnd(26)} ${value.toFixed(2).padStart(5)}:1 (min ${min})`
+            `  ${ok ? '✓' : '✗'} ${scheme.padEnd(5)} ${`--${fg.name}`.padEnd(20)} on ${`--${bg.name} ${bgHex}`.padEnd(28)} ${value.toFixed(2).padStart(5)}:1 (min ${min})`
           );
       }
     }

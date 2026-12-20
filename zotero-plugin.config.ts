@@ -1,10 +1,7 @@
 import { sveltePlugin } from './scripts/svelte-plugin';
+import { postcssPlugin } from './scripts/postcss-plugin';
 import { installWebGlobals } from './src/utils/installWebGlobals';
 import { defineConfig } from 'zotero-plugin-scaffold';
-import stylePlugin from 'esbuild-style-plugin';
-import tailwindcss from 'tailwindcss';
-import autoprefixer from 'autoprefixer';
-import cssnano from 'cssnano';
 import pkg from './package.json';
 
 export default defineConfig({
@@ -72,36 +69,22 @@ export default defineConfig({
         define: { 'process.env.NODE_ENV': '"production"', __env__: JSON.stringify(process.env.NODE_ENV ?? 'development') },
         plugins: [sveltePlugin],
       },
-      // CSS bundle with Tailwind
+      // CSS bundle with Tailwind (native CSS loader avoids emitting an empty app.js stub)
       {
         entryPoints: ['src/styles/app.css'],
         bundle: true,
         target: 'firefox115',
-        outdir: `.scaffold/build/addon/content`,
-        plugins: [
-          stylePlugin({
-            postcss: {
-              plugins: [
-                tailwindcss,
-                autoprefixer,
-                ...(process.env.NODE_ENV === 'production'
-                  ? [
-                      cssnano({
-                        preset: [
-                          'default',
-                          {
-                            discardComments: { removeAll: true },
-                            normalizeDeclarations: true,
-                            normalizeUnicode: true,
-                          },
-                        ],
-                      }),
-                    ]
-                  : []),
-              ],
-            },
-          }),
-        ],
+        outfile: '.scaffold/build/addon/content/app.css',
+        minify: process.env.NODE_ENV === 'production',
+        plugins: [postcssPlugin({ tailwind: true })],
+      },
+      // Bundled skins stylesheet (inlines all 10 palettes, shared components and skin variants)
+      {
+        entryPoints: ['src/styles/skins/index.css'],
+        bundle: true,
+        target: 'firefox115',
+        outfile: '.scaffold/build/addon/content/styles/skins.css',
+        minify: process.env.NODE_ENV === 'production',
       },
     ],
   },

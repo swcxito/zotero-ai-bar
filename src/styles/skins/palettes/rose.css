@@ -1,0 +1,92 @@
+/* Rose skin: clean slate/zinc surfaces with rose accents. */
+@layer za-skin-palette {
+  [data-zaibar-skin='rose'] {
+    --za-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif;
+    --za-title-font: var(--za-font);
+    --za-radius: 18px;
+    --za-small-radius: 10px;
+    --za-user-radius: 26px;
+    --za-border-width: 1px;
+    --za-shadow: 0 18px 48px #33415520;
+    --za-card-shadow: 0 6px 20px #33415512;
+
+    --za-page-highlight: #fff0f4;
+    --za-page-base: #fff;
+    --za-page-width: 70%;
+    --za-page-height: 58%;
+    --za-page-x: 95%;
+    --za-page-y: 5%;
+
+    --za-page: #fff;
+    --za-surface: #fff;
+    --za-raised: #f8fafc;
+    --za-soft: #f1f5f9;
+    --za-text: #1e293b;
+    --za-muted: #475569;
+    --za-faint: #64748b;
+    --za-line: #e2e8f0;
+    --za-accent: #e11d48;
+    --za-accent-hover: #be123c;
+    --za-accent-ink: #fff;
+    --za-accent-soft: #ffe4e6;
+    --za-accent-soft-ink: #9f1239;
+    --za-user: #e11d48;
+    --za-user-ink: #fff;
+    --za-code: #18181b;
+    --za-code-ink: #f4f4f5;
+    --za-success: #166534;
+    --za-warning: #b45309;
+    --za-danger: #be123c;
+    --za-danger-ink: #fff;
+    --za-danger-soft: #ffe4e6;
+    --za-connect-bg: #27272a;
+    --za-connect-ink: #fafafa;
+    --za-connect-hover: #3f3f46;
+    --za-connect-ok-bg: #27272a;
+    --za-connect-ok-ink: #9ae6ad;
+
+    --za-poem-corner-radius: 10px;
+    --za-poem-inner-top: 0.08rem;
+    --za-poem-inner-left: 0.08rem;
+    --za-poem-inner-size: 0.42rem;
+    --za-poem-inner-stroke: 0;
+    --za-poem-inner-fill: var(--za-accent);
+    --za-poem-inner-radius: 50%;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    [data-zaibar-skin='rose'] {
+      --za-page-highlight: #281c22;
+      --za-page-base: #18181b;
+      --za-shadow: 0 20px 48px #0008;
+      --za-card-shadow: 0 6px 20px #0004;
+      --za-page: #18181b;
+      --za-surface: #27272a;
+      --za-raised: #18181b;
+      --za-soft: #3f3f46;
+      --za-text: #f4f4f5;
+      --za-muted: #d4d4d8;
+      --za-faint: #a1a1aa;
+      --za-line: #52525b;
+      --za-accent: #fb7185;
+      --za-accent-hover: #fda4af;
+      --za-accent-ink: #18181b;
+      --za-accent-soft: #4c1827;
+      --za-accent-soft-ink: #fda4af;
+      --za-user: #e11d48;
+      --za-user-ink: #fff;
+      --za-code: #09090b;
+      --za-code-ink: #f4f4f5;
+      --za-success: #86efac;
+      --za-warning: #fbbf24;
+      --za-danger: #fb7185;
+      --za-danger-ink: #18181b;
+      --za-danger-soft: #4c1827;
+      --za-connect-bg: #e9e9ec;
+      --za-connect-ink: #202024;
+      --za-connect-hover: #fff;
+      --za-connect-ok-bg: #d9f1df;
+      --za-connect-ok-ink: #1d6638;
+    }
+  }
+}

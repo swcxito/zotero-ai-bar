@@ -1,0 +1,194 @@
+/*
+ * Shared skin defaults, CSS custom property registrations, smooth skin-switch
+ * transitions, and backward-compatible unprefixed aliases.
+ *
+ * Tokens and selectors apply strictly to plugin-owned `[data-zaibar-skin]` roots
+ * so Zotero's native chrome and preference controls remain untouched.
+ */
+
+@property --za-page-highlight {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #ffffff;
+}
+
+@property --za-page-base {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #ffffff;
+}
+
+@property --za-page-width {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: 95%;
+}
+
+@property --za-page-height {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: 80%;
+}
+
+@property --za-page-x {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: 94%;
+}
+
+@property --za-page-y {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: 6%;
+}
+
+/* Scope transition during skin switches to containers and interactive surfaces
+ * instead of matching every text/KaTeX span with a universal `*` selector. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-zaibar-skin][data-zaibar-skin-transition],
+  [data-zaibar-skin][data-zaibar-skin-transition]
+    :is(
+      body,
+      #root,
+      button,
+      input,
+      textarea,
+      select,
+      a,
+      blockquote,
+      pre,
+      code,
+      table,
+      th,
+      td,
+      .message-container,
+      .chat-message,
+      .chat-code-block,
+      .chat-code-header,
+      .tool-call-box,
+      .agent-ask-user,
+      .translate-result,
+      .input-area,
+      .selection-hint-bar,
+      .zaibar-history-panel,
+      .zaibar-history-panel [data-conversation-id],
+      .zaibar-window-header,
+      .zaibar-sidepane-header,
+      .provider-card,
+      .provider-card > div:first-child,
+      .prompt-row,
+      .model-dropdown-menu,
+      .chat-mode-dropdown,
+      .thinking-effort-dropdown,
+      .zaibar-modal-dialog,
+      .zaibar-cite,
+      .zaibar-cite-header,
+      .chat-turn-navigator-preview,
+      .chat-selection-copy-popover,
+      .chat-citation-popover
+    ),
+  [data-zaibar-skin][data-zaibar-skin-transition] :is(.zaibar-window-tabs, .zaibar-workspace-tabs)::before {
+    transition-property:
+      --za-page-highlight, --za-page-base, --za-page-width, --za-page-height, --za-page-x, --za-page-y, background-color, color, border-color,
+      outline-color, box-shadow, border-radius, fill, stroke, text-decoration-color, opacity !important;
+    transition-duration: 320ms !important;
+    transition-timing-function: ease !important;
+  }
+}
+
+@layer za-skin-base {
+  [data-zaibar-skin] {
+    color-scheme: light dark;
+
+    /* Explicit fallback values for Firefox 115 where @property is ignored. */
+    --za-page-width: 95%;
+    --za-page-height: 80%;
+    --za-page-x: 94%;
+    --za-page-y: 6%;
+    --za-page-gradient: radial-gradient(
+      ellipse var(--za-page-width, 95%) var(--za-page-height, 80%) at var(--za-page-x, 94%) var(--za-page-y, 6%),
+      var(--za-page-highlight, var(--za-page)) 0%,
+      var(--za-page-base, var(--za-page)) 100%
+    );
+
+    --za-control-line: #666;
+    --za-border-width: 1px;
+    --za-quote-font: inherit;
+    --za-user-radius: var(--za-radius) var(--za-small-radius) var(--za-small-radius) var(--za-radius);
+
+    /* Material slots overridden by specific skins (e.g. neumorphism, aurora, paper). */
+    --za-control-bg: transparent;
+    --za-control-shadow: none;
+    --za-control-shadow-active: none;
+    --za-input-shadow: var(--za-card-shadow);
+    --za-tab-indicator-shadow: none;
+    --za-popup-shadow: var(--za-shadow);
+    --za-surface-backdrop-filter: none;
+    --za-card-clip-path: none;
+    --za-control-clip-path: none;
+    --za-cite-clip-path: none;
+
+    /* Citation defaults */
+    --za-cite-bg: var(--za-accent-soft);
+    --za-cite-hover-bg: var(--za-soft);
+    --za-cite-ink: var(--za-accent-soft-ink);
+    --za-cite-border: var(--za-control-line);
+
+    /* Empty-state poem corner defaults */
+    --za-poem-corner-radius: 0;
+    --za-poem-inner-top: 0.08rem;
+    --za-poem-inner-left: 0.08rem;
+    --za-poem-inner-size: 0.62rem;
+    --za-poem-inner-stroke: 2px solid var(--za-accent);
+    --za-poem-inner-fill: transparent;
+    --za-poem-inner-radius: 0;
+
+    /* Backward-compatible unprefixed aliases for existing tests and components. */
+    --font: var(--za-font);
+    --title-font: var(--za-title-font);
+    --quote-font: var(--za-quote-font);
+    --radius: var(--za-radius);
+    --small-radius: var(--za-small-radius);
+    --user-radius: var(--za-user-radius);
+    --weight: var(--za-border-width);
+    --shadow: var(--za-shadow);
+    --card-shadow: var(--za-card-shadow);
+    --page: var(--za-page);
+    --page-gradient: var(--za-page-gradient);
+    --surface: var(--za-surface);
+    --raised: var(--za-raised);
+    --soft: var(--za-soft);
+    --text: var(--za-text);
+    --muted: var(--za-muted);
+    --faint: var(--za-faint);
+    --line: var(--za-line);
+    --accent: var(--za-accent);
+    --accent-hover: var(--za-accent-hover);
+    --accent-ink: var(--za-accent-ink);
+    --accent-soft: var(--za-accent-soft);
+    --accent-soft-ink: var(--za-accent-soft-ink);
+    --user: var(--za-user);
+    --user-ink: var(--za-user-ink);
+    --code: var(--za-code);
+    --code-ink: var(--za-code-ink);
+    --success: var(--za-success);
+    --danger: var(--za-danger);
+    --danger-ink: var(--za-danger-ink);
+    --warning: var(--za-warning);
+    --connect-bg: var(--za-connect-bg);
+    --connect-ink: var(--za-connect-ink);
+    --connect-hover: var(--za-connect-hover);
+    --connect-ok-bg: var(--za-connect-ok-bg);
+    --connect-ok-ink: var(--za-connect-ok-ink);
+    --cite-bg: var(--za-cite-bg);
+    --cite-hover-bg: var(--za-cite-hover-bg);
+    --cite-ink: var(--za-cite-ink);
+    --cite-border: var(--za-cite-border);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    [data-zaibar-skin] {
+      --za-control-line: #aaa;
+    }
+  }
+}

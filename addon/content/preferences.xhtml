@@ -3,15 +3,15 @@
   <html:link rel="localization" href="__addonRef__-addon.ftl" />
 </linkset>
 <html:style>
-  @import url("chrome://__addonRef__/content/scripts/ui.css"); @import url("chrome://__addonRef__/content/styles/skins.css"); button {
-  justify-content: center; }
+  @import url("chrome://__addonRef__/content/scripts/ui.css"); @import url("chrome://__addonRef__/content/styles/skins.css"); #__addonRef__-prefs-root
+  button { justify-content: center; }
 </html:style>
 <groupbox id="__addonRef__-prefs-root" onload="Zotero.__addonInstance__.hooks.onPrefsEvent('load', { window })">
   <hbox align="center" style="margin-bottom: 12px">
     <html:a
       id="__addonRef__-docs-link"
       href="https://zotero.fukeke.com/reference/ui"
-      style="color: rgb(244, 63, 94); text-decoration: underline; font-size: 1.1em; cursor: pointer"
+      style="color: var(--color-accent-blue, LinkText); text-decoration: underline; font-size: 1.1em; cursor: pointer"
       data-l10n-id="pref-docs-link"
       onclick="
         var locale = Zotero.locale || 'en';
@@ -23,7 +23,7 @@
       "
     />
   </hbox>
-  <groupbox calss="model-settings">
+  <groupbox class="model-settings">
     <label>
       <html:h2 data-l10n-id="pref-model-setting" />
     </label>
@@ -303,6 +303,6 @@
   <html:label
     data-l10n-id="pref-help"
     data-l10n-args='{"time": "__buildTime__","name": "__addonName__","version":"__buildVersion__"}'
-    style="margin: 16px 0 8px 0; border-top: 1px solid rgba(0, 0, 0, 0.2); padding-top: 2px"
+    style="margin: 16px 0 8px 0; border-top: 1px solid var(--color-border, color-mix(in srgb, currentColor 20%, transparent)); padding-top: 2px"
   />
 </vbox>

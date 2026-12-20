@@ -1,0 +1,79 @@
+/* B&W skin: monochrome instrument gray, monospace voice and sharp edges. */
+@layer za-skin-palette {
+  [data-zaibar-skin='bw'] {
+    --za-font: 'Cascadia Code', Consolas, 'Noto Sans SC', monospace;
+    --za-title-font: var(--za-font);
+    --za-radius: 0px;
+    --za-small-radius: 0px;
+    --za-border-width: 1px;
+    --za-shadow: 4px 4px 0 #0003;
+    --za-card-shadow: 2px 2px 0 #0002;
+
+    --za-page-highlight: #e6e6e6;
+    --za-page-base: #e6e6e6;
+
+    --za-page: #e6e6e6;
+    --za-surface: #efefef;
+    --za-raised: #f6f6f6;
+    --za-soft: #d8d8d8;
+    --za-text: #202020;
+    --za-muted: #555;
+    --za-faint: #595959;
+    --za-line: #777;
+    --za-accent: #1b1b1b;
+    --za-accent-hover: #383838;
+    --za-accent-ink: #fff;
+    --za-accent-soft: #d2d2d2;
+    --za-accent-soft-ink: #282828;
+    --za-user: #333;
+    --za-user-ink: #fff;
+    --za-code: #171717;
+    --za-code-ink: #f3f3f3;
+    --za-success: #4b4b4b;
+    --za-warning: #3b3b3b;
+    --za-danger: #1b1b1b;
+    --za-danger-ink: #fff;
+    --za-danger-soft: #d2d2d2;
+    --za-connect-bg: #202020;
+    --za-connect-ink: #fff;
+    --za-connect-hover: #373737;
+    --za-connect-ok-bg: #202020;
+    --za-connect-ok-ink: #a7dfaf;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    [data-zaibar-skin='bw'] {
+      --za-page-highlight: #1b1b1b;
+      --za-page-base: #1b1b1b;
+      --za-shadow: 4px 4px 0 #000b;
+      --za-card-shadow: 2px 2px 0 #0009;
+      --za-page: #1b1b1b;
+      --za-surface: #242424;
+      --za-raised: #292929;
+      --za-soft: #303030;
+      --za-text: #ededed;
+      --za-muted: #bdbdbd;
+      --za-faint: #919191;
+      --za-line: #4a4a4a;
+      --za-accent: #e8e8e8;
+      --za-accent-hover: #fff;
+      --za-accent-ink: #161616;
+      --za-accent-soft: #383838;
+      --za-accent-soft-ink: #eee;
+      --za-user: #3b3b3b;
+      --za-user-ink: #f6f6f6;
+      --za-code: #303030;
+      --za-code-ink: #f1f1f1;
+      --za-success: #ccc;
+      --za-warning: #ccc;
+      --za-danger: #e8e8e8;
+      --za-danger-ink: #161616;
+      --za-danger-soft: #383838;
+      --za-connect-bg: #e6e6e6;
+      --za-connect-ink: #1d1d1d;
+      --za-connect-hover: #fff;
+      --za-connect-ok-bg: #e0e9e1;
+      --za-connect-ok-ink: #276232;
+    }
+  }
+}

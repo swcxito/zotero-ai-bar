@@ -1,0 +1,84 @@
+/* Paper skin: warm parchment surfaces, smoky plum accents and clipped corners. */
+@layer za-skin-palette {
+  [data-zaibar-skin='paper'] {
+    --za-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif;
+    --za-title-font: Georgia, 'Noto Serif SC', serif;
+    --za-radius: 5px;
+    --za-small-radius: 3px;
+    --za-border-width: 1px;
+    --za-shadow: 0 10px 28px #343c4010;
+    --za-card-shadow: 0 5px 14px #6a514014;
+    --za-card-clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%);
+    --za-control-clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 0 100%);
+    --za-cite-clip-path: polygon(0 0, calc(100% - 4px) 0, 100% 4px, 100% 100%, 0 100%);
+
+    --za-page-highlight: #fdf9f3;
+    --za-page-base: #fdf9f3;
+
+    --za-page: #fdf9f3;
+    --za-surface: #fffdfa;
+    --za-raised: #fffefa;
+    --za-soft: #f3ede4;
+    --za-text: #303941;
+    --za-muted: #526273;
+    --za-faint: #5e6a73;
+    --za-line: #e1dfda;
+    --za-accent: #78657f;
+    --za-accent-hover: #5f4a66;
+    --za-accent-ink: #fff;
+    --za-accent-soft: #e9ddec;
+    --za-accent-soft-ink: #614c68;
+    --za-user: #e9ddd0;
+    --za-user-ink: #303941;
+    --za-code: #303941;
+    --za-code-ink: #f1f4f3;
+    --za-success: #416955;
+    --za-warning: #9a5200;
+    --za-danger: #a82424;
+    --za-danger-ink: #fffdfa;
+    --za-danger-soft: #f7e2e0;
+    --za-connect-bg: #323b43;
+    --za-connect-ink: #fffdf9;
+    --za-connect-hover: #48525b;
+    --za-connect-ok-bg: #e3eee4;
+    --za-connect-ok-ink: #2d6042;
+    --za-cite-border: #94739b;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    [data-zaibar-skin='paper'] {
+      --za-page-highlight: #202325;
+      --za-page-base: #202325;
+      --za-shadow: 0 13px 30px #0004;
+      --za-card-shadow: 0 7px 18px #0004;
+      --za-page: #202325;
+      --za-surface: #282c2d;
+      --za-raised: #303536;
+      --za-soft: #323839;
+      --za-text: #eeede8;
+      --za-muted: #b2bdc2;
+      --za-faint: #9ca8ad;
+      --za-line: #4b5557;
+      --za-accent: #c1a8c6;
+      --za-accent-hover: #d8c3dc;
+      --za-accent-ink: #302333;
+      --za-accent-soft: #58435d;
+      --za-accent-soft-ink: #e0c7e3;
+      --za-user: #414b4e;
+      --za-user-ink: #f5f4ef;
+      --za-code: #161d20;
+      --za-code-ink: #e9f0f1;
+      --za-success: #a4c6b1;
+      --za-warning: #f2b544;
+      --za-danger: #f59e9e;
+      --za-danger-ink: #261414;
+      --za-danger-soft: #4e2729;
+      --za-connect-bg: #e4e1db;
+      --za-connect-ink: #24282a;
+      --za-connect-hover: #f6f3ee;
+      --za-connect-ok-bg: #d7e8dc;
+      --za-connect-ok-ink: #24543a;
+      --za-cite-border: #a88cad;
+    }
+  }
+}

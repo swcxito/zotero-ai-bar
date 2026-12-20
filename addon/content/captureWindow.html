@@ -3,9 +3,6 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link href="chrome://__addonRef__/content/scripts/ui.css" rel="stylesheet" />
-    <link href="chrome://__addonRef__/content/styles/skins.css" rel="stylesheet" />
-    <title>Screenshot Preview</title>
     <style>
       * {
         margin: 0;
@@ -14,14 +11,18 @@
       }
 
       body {
-        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-        background: #1f2937;
+        font-family: var(--za-font, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
+        background: var(--za-page-gradient, var(--za-page, #1f2937));
+        color: var(--za-text, #f4f4f5);
         height: 100vh;
         display: flex;
         flex-direction: column;
         user-select: none;
       }
     </style>
+    <link href="chrome://__addonRef__/content/scripts/ui.css" rel="stylesheet" />
+    <link href="chrome://__addonRef__/content/styles/skins.css" rel="stylesheet" />
+    <title>Screenshot Preview</title>
   </head>
   <body>
     <div id="root" style="display: contents"></div>

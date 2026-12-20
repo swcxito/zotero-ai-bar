@@ -29,6 +29,8 @@
   padding-block: 0;
   padding-inline: 0.75rem;
   white-space: nowrap;
+  background-color: var(--za-connect-bg, #18181b);
+  color: var(--za-connect-ink, #ffffff);
   transition:
     background-color 220ms ease,
     color 220ms ease,
@@ -36,6 +38,10 @@
     opacity 180ms ease,
     padding-inline 380ms cubic-bezier(0.25, 0.8, 0.25, 1),
     transform 150ms ease;
+}
+
+.subscription-connect-btn:hover:not([aria-disabled='true']) {
+  background-color: var(--za-connect-hover, #3f3f46);
 }
 
 .subscription-connect-btn[data-expanded='true'] {
@@ -56,8 +62,8 @@
 
 .subscription-connect-btn[data-connected='true'],
 .subscription-connect-btn[data-connected='true']:hover {
-  background-color: rgb(21 128 61);
-  color: rgb(255 255 255);
+  background-color: var(--za-connect-ok-bg, #15803d);
+  color: var(--za-connect-ok-ink, #ffffff);
 }
 
 .subscription-connect-icon {
@@ -162,8 +168,8 @@
   min-width: 0;
   justify-self: center;
   text-align: center;
-  color: var(--text, #1e293b);
-  font-family: var(--font, inherit);
+  color: var(--za-text, #1e293b);
+  font-family: var(--za-font, inherit);
   transition:
     width 260ms cubic-bezier(0.2, 0.65, 0.25, 1),
     height 260ms cubic-bezier(0.2, 0.65, 0.25, 1);
@@ -171,7 +177,7 @@
 
 .chat-empty-greeting {
   margin: 0;
-  font-family: var(--title-font, inherit);
+  font-family: var(--za-title-font, inherit);
   font-size: clamp(1.15rem, 2vw, 1.55rem);
   line-height: 1.7;
 }
@@ -185,7 +191,7 @@
   flex-shrink: 0;
   padding: 0.1rem 0.55rem;
   border: 0;
-  border-radius: var(--small-radius, 8px);
+  border-radius: var(--za-small-radius, 8px);
   background: transparent;
   color: inherit;
   font-family: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'SimSun', Georgia, serif;
@@ -240,9 +246,9 @@
 .chat-empty-poem::before,
 .chat-empty-poem::after {
   position: absolute;
-  border-top: 2px solid var(--accent, #e11d48);
-  border-left: 2px solid var(--accent, #e11d48);
-  border-top-left-radius: var(--poem-corner-radius, 0);
+  border-top: 2px solid var(--za-accent, #e11d48);
+  border-left: 2px solid var(--za-accent, #e11d48);
+  border-top-left-radius: var(--za-poem-corner-radius, 0);
   pointer-events: none;
   content: '';
   transform-origin: center;
@@ -261,23 +267,23 @@
 }
 
 .chat-empty-poem::after {
-  top: var(--poem-inner-top, 0.08rem);
-  left: var(--poem-inner-left, 0.08rem);
-  width: var(--poem-inner-size, 0.62rem);
-  height: var(--poem-inner-size, 0.62rem);
-  border-top: var(--poem-inner-stroke, 2px solid var(--accent, #e11d48));
-  border-left: var(--poem-inner-stroke, 2px solid var(--accent, #e11d48));
-  border-right: var(--poem-inner-side, 0);
-  border-bottom: var(--poem-inner-side, 0);
-  border-radius: var(--poem-inner-radius, 0);
-  background: var(--poem-inner-fill, transparent);
+  top: var(--za-poem-inner-top, 0.08rem);
+  left: var(--za-poem-inner-left, 0.08rem);
+  width: var(--za-poem-inner-size, 0.62rem);
+  height: var(--za-poem-inner-size, 0.62rem);
+  border-top: var(--za-poem-inner-stroke, 2px solid var(--za-accent, #e11d48));
+  border-left: var(--za-poem-inner-stroke, 2px solid var(--za-accent, #e11d48));
+  border-right: 0;
+  border-bottom: 0;
+  border-radius: var(--za-poem-inner-radius, 0);
+  background: var(--za-poem-inner-fill, transparent);
   opacity: 0.55;
   will-change: opacity;
   animation: chat-empty-corner-breathe 4.3s ease-in-out infinite;
 }
 
 .chat-empty-poem:hover {
-  color: var(--accent, #e11d48);
+  color: var(--za-accent, #e11d48);
   transform: translateY(-2px);
 }
 
@@ -305,7 +311,7 @@
 
 .chat-empty-poem:focus-visible,
 .chat-empty-source a:focus-visible {
-  outline: 2px solid var(--accent, #e11d48);
+  outline: 2px solid var(--za-accent, #e11d48);
   outline-offset: 3px;
 }
 
@@ -326,7 +332,7 @@
 }
 
 .chat-empty-source {
-  color: var(--muted, #475569);
+  color: var(--za-muted, #475569);
   font-size: 0.85rem;
   flex-shrink: 0;
   line-height: 1.5;
@@ -379,7 +385,7 @@
 }
 
 .chat-empty-source a:hover {
-  color: var(--accent, #e11d48);
+  color: var(--za-accent, #e11d48);
   text-decoration: underline;
 }
 
@@ -575,11 +581,16 @@
   right: 2px;
   width: 26px;
   height: var(--chat-turn-navigator-mask-height, 0px);
-  border-radius: 10px;
-  background: linear-gradient(to left, rgba(212, 212, 216, 0.98) 0%, rgba(212, 212, 216, 0.82) 52%, rgba(212, 212, 216, 0) 100%);
+  border-radius: var(--za-small-radius, 10px);
+  background: linear-gradient(
+    to left,
+    var(--za-surface, rgba(212, 212, 216, 0.98)) 0%,
+    color-mix(in srgb, var(--za-surface, #d4d4d8) 82%, transparent) 52%,
+    transparent 100%
+  );
   box-shadow:
-    inset -1px 0 rgba(255, 255, 255, 0.7),
-    -4px 0 14px rgba(15, 23, 42, 0.22);
+    inset -1px 0 var(--za-line, rgba(255, 255, 255, 0.7)),
+    -4px 0 14px rgba(15, 23, 42, 0.2);
   backdrop-filter: blur(4px);
   mask-image: linear-gradient(to bottom, transparent 0%, black 10%, black 90%, transparent 100%);
   opacity: 0;
@@ -609,7 +620,7 @@
   display: block;
   height: 2px;
   border-radius: 9999px;
-  background: rgba(100, 116, 139, 0.48);
+  background: color-mix(in srgb, var(--za-muted, #64748b) 55%, transparent);
   opacity: 0.72;
   transform: translateY(-50%);
   transform-origin: right center;
@@ -630,20 +641,20 @@
 }
 
 .chat-turn-navigator-marker[data-active='true'] {
-  background: #f43f5e;
+  background: var(--za-accent, #e11d48);
   opacity: 1;
 }
 
 .chat-turn-navigator-marker[data-hovered='true'] {
-  background: #fda4af;
+  background: color-mix(in srgb, var(--za-accent, #e11d48) 70%, var(--za-text, #ffffff));
   opacity: 1;
 }
 
 .chat-turn-navigator:focus-visible::after {
   position: absolute;
   inset: 4px 2px;
-  border: 1px solid rgba(244, 63, 94, 0.42);
-  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--za-accent, #e11d48) 55%, transparent);
+  border-radius: var(--za-small-radius, 8px);
   pointer-events: none;
   content: '';
 }
@@ -655,13 +666,11 @@
   box-sizing: border-box;
   max-width: 360px;
   padding: 11px 13px;
-  border: 1px solid rgba(15, 23, 42, 0.13);
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.97);
-  color: #334155;
-  box-shadow:
-    0 12px 32px rgba(15, 23, 42, 0.18),
-    0 2px 8px rgba(15, 23, 42, 0.1);
+  border: var(--za-border-width, 1px) solid var(--za-control-line, rgba(15, 23, 42, 0.13));
+  border-radius: var(--za-small-radius, 12px);
+  background: var(--za-surface, rgba(255, 255, 255, 0.97));
+  color: var(--za-text, #334155);
+  box-shadow: var(--za-popup-shadow, var(--za-shadow, 0 12px 32px rgba(15, 23, 42, 0.18)));
   backdrop-filter: blur(12px);
   pointer-events: none;
 }
@@ -680,7 +689,7 @@
 }
 
 .chat-turn-navigator-preview-user {
-  color: #475569;
+  color: var(--za-text, #475569);
   font-weight: 600;
   -webkit-line-clamp: 2;
 }
@@ -695,55 +704,9 @@
 .chat-turn-navigator-preview-assistant {
   margin-top: 9px;
   padding-top: 9px;
-  border-top: 1px solid rgba(148, 163, 184, 0.2);
-  color: #64748b;
+  border-top: 1px solid var(--za-line, rgba(148, 163, 184, 0.2));
+  color: var(--za-muted, #64748b);
   -webkit-line-clamp: 4;
-}
-
-.dark .chat-turn-navigator::before {
-  background: linear-gradient(to left, rgba(82, 82, 91, 0.98) 0%, rgba(82, 82, 91, 0.82) 52%, rgba(82, 82, 91, 0) 100%);
-  box-shadow:
-    inset -1px 0 rgba(255, 255, 255, 0.2),
-    -4px 0 14px rgba(0, 0, 0, 0.5);
-}
-
-@media (prefers-color-scheme: dark) {
-  .chat-turn-navigator::before {
-    background: linear-gradient(to left, rgba(82, 82, 91, 0.98) 0%, rgba(82, 82, 91, 0.82) 52%, rgba(82, 82, 91, 0) 100%);
-    box-shadow:
-      inset -1px 0 rgba(255, 255, 255, 0.2),
-      -4px 0 14px rgba(0, 0, 0, 0.5);
-  }
-
-  .chat-turn-navigator-marker {
-    background: rgba(161, 161, 170, 0.54);
-  }
-
-  .chat-turn-navigator-marker[data-active='true'] {
-    background: #fb7185;
-  }
-
-  .chat-turn-navigator-marker[data-hovered='true'] {
-    background: #fda4af;
-  }
-
-  .chat-turn-navigator-preview {
-    border-color: rgba(255, 255, 255, 0.11);
-    background: rgba(39, 39, 42, 0.97);
-    color: #f4f4f5;
-    box-shadow:
-      0 12px 32px rgba(0, 0, 0, 0.42),
-      0 2px 8px rgba(0, 0, 0, 0.3);
-  }
-
-  .chat-turn-navigator-preview-user {
-    color: #e4e4e7;
-  }
-
-  .chat-turn-navigator-preview-assistant {
-    border-top-color: rgba(161, 161, 170, 0.2);
-    color: #cbd5e1;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -754,137 +717,63 @@
   }
 }
 
-/* 聊天消息选中区域样式：浅色/深色模式兼容 */
+/* 聊天消息选中区域样式 */
 .message-container ::selection {
-  background: rgba(0, 0, 0, 0.32);
-  color: inherit;
+  background: var(--za-accent-soft, rgba(244, 63, 94, 0.22));
+  color: var(--za-accent-soft-ink, inherit);
 }
 
-@media (prefers-color-scheme: dark) {
-  .message-container ::selection {
-    background: rgba(255, 255, 255, 0.38);
-    color: inherit;
-  }
-}
-
-.chat-selection-copy-popover {
-  position: fixed;
-  z-index: 2147483000;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 4px;
-  border: 1px solid rgba(15, 23, 42, 0.14);
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.96);
-  color: #334155;
-  box-shadow:
-    0 8px 24px rgba(15, 23, 42, 0.18),
-    0 2px 6px rgba(15, 23, 42, 0.1);
-  backdrop-filter: blur(12px);
-  user-select: none;
-}
-
-.chat-selection-copy-button {
-  min-height: 26px;
-  padding: 3px 10px;
-  border: 0;
-  border-radius: 9999px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 20px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.chat-selection-copy-button:hover {
-  background: rgba(244, 63, 94, 0.12);
-  color: #e11d48;
-}
-
-.chat-selection-copy-button:focus-visible {
-  outline: 2px solid rgba(244, 63, 94, 0.55);
-  outline-offset: 1px;
-}
-
-@media (prefers-color-scheme: dark) {
-  .chat-selection-copy-popover {
-    border-color: rgba(255, 255, 255, 0.12);
-    background: rgba(39, 39, 42, 0.96);
-    color: #f4f4f5;
-    box-shadow:
-      0 8px 24px rgba(0, 0, 0, 0.4),
-      0 2px 6px rgba(0, 0, 0, 0.28);
-  }
-
-  .chat-selection-copy-button:hover {
-    background: rgba(244, 63, 94, 0.2);
-    color: #fda4af;
-  }
-}
-
-/* Keep the selection hint bar's border color in sync with the input box's
- * focus-within highlight while the two are merged into one rounded shape. */
-.input-area-wrapper:focus-within .selection-hint-bar {
-  @apply border-rose-300 dark:border-rose-900;
-}
-
-/* Thinking effort dropdown — colors aligned with .model-dropdown-menu.
- * box-shadow uses plain CSS (multi-layer shadow with no clean Tailwind
- * equivalent; matches .model-dropdown-menu format in zoteroAIBar.css). */
+/* Thinking effort & chat mode dropdowns aligned with skin tokens. */
 .thinking-effort-dropdown,
 .chat-mode-dropdown {
-  @apply border border-gray-200 bg-white font-sans text-gray-800 dark:border-white/10 dark:bg-[rgba(45,45,48,0.98)] dark:text-gray-100;
-  box-shadow:
-    0 4px 6px -1px rgba(0, 0, 0, 0.1),
-    0 2px 4px -1px rgba(0, 0, 0, 0.06),
-    0 0 0 1px rgba(0, 0, 0, 0.05);
-}
-
-@media (prefers-color-scheme: dark) {
-  .thinking-effort-dropdown,
-  .chat-mode-dropdown {
-    box-shadow:
-      0 4px 6px -1px rgba(0, 0, 0, 0.5),
-      0 2px 4px -1px rgba(0, 0, 0, 0.3),
-      0 0 0 1px rgba(255, 255, 255, 0.05);
-  }
+  border: var(--za-border-width, 1px) solid var(--za-control-line, #e5e7eb);
+  background: var(--za-surface, #ffffff);
+  color: var(--za-text, #1f2937);
+  font-family: var(--za-font, sans-serif);
+  box-shadow: var(--za-shadow, 0 4px 12px rgba(0, 0, 0, 0.12));
 }
 
 .thinking-effort-dropdown-title,
 .chat-mode-dropdown-title {
-  @apply border-b border-gray-200 bg-gray-50 text-gray-600 dark:border-white/10 dark:bg-black/20 dark:text-slate-300;
+  border-bottom: 1px solid var(--za-line, #e5e7eb);
+  background: var(--za-raised, #f9fafb);
+  color: var(--za-muted, #4b5563);
 }
 
 .thinking-effort-dropdown-item,
 .chat-mode-dropdown-item {
-  @apply text-gray-800 dark:text-gray-100;
+  color: var(--za-text, #1f2937);
 }
 
 .thinking-effort-dropdown-item.is-hover,
 .chat-mode-dropdown-item.is-hover {
-  @apply bg-gray-100 text-rose-500 dark:bg-gray-700 dark:text-red-400;
+  background: var(--za-soft, #f3f4f6);
+  color: var(--za-accent-soft-ink, #e11d48);
 }
 
 .thinking-effort-dropdown-item.is-selected,
 .chat-mode-dropdown-item.is-selected {
-  @apply bg-rose-500/10 text-inherit dark:bg-rose-500/15;
+  background: var(--za-accent-soft, rgba(244, 63, 94, 0.1));
+  color: var(--za-accent-soft-ink, inherit);
 }
 
 .thinking-effort-dropdown-item.is-selected.is-hover,
 .chat-mode-dropdown-item.is-selected.is-hover {
-  @apply text-rose-500 dark:text-red-400;
+  color: var(--za-accent-soft-ink, #e11d48);
 }
 
 @layer components {
-  body::-webkit-scrollbar {
-    display: none;
+  .message-container .chat-message {
+    font-size: var(--zaibar-chat-font-size, 15px);
   }
 
-  .message-container .chat-message {
+  .message-container .chat-reference-card,
+  .message-container .chat-reference-toggle,
+  .input-area-wrapper .selection-hint-text {
+    font-size: var(--zaibar-chat-aux-font-size, 11px);
+  }
+
+  .input-area-wrapper .input-area textarea {
     font-size: var(--zaibar-chat-font-size, 15px);
   }
 
@@ -916,7 +805,7 @@
     display: inline-flex;
     align-items: baseline;
     min-height: 1.5em;
-    color: rgb(100 116 139);
+    color: var(--za-muted, #64748b);
     font-size: 0.9em;
     line-height: 1.5;
   }
@@ -959,12 +848,6 @@
     }
   }
 
-  @media (prefers-color-scheme: dark) {
-    .zaibar-thinking-placeholder {
-      color: rgb(148 163 184);
-    }
-  }
-
   @media (prefers-reduced-motion: reduce) {
     .zaibar-thinking-placeholder-dot {
       animation: none;
@@ -982,15 +865,15 @@
   }
 
   .chat-message ul {
-    @apply mb-3 ml-5 list-disc marker:text-rose-500 dark:marker:text-rose-400;
+    @apply mb-3 ml-5 list-disc marker:text-skin-accent;
   }
 
   .chat-message ol {
-    @apply mb-3 ml-5 list-decimal marker:text-rose-500 dark:marker:text-rose-400;
+    @apply mb-3 ml-5 list-decimal marker:text-skin-accent;
   }
 
   .chat-message blockquote {
-    @apply my-3 rounded-r-lg border-l-4 border-rose-400 bg-rose-50/30 py-1 pl-4 italic text-gray-600 dark:border-rose-600 dark:bg-rose-900/10 dark:text-gray-300;
+    @apply my-3 rounded-r-skin-sm border-l-4 border-skin-accent bg-skin-soft py-1 pl-4 italic text-skin-muted;
   }
 
   .chat-message li {
@@ -1013,7 +896,7 @@
   }
 
   .chat-message a {
-    @apply text-rose-500 underline underline-offset-2 dark:text-rose-400;
+    @apply text-skin-accent-soft-ink underline underline-offset-2;
   }
 
   .chat-message h1 {
@@ -1032,7 +915,6 @@
 
   .chat-message h3 {
     @apply text-lg;
-    /* 17px */
     font-weight: 700;
     margin-top: 1rem;
     margin-bottom: 0.5rem;
@@ -1046,7 +928,7 @@
   }
 
   .chat-message table {
-    @apply my-6 block w-full min-w-0 max-w-full border-separate border-spacing-0 overflow-x-auto rounded-xl border border-rose-200 text-sm dark:border-rose-900/50;
+    @apply my-6 block w-full min-w-0 max-w-full border-separate border-spacing-0 overflow-x-auto rounded-skin-sm border border-skin-line bg-skin-surface text-sm text-skin-base;
   }
 
   .chat-message .katex-display {
@@ -1063,11 +945,11 @@
   }
 
   .chat-message th {
-    @apply border-b border-rose-200 bg-rose-50 px-4 py-3 text-left font-semibold text-rose-900 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-100;
+    @apply border-b border-skin-accent bg-skin-accent-soft px-4 py-3 text-left font-semibold text-skin-accent-soft-ink;
   }
 
   .chat-message td {
-    @apply border-b border-rose-100 px-4 py-3 text-gray-700 dark:border-rose-900/30 dark:text-gray-300;
+    @apply border-b border-skin-line px-4 py-3 text-skin-base;
   }
 
   .chat-message tr:last-child td {
@@ -1075,26 +957,26 @@
   }
 
   .chat-message tr:nth-child(even) {
-    @apply bg-rose-50/50 dark:bg-rose-900/10;
+    @apply bg-skin-soft;
   }
 
   /* Code & Pre */
   .chat-message code:not(pre code) {
-    @apply rounded-md bg-rose-100 px-1.5 py-0.5 font-mono text-[0.9em] font-medium text-rose-700 dark:bg-rose-900/40 dark:text-rose-300;
+    @apply rounded-skin-sm bg-skin-accent-soft px-1.5 py-0.5 font-mono text-[0.9em] font-medium text-skin-accent-soft-ink;
   }
   .chat-message pre {
-    @apply mx-2 my-4 min-w-0 max-w-full overflow-x-auto rounded-xl bg-zinc-50 p-4 shadow-sm shadow-rose-200 dark:bg-zinc-800 dark:shadow-rose-950;
+    @apply mx-2 my-4 min-w-0 max-w-full overflow-x-auto rounded-skin-sm bg-skin-code p-4 text-skin-code-ink shadow-skin-card;
   }
   .chat-message pre code {
     @apply bg-transparent p-0 text-inherit;
   }
 
   .chat-message .chat-code-block {
-    @apply mx-2 my-4 min-w-0 max-w-full overflow-hidden rounded-xl bg-zinc-50 shadow-sm shadow-rose-200 dark:bg-zinc-800 dark:shadow-rose-950;
+    @apply mx-2 my-4 min-w-0 max-w-full overflow-hidden rounded-skin-sm bg-skin-code text-skin-code-ink shadow-skin-card;
   }
 
   .chat-message .chat-code-header {
-    @apply flex h-9 items-center justify-between border-b border-zinc-200 bg-zinc-100/80 px-4 text-xs text-zinc-500 dark:border-zinc-700 dark:bg-zinc-900/45 dark:text-zinc-400;
+    @apply flex h-9 items-center justify-between border-b border-skin-line bg-skin-soft px-4 text-xs text-skin-muted;
     user-select: none;
     -moz-user-select: none;
   }
@@ -1110,14 +992,14 @@
   }
 
   .chat-message .chat-code-copy {
-    @apply inline-flex flex-shrink-0 items-center justify-center rounded-md border-0 bg-transparent p-1.5 text-zinc-500 transition-colors hover:bg-white hover:text-rose-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-rose-400 dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-rose-300;
+    @apply inline-flex flex-shrink-0 items-center justify-center rounded-skin-sm border-0 bg-transparent p-1.5 text-skin-muted transition-colors hover:bg-skin-surface hover:text-skin-accent-soft-ink;
     cursor: pointer;
     user-select: none;
     -moz-user-select: none;
   }
 
   .chat-message .chat-code-copy.is-copied {
-    @apply text-rose-500 dark:text-rose-300;
+    @apply text-skin-accent-soft-ink;
   }
 
   .chat-message .chat-code-copy > span {
@@ -1139,21 +1021,29 @@
 
   /* Citation jump buttons — rendered from [cite:itemId[:page]] markers */
   .chat-message .zaibar-cite {
-    @apply inline-flex max-w-full items-center gap-1 rounded-full border border-rose-300 bg-rose-50 px-2 py-0.5 align-baseline text-[0.85em] font-medium text-rose-700 transition-colors hover:bg-rose-100 hover:text-rose-900 dark:border-rose-700/60 dark:bg-rose-900/30 dark:text-rose-300 dark:hover:bg-rose-800/50 dark:hover:text-rose-100;
+    @apply inline-flex max-w-full items-center gap-1 rounded-skin-sm border px-2 py-0.5 align-baseline text-[0.85em] font-medium transition-colors;
+    border-color: var(--za-cite-border, var(--za-accent, #e11d48));
+    background: var(--za-cite-bg, var(--za-accent-soft, #ffe4e6));
+    color: var(--za-cite-ink, var(--za-accent-soft-ink, #9f1239));
     cursor: pointer;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  /* Standalone citation used as a section header (marker alone on its line).
-   * Minimal bracket style: rounded rectangle with only bottom + right borders,
-   * no background. The L-shaped bracket frames the title without a heavy
-   * card feel. */
+  .chat-message .zaibar-cite:hover {
+    background: var(--za-cite-hover-bg, var(--za-soft, #fecdd3));
+    color: var(--za-cite-ink, var(--za-accent-soft-ink, #881337));
+  }
+
+  /* Standalone citation used as a section header (marker alone on its line). */
   .chat-message .zaibar-cite-header {
-    @apply my-3 flex w-full items-center justify-between gap-3 rounded-lg border-b border-r-2 border-rose-300 bg-rose-50/30 py-2 pl-2 pr-4 text-[0.95em] font-semibold text-slate-800 transition-colors hover:border-rose-500 hover:bg-rose-50/60 hover:text-rose-700 dark:border-rose-700 dark:bg-rose-900/10 dark:text-zinc-100 dark:hover:border-rose-400 dark:hover:bg-rose-900/20 dark:hover:text-rose-300;
+    @apply my-3 flex w-full items-center justify-between gap-3 rounded-skin-sm border-b border-r-2 py-2 pl-2 pr-4 text-[0.95em] font-semibold transition-colors;
     border-top: none;
     border-left: none;
+    border-color: var(--za-cite-border, var(--za-accent, #e11d48));
+    background: var(--za-accent-soft, #ffe4e6);
+    color: var(--za-accent-soft-ink, #9f1239);
     white-space: normal;
     word-break: break-word;
     overflow: visible;
@@ -1161,24 +1051,35 @@
     cursor: pointer;
   }
 
+  .chat-message .zaibar-cite-header:hover {
+    background: var(--za-cite-hover-bg, var(--za-soft, #fecdd3));
+    color: var(--za-cite-ink, var(--za-accent-soft-ink, #881337));
+  }
+
   /* Right-side chevron hinting "click to open" */
   .chat-message .zaibar-cite-header::after {
     content: '›';
-    @apply ml-2 flex-shrink-0 text-lg font-normal leading-none text-rose-400 transition-transform dark:text-rose-400;
+    @apply ml-2 flex-shrink-0 text-lg font-normal leading-none transition-transform;
+    color: var(--za-cite-ink, var(--za-accent-soft-ink, #9f1239));
   }
 
   .chat-message .zaibar-cite-header:hover::after {
     transform: translateX(2px);
-    @apply text-rose-500 dark:text-rose-300;
   }
 
   .ai-bar-error-text {
-    @apply whitespace-pre-wrap break-words text-rose-600 dark:text-rose-400;
+    @apply whitespace-pre-wrap break-words text-skin-danger;
+  }
+
+  .provider-icon-local {
+    -moz-context-properties: fill, stroke;
+    fill: currentColor;
+    stroke: currentColor;
   }
 
   @media (prefers-color-scheme: dark) {
     .provider-icon-img {
-      filter: invert(1) hue-rotate(180deg) !important;
+      filter: invert(1) hue-rotate(180deg);
     }
   }
 }
@@ -1190,7 +1091,7 @@
 }
 
 :is(.message-container, .tool-call-details):is(:hover, :focus-within) {
-  scrollbar-color: var(--muted, #64748b) transparent;
+  scrollbar-color: var(--za-muted, #64748b) transparent;
 }
 
 @media (forced-colors: active) {

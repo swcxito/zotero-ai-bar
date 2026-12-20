@@ -1,0 +1,95 @@
+/* Aurora skin: cool frosted surfaces, teal-to-indigo light. */
+@layer za-skin-palette {
+  [data-zaibar-skin='aurora'] {
+    --za-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Noto Sans SC', sans-serif;
+    --za-title-font: var(--za-font);
+    --za-radius: 16px;
+    --za-small-radius: 10px;
+    --za-user-radius: 18px 18px 6px 18px;
+    --za-border-width: 1px;
+    --za-shadow: 0 18px 44px #0e3a4a1f;
+    --za-card-shadow: 0 6px 20px #0e74901a;
+    --za-surface-backdrop-filter: blur(10px) saturate(1.2);
+
+    --za-page-highlight: #def4f2;
+    --za-page-base: #f6f9fb;
+    --za-page-width: 90%;
+    --za-page-height: 70%;
+    --za-page-x: 92%;
+    --za-page-y: 2%;
+
+    --za-page: #f6f9fb;
+    --za-surface: #fff;
+    --za-raised: #f5f9fb;
+    --za-soft: #e7f0f3;
+    --za-text: #102a33;
+    --za-muted: #3b5761;
+    --za-faint: #536e78;
+    --za-line: #cbdbe1;
+    --za-accent: #0e7490;
+    --za-accent-hover: #155e75;
+    --za-accent-ink: #fff;
+    --za-accent-soft: #d3eef4;
+    --za-accent-soft-ink: #0b5163;
+    --za-user: linear-gradient(135deg, #0e7490 0%, #3b55a8 100%);
+    --za-user-ink: #fff;
+    --za-code: #0f1f2a;
+    --za-code-ink: #e3f2f5;
+    --za-success: #0f6b4a;
+    --za-warning: #b45309;
+    --za-danger: #b91c1c;
+    --za-danger-ink: #fff;
+    --za-danger-soft: #fee2e2;
+    --za-connect-bg: #0f2f3a;
+    --za-connect-ink: #fff;
+    --za-connect-hover: #1c4654;
+    --za-connect-ok-bg: #d4efe3;
+    --za-connect-ok-ink: #0f5a3e;
+
+    --za-poem-corner-radius: 10px;
+    --za-poem-inner-top: 0.08rem;
+    --za-poem-inner-left: 0.08rem;
+    --za-poem-inner-size: 0.42rem;
+    --za-poem-inner-stroke: 0;
+    --za-poem-inner-fill: var(--za-accent);
+    --za-poem-inner-radius: 50%;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    [data-zaibar-skin='aurora'] {
+      --za-page-highlight: #123a40;
+      --za-page-base: #0d1b22;
+      --za-page-width: 110%;
+      --za-page-height: 85%;
+      --za-shadow: 0 20px 48px #000a;
+      --za-card-shadow: 0 6px 20px #0006;
+      --za-page: #0d1b22;
+      --za-surface: #132630;
+      --za-raised: #172e39;
+      --za-soft: #1c3843;
+      --za-text: #e3f2f5;
+      --za-muted: #a9c6ce;
+      --za-faint: #90b0b9;
+      --za-line: #2d4f5b;
+      --za-accent: #5fd4e6;
+      --za-accent-hover: #8ce3ef;
+      --za-accent-ink: #062a33;
+      --za-accent-soft: #16424f;
+      --za-accent-soft-ink: #9be7f2;
+      --za-user: linear-gradient(135deg, #0e6f86 0%, #4a4bb8 100%);
+      --za-user-ink: #fff;
+      --za-code: #061016;
+      --za-code-ink: #e3f2f5;
+      --za-success: #7ee2b0;
+      --za-warning: #fbbf24;
+      --za-danger: #f87171;
+      --za-danger-ink: #0d1b22;
+      --za-danger-soft: #471c24;
+      --za-connect-bg: #e3f2f5;
+      --za-connect-ink: #0d1b22;
+      --za-connect-hover: #fff;
+      --za-connect-ok-bg: #c9eedd;
+      --za-connect-ok-ink: #0f4d34;
+    }
+  }
+}

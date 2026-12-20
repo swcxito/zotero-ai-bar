@@ -11,4 +11,4 @@ pnpm-lock.yaml
 *.min.json
 .tmp-test
 addon/content/app.css
-addon/content/styles
+addon/content/styles/github.css

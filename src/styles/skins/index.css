@@ -1,0 +1,15 @@
+@layer za-skin-base, za-skin-palette;
+
+@import './base.css';
+@import './palettes/rose.css';
+@import './palettes/aurora.css';
+@import './palettes/neumorphism.css';
+@import './palettes/moss.css';
+@import './palettes/paper.css';
+@import './palettes/ink.css';
+@import './palettes/amber.css';
+@import './palettes/tactical.css';
+@import './palettes/bw.css';
+@import './palettes/contrast.css';
+@import './components.css';
+@import './variants.css';
