@@ -87,9 +87,33 @@ export interface SessionPageView {
   clearMessages: () => void;
   destroy: () => void;
 }
+export interface ModalAction {
+  id: string;
+  label: string;
+  variant?: 'primary' | 'secondary' | 'cancel';
+}
+export type ModalDialogProps =
+  | {
+      mode: 'confirm';
+      title: string;
+      message: string;
+      actions: ModalAction[];
+      resolve: (actionId: string | undefined) => void;
+    }
+  | {
+      mode: 'select';
+      title: string;
+      message: string;
+      options: string[];
+      defaultIndex: number;
+      confirmLabel: string;
+      cancelLabel: string;
+      resolve: (index: number | undefined) => void;
+    };
 export interface ChatUI {
   workspace: (target: HTMLElement, sidebar: boolean) => WorkspaceView;
   sessionPage: (target: HTMLElement | ShadowRoot, props: SessionPageProps) => SessionPageView;
+  dialog: (target: HTMLElement, props: ModalDialogProps) => () => void;
   capture: (target: HTMLElement, props: CaptureProps) => () => void;
   selection: (target: HTMLElement, props: SelectionProps) => { contains: (node: Node) => boolean; dismiss: () => void; destroy: () => void };
   citation: (target: HTMLElement, props: CitationProps) => () => void;

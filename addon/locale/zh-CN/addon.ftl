@@ -271,3 +271,10 @@ chat-image-next = 下一张
 chat-image-copy = 复制
 chat-image-close = 关闭
 chat-image-copy-error = 图片复制失败
+
+dialog-confirm = 确定
+dialog-cancel = 取消
+long-document-title = 文档过长
+long-document-message = 完整文档可能超过当前模型的上下文窗口。Agent 模式可通过 grep/read 按需读取。
+long-document-switch-agent = 切换到 Agent（推荐）
+long-document-use-snapshot = 继续使用文档快照

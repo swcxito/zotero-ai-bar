@@ -50,7 +50,7 @@ export async function openCitation(itemId: number, page?: number, chooseAttachme
     defaultAttachment ??= candidates[0];
     const attachment =
       chooseAttachment && candidates.length > 1
-        ? promptForAttachment(candidates, getString('attachment-select-message'), undefined, defaultAttachment?.id)
+        ? await promptForAttachment(candidates, getString('attachment-select-message'), undefined, defaultAttachment?.id)
         : defaultAttachment;
     if (!attachment) return;
     const attachmentId = attachment.id;

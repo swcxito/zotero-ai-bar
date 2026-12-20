@@ -223,7 +223,8 @@ export function InputArea(
     // Read images — check model support before clearing preview
     const imageUrls = addon.data.inputImages.get(draftId) || [];
     if (imageUrls.length > 0 && !checkModelSupportsImage()) {
-      if (!promptModelImageUnsupported()) return; // user cancelled — keep images in preview
+      if (!(await promptModelImageUnsupported(doc))) return; // user cancelled — keep images in preview
+      if (disposed || !messageContainer.isConnected) return;
       // user chose "send text only" — clear images and proceed
       addon.data.inputImages.delete(draftId);
       preview.render();

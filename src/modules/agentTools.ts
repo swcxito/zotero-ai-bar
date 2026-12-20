@@ -148,13 +148,13 @@ function chooseReadAttachment(itemId: number, pdfs: Zotero.Item[], session?: Ses
 
   // A tool loop can request multiple pages or papers at once. Share each
   // item's choice within the turn and never open nested native dialogs.
-  const choice = attachmentDialogQueue.then(() => {
+  const choice = attachmentDialogQueue.then(async () => {
     turn?.throwIfAborted();
     signal?.throwIfAborted();
     const win = session && sessionMessageContainer(session.id)?.ownerDocument.defaultView;
     const title = getItem(itemId)?.getField('title') || `#${itemId}`;
     const message = getString('attachment-select-read-message', { args: { title } });
-    const selected = promptForAttachment(pdfs, message, win ?? undefined);
+    const selected = await promptForAttachment(pdfs, message, win ?? undefined, undefined, turn);
     turn?.throwIfAborted();
     return selected?.id;
   });

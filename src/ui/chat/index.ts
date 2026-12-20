@@ -15,6 +15,7 @@ import CaptureOverlay from './CaptureOverlay.svelte';
 import ChatWorkspace from './ChatWorkspace.svelte';
 import ChatSessionPage from './ChatSessionPage.svelte';
 import CodeHeader from './CodeHeader.svelte';
+import ModalDialog from '../shared/ModalDialog.svelte';
 
 export const chatUI: ChatUI = {
   workspace(target, sidebar) {
@@ -32,6 +33,7 @@ export const chatUI: ChatUI = {
       destroy,
     };
   },
+  dialog: (target, props) => mountWindow(ModalDialog, props, target).destroy,
   capture: (target, props) => mountWindow(CaptureOverlay, props, target).destroy,
   selection(target, props) {
     const { app, destroy } = mountWindow(SelectionPopover, props, target);

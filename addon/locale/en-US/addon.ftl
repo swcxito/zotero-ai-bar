@@ -271,3 +271,10 @@ chat-image-next = Next image
 chat-image-copy = Copy
 chat-image-close = Close
 chat-image-copy-error = Could not copy image
+
+dialog-confirm = Confirm
+dialog-cancel = Cancel
+long-document-title = Document is too long
+long-document-message = The complete document may exceed this model’s context window. Agent mode can inspect it on demand with grep/read.
+long-document-switch-agent = Switch to Agent (recommended)
+long-document-use-snapshot = Continue with document snapshot

@@ -1,4 +1,6 @@
 import { assert } from 'chai';
+import { closeChatDialogsForShutdown, openChatConfirmDialog, openChatSelectDialog } from '../../src/runtime/chatDialog';
+import { promptModelImageUnsupported } from '../../src/utils/providers';
 import { InputArea, type InputAreaAPI } from '../../src/modules/chat/inputArea';
 import { contextTokenInfo } from '../../src/utils/tokenUsage';
 import { getString } from '../../src/utils/locale';
@@ -208,7 +210,6 @@ describe('shared UI behavior in isolated Zotero', function () {
   it('opens the default citation file on click and chooses a file only on right click', async function () {
     const get = Zotero.Items.get;
     const open = Zotero.Reader.open;
-    const prompt = Services.prompt;
     const debug = Zotero.debug;
     const diagnostics: string[] = [];
     (Zotero as any).debug = (message: unknown) => diagnostics.push(String(message));
@@ -231,42 +232,110 @@ describe('shared UI behavior in isolated Zotero', function () {
       getBestAttachment: async () => best,
     };
     const opened: any[] = [];
-    let choices = 0;
+    const waitForDialog = async () => {
+      for (let i = 0; i < 40; i++) {
+        const dialog = doc.querySelector<HTMLElement>('.zaibar-modal-dialog');
+        if (dialog) return dialog;
+        await wait(10);
+      }
+      throw new Error(`Expected Svelte modal dialog to appear.\n${diagnostics.join('\n')}`);
+    };
     (Zotero.Items as any).get = (id: number) => ({ 911: parent, 912: first, 913: best, 914: html })[id];
     (Zotero.Reader as any).open = async (...args: any[]) => {
       opened.push(args);
-    };
-    (Services as any).prompt = {
-      select: (...args: any[]) => {
-        choices++;
-        args[4].value = 0;
-        return true;
-      },
     };
     try {
       shell.innerHTML = '<span class="zaibar-cite" data-item-id="911" data-page="3">p.3</span>';
       attachMarkdownHandlers(shell);
       const pill = shell.firstElementChild!;
       pill.dispatchEvent(new doc.defaultView!.MouseEvent('click', { bubbles: true }));
-      await wait(10);
-      assert.equal(choices, 0);
+      await wait(15);
+      assert.isNull(doc.querySelector('.zaibar-modal-dialog'));
       assert.deepEqual(opened[0], [913, { pageIndex: 2 }, { allowDuplicate: false }]);
+
       const rightClick = new doc.defaultView!.MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 });
       pill.dispatchEvent(rightClick);
-      await wait(10);
-      assert.equal(choices, 1, diagnostics.join('\n'));
+      const dialog = await waitForDialog();
+      const options = dialog.querySelectorAll<HTMLButtonElement>('.zaibar-modal-option');
+      assert.lengthOf(options, 3);
+      assert.equal(options[1].getAttribute('aria-selected'), 'true', 'default attachment starts selected');
+      options[0].click();
+      dialog.querySelector<HTMLButtonElement>('[data-action="confirm"]')!.click();
+      await wait(15);
+      assert.isNull(doc.querySelector('.zaibar-modal-dialog'));
       assert.equal(opened[1][0], 912);
       assert.isUndefined(opened[1][1], 'choosing a different file must not reuse the default file page');
+
       await openCitation(914, 10);
       assert.isUndefined(opened[2][1], 'non-PDFs receive no invented page');
-      (Services as any).prompt = { select: () => false };
-      await openCitation(912, 3, true);
+
+      const cancelled = openCitation(912, 3, true);
+      const cancelDialog = await waitForDialog();
+      cancelDialog.querySelector<HTMLButtonElement>('[data-action="cancel"]')!.click();
+      await cancelled;
+      assert.isNull(doc.querySelector('.zaibar-modal-dialog'));
       assert.lengthOf(opened, 3, 'cancelling the chooser opens nothing');
     } finally {
+      closeChatDialogsForShutdown();
       Zotero.Items.get = get;
       Zotero.Reader.open = open;
-      (Services as any).prompt = prompt;
       Zotero.debug = debug;
+    }
+  });
+
+  it('renders skin-aware Svelte confirm and select modals and cleans up on abort and shutdown', async function () {
+    try {
+      const confirmPromise = openChatConfirmDialog(doc, {
+        title: 'Confirm title',
+        message: 'Confirm body',
+        actions: [
+          { id: 'primary', label: 'Proceed', variant: 'primary' },
+          { id: 'secondary', label: 'Alternative', variant: 'secondary' },
+          { id: 'cancel', label: 'Cancel', variant: 'cancel' },
+        ],
+      });
+      const host = doc.querySelector<HTMLElement>('.zaibar-modal-host')!;
+      assert.isOk(host.getAttribute('data-zaibar-skin'), 'modal host carries active skin attribute');
+      host.querySelector<HTMLButtonElement>('[data-action="secondary"]')!.click();
+      assert.equal(await confirmPromise, 'secondary');
+      assert.isNull(doc.querySelector('.zaibar-modal-host'));
+
+      const selectPromise = openChatSelectDialog(doc, {
+        title: 'Choose',
+        message: 'Pick one',
+        options: ['Alpha', 'Beta', 'Gamma'],
+        defaultIndex: 0,
+      });
+      doc.dispatchEvent(new doc.defaultView!.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      doc.dispatchEvent(new doc.defaultView!.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      assert.equal(await selectPromise, 1);
+
+      const imageConfirm = promptModelImageUnsupported(doc);
+      doc.querySelector<HTMLButtonElement>('.zaibar-modal-dialog [data-action="send-text"]')!.click();
+      assert.isTrue(await imageConfirm);
+
+      const imageCancel = promptModelImageUnsupported(doc);
+      doc.dispatchEvent(new doc.defaultView!.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      assert.isFalse(await imageCancel);
+
+      const controller = new doc.defaultView!.AbortController();
+      const aborted = openChatSelectDialog(doc, { title: 'Abort', message: 'Pending', options: ['One'] }, controller.signal);
+      assert.isOk(doc.querySelector('.zaibar-modal-dialog'));
+      controller.abort();
+      assert.isUndefined(await aborted);
+      assert.isNull(doc.querySelector('.zaibar-modal-host'));
+
+      const shutdownPromise = openChatConfirmDialog(doc, {
+        title: 'Shutdown',
+        message: 'Pending',
+        actions: [{ id: 'ok', label: 'OK', variant: 'primary' }],
+      });
+      assert.isOk(doc.querySelector('.zaibar-modal-dialog'));
+      closeChatDialogsForShutdown();
+      assert.isUndefined(await shutdownPromise);
+      assert.isNull(doc.querySelector('.zaibar-modal-host'));
+    } finally {
+      closeChatDialogsForShutdown();
     }
   });
 

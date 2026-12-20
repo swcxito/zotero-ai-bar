@@ -66,6 +66,7 @@ import {
   type PersistedTurn,
 } from './chatHistoryStore';
 import { appendUserMessageBubble, clearChatMessages, removeChatMessage } from './chat/messages';
+import { openChatConfirmDialog } from '../runtime/chatDialog';
 import { releaseChatView } from '../runtime/chatRuntime';
 import { calculateContextBudget, createCheckpointMessage, type ContextCheckpoint } from './contextCompaction';
 import { buildDocumentSnapshot, createDocumentFingerprint } from '../utils/documentSnapshot';
@@ -929,30 +930,25 @@ export class ChatManager {
           throw error;
         }
         if (unsafe && !previousChoice) {
-          const services = Zotero.getMainWindow().Services as any;
-          const flags =
-            services.prompt.BUTTON_POS_0 * services.prompt.BUTTON_TITLE_IS_STRING +
-            services.prompt.BUTTON_POS_1 * services.prompt.BUTTON_TITLE_IS_STRING +
-            services.prompt.BUTTON_POS_2 * services.prompt.BUTTON_TITLE_CANCEL;
-          const english = String((Zotero as any).locale ?? '').startsWith('en');
-          const result = services.prompt.confirmEx(
-            Zotero.getMainWindow(),
-            english ? 'Document is too long' : '文档过长',
-            english
-              ? 'The complete document may exceed this model’s context window. Agent mode can inspect it on demand with grep/read.'
-              : '完整文档可能超过当前模型的上下文窗口。Agent 模式可通过 grep/read 按需读取。',
-            flags,
-            english ? 'Switch to Agent (recommended)' : '切换到 Agent（推荐）',
-            english ? 'Continue with document snapshot' : '继续使用文档快照',
-            '',
-            '',
-            {}
+          const dialogDoc = (session && this.getSessionMessageContainer(session.id)?.ownerDocument) ?? Zotero.getMainWindow().document;
+          const result = await openChatConfirmDialog(
+            dialogDoc,
+            {
+              title: getString('long-document-title'),
+              message: getString('long-document-message'),
+              actions: [
+                { id: 'agent', label: getString('long-document-switch-agent'), variant: 'primary' },
+                { id: 'snapshot', label: getString('long-document-use-snapshot'), variant: 'secondary' },
+                { id: 'cancel', label: getString('dialog-cancel'), variant: 'cancel' },
+              ],
+            },
+            session?.pending.abortController?.signal
           );
-          if (result === 0 && session) {
+          if (result === 'agent' && session) {
             this.fullTextChoices.set(fingerprint, 'agent');
             session.chatMode = 'agent';
             chatMode = 'agent';
-          } else if (result === 1) {
+          } else if (result === 'snapshot') {
             useSnapshot = true;
             this.fullTextChoices.set(fingerprint, 'snapshot');
           } else {

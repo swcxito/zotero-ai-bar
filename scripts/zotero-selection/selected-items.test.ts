@@ -1,5 +1,6 @@
 import { startCaptureMode, cancelCaptureMode } from '../../src/modules/capture';
 import { assert } from 'chai';
+import { closeChatDialogsForShutdown } from '../../src/runtime/chatDialog';
 import { getSharedToolDefinitions } from '../../src/modules/agentTools';
 import { Session } from '../../src/modules/chatManager';
 import { carryGlobalReaderContext, globalReaderContextPrefix, snapshotGlobalReaderContext } from '../../src/utils/globalReaderContext';
@@ -318,8 +319,8 @@ describe('Selected library papers in real Zotero', function () {
 
   it('prompts once per item and turn in manual mode and returns no text when cancelled', async function () {
     const preference = getPref('chat.attachmentReadStrategy');
-    const prompt = Services.prompt;
     const win = Zotero.getMainWindow();
+    const doc = win.document;
     const originalId = second.getAttachments()[0];
     const turn = new win.AbortController();
     const read = (input: { itemId: number; pageNumber?: number; startLine?: number }, signal = turn.signal) =>
@@ -327,17 +328,35 @@ describe('Selected library papers in real Zotero', function () {
     let prompts = 0;
     let accept = true;
     let chosenId: number | undefined;
-    (Services as any).prompt = {
-      select: (_parent: Window, _title: string, message: string, labels: string[], choice: { value: number }) => {
+    let dialogError: unknown;
+    const seen = new WeakSet<Element>();
+    const handleDialog = () => {
+      const dialog = doc.querySelector<HTMLElement>('.zaibar-modal-dialog');
+      if (!dialog || seen.has(dialog)) return;
+      seen.add(dialog);
+      try {
         prompts++;
+        const message = dialog.querySelector('.zaibar-modal-message')?.textContent ?? '';
         assert.include(message, 'Other reader paper');
+        const optionButtons = [...dialog.querySelectorAll<HTMLButtonElement>('.zaibar-modal-option')];
+        const labels = optionButtons.map((btn) => btn.textContent?.trim() ?? '');
         assert.lengthOf(labels, 2);
         assert.isTrue(labels.some((label) => label.endsWith(`(#${originalId})`)));
-        choice.value = labels.findIndex((label) => label.includes(`Other paper-dual`) && label.endsWith(`(#${chosenId})`));
-        assert.isAtLeast(choice.value, 0);
-        return accept;
-      },
+        const choiceIndex = labels.findIndex((label) => label.includes(`Other paper-dual`) && label.endsWith(`(#${chosenId})`));
+        assert.isAtLeast(choiceIndex, 0);
+        if (accept) {
+          optionButtons[choiceIndex].click();
+          dialog.querySelector<HTMLButtonElement>('[data-action="confirm"]')!.click();
+        } else {
+          dialog.querySelector<HTMLButtonElement>('[data-action="cancel"]')!.click();
+        }
+      } catch (error) {
+        dialogError = error;
+        closeChatDialogsForShutdown();
+      }
     };
+    const observer = new win.MutationObserver(() => handleDialog());
+    observer.observe(doc.body ?? doc.documentElement, { childList: true, subtree: true });
     try {
       setPref('chat.attachmentReadStrategy', 'manual-choice');
       assert.equal((await read({ itemId: second.id, pageNumber: 1 })).attachmentId, originalId);
@@ -353,6 +372,7 @@ describe('Selected library papers in real Zotero', function () {
       assert.equal(prompts, 0);
 
       const results = await Promise.all([read({ itemId: second.id, pageNumber: 1 }), read({ itemId: second.id, startLine: 1 })]);
+      if (dialogError) throw dialogError;
       assert.deepEqual(
         results.map((result) => result.attachmentId),
         [translated.id, translated.id]
@@ -362,13 +382,16 @@ describe('Selected library papers in real Zotero', function () {
       accept = false;
       const nextTurn = new win.AbortController();
       const cancelled = await read({ itemId: second.id, pageNumber: 1 }, nextTurn.signal);
+      if (dialogError) throw dialogError;
       assert.include(cancelled.error, 'cancelled PDF selection');
       assert.notProperty(cancelled, 'text');
       assert.notProperty(cancelled, 'candidates');
       await read({ itemId: second.id, pageNumber: 1 }, nextTurn.signal);
+      if (dialogError) throw dialogError;
       assert.equal(prompts, 2);
     } finally {
-      (Services as any).prompt = prompt;
+      observer.disconnect();
+      closeChatDialogsForShutdown();
       setPref('chat.attachmentReadStrategy', preference);
     }
   });

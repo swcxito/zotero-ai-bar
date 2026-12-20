@@ -25,6 +25,7 @@ import { config } from '../../package.json';
 import type { UserProviderConfig } from '../types';
 import { getPref, setPref } from './prefs';
 import { getString } from './locale';
+import { openChatConfirmDialog } from '../runtime/chatDialog';
 
 Zotero.debug('[zaibar-providers] module loaded');
 
@@ -264,22 +265,16 @@ export function getActiveModelContextLimit(selection?: ModelSelect): number | un
  * Show a confirm dialog when the current model does not support image input.
  * Returns true if the user chose "send text only", false if cancelled.
  */
-export function promptModelImageUnsupported(): boolean {
-  const services = Zotero.getMainWindow().Services as any;
-  const flags =
-    services.prompt.BUTTON_POS_0 * services.prompt.BUTTON_TITLE_IS_STRING + services.prompt.BUTTON_POS_1 * services.prompt.BUTTON_TITLE_CANCEL;
-  const result = services.prompt.confirmEx(
-    Zotero.getMainWindow(),
-    getString('image-unsupported-title'),
-    getString('image-unsupported-message'),
-    flags,
-    getString('image-unsupported-send-text'),
-    '',
-    '',
-    '',
-    {}
-  );
-  return result === 0;
+export async function promptModelImageUnsupported(doc: Document = Zotero.getMainWindow().document): Promise<boolean> {
+  const choice = await openChatConfirmDialog(doc, {
+    title: getString('image-unsupported-title'),
+    message: getString('image-unsupported-message'),
+    actions: [
+      { id: 'send-text', label: getString('image-unsupported-send-text'), variant: 'primary' },
+      { id: 'cancel', label: getString('dialog-cancel'), variant: 'cancel' },
+    ],
+  });
+  return choice === 'send-text';
 }
 
 /** 根据 providerId 获取图标 chrome:// URL */
