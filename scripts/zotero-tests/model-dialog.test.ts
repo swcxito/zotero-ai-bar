@@ -1,5 +1,5 @@
 import { assert } from 'chai';
-import { openDialog, closeModelDialogsForShutdown } from '../../src/modules/modelDialog';
+import { openDialog, closeModelDialogsForShutdown } from '../../src/ui/hosts/modelDialog';
 import { codexSettingsListeners } from '../../src/modules/codex/settings';
 import { codexRuntime } from '../../src/modules/codex/runtime';
 import { loadV2Config, saveV2Config } from '../../src/utils/providers';

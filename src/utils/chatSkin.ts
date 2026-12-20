@@ -24,9 +24,10 @@ export function getChatSkin(): ChatSkin {
 export function ensureSkinStyles(doc: Document) {
   const skinHref = `chrome://${config.addonRef}/content/styles/skins.css`;
   if (doc.head && !Array.from(doc.querySelectorAll('link[rel="stylesheet"]')).some((link) => link.getAttribute('href') === skinHref)) {
-    const skinStyles = ztoolkit.UI.createElement(doc, 'link', {
-      properties: { rel: 'stylesheet', type: 'text/css', href: skinHref },
-    });
+    const skinStyles = doc.createElementNS('http://www.w3.org/1999/xhtml', 'link') as HTMLLinkElement;
+    skinStyles.rel = 'stylesheet';
+    skinStyles.type = 'text/css';
+    skinStyles.href = skinHref;
     doc.head.appendChild(skinStyles);
   }
 }

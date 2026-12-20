@@ -1,6 +1,6 @@
 import { assert } from 'chai';
 import { config } from '../package.json';
-import { formatPopupActionLabel, registerReaderInitializer, unregisterReaderInitializer } from '../src/modules/readerBarPopup';
+import { formatPopupActionLabel, registerReaderInitializer, unregisterReaderInitializer } from '../src/ui/hosts/chat/readerBarPopup';
 
 describe('readerBarPopup', function () {
   it('formats localized quick actions with locale-appropriate brackets', function () {

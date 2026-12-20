@@ -16,7 +16,7 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
-import { getCurrentSelectionSnapshot } from './selectionHint';
+import { getCurrentSelectionSnapshot } from '../ui/hosts/chat/selectionHint';
 import { sessionMessageContainer } from '../utils/chatSessionDOM';
 // todo 拆分文件
 // TODO 优化provider管理，适配sdk
@@ -38,7 +38,7 @@ import type { CodexBinding } from './codex/policy';
 import type { ModelMessage, SystemModelMessage, UserModelMessage } from 'ai';
 import { getItemIdFromTab } from './tabObserver';
 import { globalReaderContextPrefix, snapshotGlobalReaderContext, type GlobalReaderContext } from '../utils/globalReaderContext';
-import { openSidePane } from './mainWindowSidePane';
+import { openSidePane } from '../ui/hosts/chat/mainWindowSidePane';
 import type { ItemMetadata } from '../utils/itemContext';
 import {
   buildStructuredTranslationPrompt,
@@ -65,7 +65,7 @@ import {
   type PersistedConversation,
   type PersistedTurn,
 } from './chatHistoryStore';
-import { appendUserMessageBubble, clearChatMessages, removeChatMessage } from './chat/messages';
+import { appendUserMessageBubble, clearChatMessages, removeChatMessage } from '../ui/hosts/chat/messages';
 import { openChatConfirmDialog } from '../runtime/chatDialog';
 import { releaseChatView } from '../runtime/chatRuntime';
 import { calculateContextBudget, createCheckpointMessage, type ContextCheckpoint } from './contextCompaction';

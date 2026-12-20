@@ -34,7 +34,7 @@ import {
   onToolCallEndV2,
   onTranslationResultV2,
   onTranslationPartialV2,
-} from './chatUI';
+} from '../ui/hosts/chat/chatUI';
 import { ensureWebStreamsGlobals } from '../utils/webStreamsGlobals';
 import { createStreamRenderer } from '../utils/streamRenderer';
 import type { MarkdownRenderContext } from '../utils/markdown';

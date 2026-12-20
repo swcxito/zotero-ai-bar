@@ -1,4 +1,4 @@
-import { isUsableNode } from '../utils/domLife';
+import { isUsableNode } from '../../../utils/domLife';
 /*
  * SPDX-License-Identifier: AGPL-3.0-only
  * readerBarPopup.ts
@@ -17,19 +17,19 @@ import { isUsableNode } from '../utils/domLife';
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
-import { metadataItem } from '../utils/attachments';
-import { config } from '../../package.json';
-import { registerChatSkinRoot } from '../utils/chatSkin';
-import { getSelectionContext } from '../utils/selectionContext';
-import { getString } from '../utils/locale';
-import { getPref } from '../utils/prefs';
-import { aiBarCommands } from '../utils/prompts';
-import { getChatUI, ownChatView, releaseChatView } from '../runtime/chatRuntime';
-import { modelSelector, unregisterModelInfoAnchors } from './chat/modelSelection';
-import type { DropdownMenuItem } from '../ui/shared/contract';
-import { Icons } from '../utils/icons';
+import { metadataItem } from '../../../utils/attachments';
+import { config } from '../../../../package.json';
+import { registerChatSkinRoot } from '../../../utils/chatSkin';
+import { getSelectionContext } from '../../../utils/selectionContext';
+import { getString } from '../../../utils/locale';
+import { getPref } from '../../../utils/prefs';
+import { aiBarCommands } from '../../../utils/prompts';
+import { getChatUI, ownChatView, releaseChatView } from '../../../runtime/chatRuntime';
+import { modelSelector, unregisterModelInfoAnchors } from './modelSelection';
+import type { DropdownMenuItem } from '../../shared/contract';
+import { Icons } from '../../../utils/icons';
 import { refreshSelectionHints } from './selectionHint';
-import { getArticleSessionId } from './chatWorkspace';
+import { getArticleSessionId } from '../../../modules/chatWorkspace';
 
 function getTargetLanguage(): string {
   const prefLang = getPref('translate.targetLanguage');
@@ -123,13 +123,10 @@ export function getReaderSourceLabel(reader?: _ZoteroTypes.ReaderInstance<'pdf' 
 export function registerAIBarStyleSheet(win: _ZoteroTypes.MainWindow) {
   const doc = win.document;
   for (const path of ['zoteroAIBar.css', 'scripts/chat.css', 'styles/skins.css']) {
-    const link = ztoolkit.UI.createElement(doc, 'link', {
-      properties: {
-        type: 'text/css',
-        rel: 'stylesheet',
-        href: `chrome://${addon.data.config.addonRef}/content/${path}`,
-      },
-    });
+    const link = doc.createElementNS('http://www.w3.org/1999/xhtml', 'link') as HTMLLinkElement;
+    link.type = 'text/css';
+    link.rel = 'stylesheet';
+    link.href = `chrome://${addon.data.config.addonRef}/content/${path}`;
     doc.documentElement?.appendChild(link);
   }
 }
@@ -142,13 +139,10 @@ export function registerAIBarStyleSheet(win: _ZoteroTypes.MainWindow) {
 export function registerKaTeXFontSheet(win: _ZoteroTypes.MainWindow) {
   const doc = win.document;
   if (doc.querySelector(`link[href*="katex.min.css"]`)) return;
-  const link = ztoolkit.UI.createElement(doc, 'link', {
-    properties: {
-      type: 'text/css',
-      rel: 'stylesheet',
-      href: `chrome://${addon.data.config.addonRef}/content/styles/katex.min.css`,
-    },
-  });
+  const link = doc.createElementNS('http://www.w3.org/1999/xhtml', 'link') as HTMLLinkElement;
+  link.type = 'text/css';
+  link.rel = 'stylesheet';
+  link.href = `chrome://${addon.data.config.addonRef}/content/styles/katex.min.css`;
   doc.documentElement?.appendChild(link);
 }
 
@@ -345,13 +339,10 @@ function renderAIBar(doc: Document, reader: _ZoteroTypes.ReaderInstance<'pdf' | 
   for (const path of ['zoteroAIBar.css', 'scripts/chat.css', 'styles/skins.css']) {
     const href = `chrome://${addon.data.config.addonRef}/content/${path}`;
     if (!doc.querySelector(`link[href="${href}"]`)) {
-      const link = ztoolkit.UI.createElement(doc, 'link', {
-        properties: {
-          type: 'text/css',
-          rel: 'stylesheet',
-          href,
-        },
-      });
+      const link = doc.createElementNS('http://www.w3.org/1999/xhtml', 'link') as HTMLLinkElement;
+      link.type = 'text/css';
+      link.rel = 'stylesheet';
+      link.href = href;
       doc.head?.appendChild(link);
     }
   }

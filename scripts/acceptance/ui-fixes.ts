@@ -1,7 +1,7 @@
 // Manual verification in the installed plugin; no model or library writes.
 import { showRipple } from '../../src/ui/shared/ripple';
 import { renderMarkdown } from '../../src/utils/markdown';
-import { refreshAllModelInfoAnchors, registerModelInfoAnchor } from '../../src/modules/chat/modelSelection';
+import { refreshAllModelInfoAnchors, registerModelInfoAnchor } from '../../src/ui/hosts/chat/modelSelection';
 
 const win = Zotero.getMainWindow() as any;
 const plugin = (Zotero as any).ZAIBar as typeof addon;

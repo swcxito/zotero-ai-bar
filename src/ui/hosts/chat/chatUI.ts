@@ -17,11 +17,11 @@
  */
 
 import type { ModelMessage } from 'ai';
-import { sessionElement, setChatTranslationPreview } from '../utils/chatSessionDOM';
-import { metadataItem, creatorNames } from '../utils/attachments';
-import { windowServices } from '../runtime/windowServices';
-import { getChatUI, ownChatView, releaseChatView } from '../runtime/chatRuntime';
-import type { ToolDetails, TranslationData } from '../ui/chat/contract';
+import { sessionElement, setChatTranslationPreview } from '../../../utils/chatSessionDOM';
+import { metadataItem, creatorNames } from '../../../utils/attachments';
+import { windowServices } from '../../../runtime/windowServices';
+import { getChatUI, ownChatView, releaseChatView } from '../../../runtime/chatRuntime';
+import type { ToolDetails, TranslationData } from '../../chat/contract';
 import {
   appendChatMessage,
   appendUserMessageBubble,
@@ -30,23 +30,23 @@ import {
   disableChatRetry,
   captureAssistantPreviewSnapshot,
   getChatMessageView,
-} from './chat/messages';
-import { renderMarkdown, type MarkdownRenderContext } from '../utils/markdown';
-import { createStreamRenderer } from '../utils/streamRenderer';
-import { updateMarkdownContent } from '../utils/markdownContent';
-import type { Session, TokenUsage } from './chatManager';
-import { isContextOverflowError } from './contextCompaction';
-import { ensureSkinStyles, registerChatSkinRoot } from '../utils/chatSkin';
-import { getString } from '../utils/locale';
-import { showChatImages } from './chat/imagePreview';
-import { buildErrorMessage } from './llm';
-import { getActiveModelContextLimit, saveV2Config } from '../utils/providers';
-import { contextTokenInfo, normalizeUsage } from '../utils/tokenUsage';
-import { openCitation } from './citationAction';
-import { getItemFullTextByPage } from '../utils/zoteroItemAccess';
-import { normalizePartOfSpeech, type TranslationResult } from '../utils/translation';
-import type { AskUserPayload } from '../utils/agentSchemas';
-import { readToolAnswer, stripToolAnswerMarker } from '../utils/toolAnswer';
+} from './messages';
+import { renderMarkdown, type MarkdownRenderContext } from '../../../utils/markdown';
+import { createStreamRenderer } from '../../../utils/streamRenderer';
+import { updateMarkdownContent } from '../../../utils/markdownContent';
+import type { Session, TokenUsage } from '../../../modules/chatManager';
+import { isContextOverflowError } from '../../../modules/contextCompaction';
+import { ensureSkinStyles, registerChatSkinRoot } from '../../../utils/chatSkin';
+import { getString } from '../../../utils/locale';
+import { showChatImages } from './imagePreview';
+import { buildErrorMessage } from '../../../modules/llm';
+import { getActiveModelContextLimit, saveV2Config } from '../../../utils/providers';
+import { contextTokenInfo, normalizeUsage } from '../../../utils/tokenUsage';
+import { openCitation } from '../../../modules/citationAction';
+import { getItemFullTextByPage } from '../../../utils/zoteroItemAccess';
+import { normalizePartOfSpeech, type TranslationResult } from '../../../utils/translation';
+import type { AskUserPayload } from '../../../utils/agentSchemas';
+import { readToolAnswer, stripToolAnswerMarker } from '../../../utils/toolAnswer';
 
 Zotero.debug('[zaibar-chatUI] module loaded');
 

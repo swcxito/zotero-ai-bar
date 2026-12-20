@@ -1,8 +1,7 @@
 import { assert } from 'chai';
 import { Icons, ModelIcons } from '../../src/utils/icons';
-import { IconView } from '../../src/utils/iconView';
-import { buildSafeSvgElement } from '../../src/ui/shared/safeSvg';
-import { createImageViewer } from '../../src/modules/chat/imagePreview';
+import { buildSafeSvgElement, resolveIconValue } from '../../src/ui/shared/safeSvg';
+import { createImageViewer } from '../../src/ui/hosts/chat/imagePreview';
 
 describe('SVG icons in native Zotero XHTML', function () {
   const svgNamespace = 'http://www.w3.org/2000/svg';
@@ -37,13 +36,15 @@ describe('SVG icons in native Zotero XHTML', function () {
   });
 
   function mount(markup: string) {
-    return ztoolkit.UI.appendElement(IconView({ iconMarkup: markup }), host) as HTMLElement;
+    const svg = buildSafeSvgElement(doc, markup);
+    assert.isNotNull(svg, 'expected valid SVG markup');
+    host.appendChild(svg!);
+    return svg as SVGSVGElement;
   }
 
   it('renders every bundled icon with its SVG structure and paint intact', function () {
     for (const [name, markup] of Object.entries({ ...Icons, ...ModelIcons })) {
-      const wrapper = mount(markup);
-      const svg = wrapper.firstElementChild as SVGSVGElement;
+      const svg = mount(markup);
       const xml = markup.includes('xmlns=') ? markup : markup.replace('<svg', `<svg xmlns="${svgNamespace}"`);
       const reference = new DOMParser().parseFromString(xml, 'image/svg+xml').documentElement;
       const expected = [reference, ...reference.querySelectorAll('*')];
@@ -63,14 +64,14 @@ describe('SVG icons in native Zotero XHTML', function () {
       }
       assert.isAbove(svg.getBBox().width, 0, `${name} must have visible geometry`);
       assert.isFalse(svg.hasAttribute('xmlns'), 'namespace is supplied by createElementNS');
-      wrapper.remove();
+      svg.remove();
     }
   });
 
   it('inherits theme colours while preserving fixed colours and gradients', function () {
-    const wrapper = mount(Icons.Translate);
-    const paths = wrapper.querySelectorAll('path');
-    const fixedColour = wrapper.querySelector('path[stroke="#f87171"]')!;
+    const svg = mount(Icons.Translate);
+    const paths = svg.querySelectorAll('path');
+    const fixedColour = svg.querySelector('path[stroke="#f87171"]')!;
     const computed = (element: Element) => doc.defaultView!.getComputedStyle(element);
     assert.equal(computed(paths[0]).stroke, 'rgb(17, 34, 51)');
     assert.equal(computed(fixedColour).stroke, 'rgb(248, 113, 113)');
@@ -84,46 +85,25 @@ describe('SVG icons in native Zotero XHTML', function () {
   });
 
   it('keeps SVG markup passive instead of admitting active or remote content', function () {
-    const wrapper = mount(
+    const svg = mount(
       `<svg xmlns="${svgNamespace}" onload="throw 1"><script>throw 1</script><foreignObject><div xmlns="http://www.w3.org/1999/xhtml">HTML</div></foreignObject><image href="https://example.invalid/image"/><path d="M0 0L10 10" onclick="throw 1" fill="url(https://example.invalid/paint)" style="stroke:url(https://example.invalid/stroke); fill: url(#local)"/><title>Safe label</title></svg>`
     );
-    assert.isNull(wrapper.querySelector('script, foreignObject, image'));
-    assert.isNull(wrapper.querySelector('[onload], [onclick], [href]'));
-    assert.isFalse(wrapper.querySelector('path')!.hasAttribute('fill'));
-    assert.equal((wrapper.querySelector('path') as SVGElement).style.stroke, '');
-    assert.equal((wrapper.querySelector('path') as SVGElement).style.fill, 'url("#local")');
-    assert.equal(wrapper.querySelector('title')!.textContent, 'Safe label');
+    assert.isNull(svg.querySelector('script, foreignObject, image'));
+    assert.isNull(svg.querySelector('[onload], [onclick], [href]'));
+    assert.isFalse(svg.querySelector('path')!.hasAttribute('fill'));
+    assert.equal((svg.querySelector('path') as SVGElement).style.stroke, '');
+    assert.equal((svg.querySelector('path') as SVGElement).style.fill, 'url("#local")');
+    assert.equal(svg.querySelector('title')!.textContent, 'Safe label');
   });
 
   it('keeps image URLs on the image path and gallery arrows visible', function () {
-    const image = mount('chrome://zaibar/content/icons/chat-history.svg');
-    assert.equal(image.localName, 'img');
-    assert.equal(image.getAttribute('src'), 'chrome://zaibar/content/icons/chat-history.svg');
+    const url = 'chrome://zaibar/content/icons/chat-history.svg';
+    assert.equal(resolveIconValue({ markup: url }).value, url);
+    assert.throws(() => buildSafeSvgElement(doc, url));
     const viewer = createImageViewer(['data:image/png;base64,', 'data:image/png;base64,'], 0, host, doc);
     const arrows = viewer.overlay.querySelectorAll('button svg');
     assert.lengthOf(arrows, 2);
     for (const arrow of arrows) assert.equal(arrow.namespaceURI, svgNamespace);
     viewer.close();
-  });
-
-  it('builds sanitized SVG elements directly on the browser side without native sanitizer warnings', function () {
-    for (const [name, markup] of Object.entries({ ...Icons, ...ModelIcons })) {
-      const svg = buildSafeSvgElement(doc, markup);
-      assert.isNotNull(svg, name);
-      assert.equal(svg!.namespaceURI, svgNamespace, name);
-      host.appendChild(svg!);
-      assert.isAbove((svg as SVGSVGElement).getBBox().width, 0, `${name} geometry`);
-      svg!.remove();
-    }
-    const unsafe = buildSafeSvgElement(
-      doc,
-      `<svg xmlns="${svgNamespace}" onload="throw 1"><script>throw 1</script><path d="M0 0L10 10" onclick="throw 1" fill="url(https://example.invalid/x)" style="fill: url(#ok)"/></svg>`
-    )!;
-    host.appendChild(unsafe);
-    assert.isNull(unsafe.querySelector('script'));
-    assert.isNull(unsafe.querySelector('[onload], [onclick]'));
-    assert.isFalse(unsafe.querySelector('path')!.hasAttribute('fill'));
-    assert.equal((unsafe.querySelector('path') as SVGElement).style.fill, 'url("#ok")');
-    unsafe.remove();
   });
 });

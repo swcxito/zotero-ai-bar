@@ -276,7 +276,7 @@ export async function renderMarkdown(markdown: string, currentItemId?: number, c
 
     // MathML requires an explicit namespace in Zotero's XHTML environment.
     // Do not inject xmlns into SVG strings here: Zotero removes that attribute
-    // from innerHTML. Interactive SVG icons are hydrated with IconView after
+    // from innerHTML. Interactive controls and icons are mounted by Svelte after
     // the sanitized Markdown HTML has been inserted into the document.
     html = html.replace(/<math(?![^>]*xmlns)/g, '<math xmlns="http://www.w3.org/1998/Math/MathML"');
 

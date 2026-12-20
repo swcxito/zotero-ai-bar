@@ -1,7 +1,7 @@
 import { asSchema, type ModelMessage } from 'ai';
 import type { Session } from '../chatManager';
 import { getSharedToolDefinitions } from '../agentTools';
-import { onToolCallEndV2, onToolCallStartV2 } from '../chatUI';
+import { onToolCallEndV2, onToolCallStartV2 } from '../../ui/hosts/chat/chatUI';
 import type { AgyToolResult, AgyToolServer } from './protocol';
 
 const MAX_TOOL_CALLS = 30;

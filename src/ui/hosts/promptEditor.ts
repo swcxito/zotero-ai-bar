@@ -1,9 +1,9 @@
-import { config } from '../../package.json';
-import { windowServices } from '../runtime/windowServices';
-import type { MountPromptEditor } from '../ui/promptEditor/contract';
-import { setPref } from '../utils/prefs';
-import { registerChatSkinRoot } from '../utils/chatSkin';
-import { isWindowAlive } from '../utils/window';
+import { config } from '../../../package.json';
+import { windowServices } from '../../runtime/windowServices';
+import type { MountPromptEditor } from '../promptEditor/contract';
+import { setPref } from '../../utils/prefs';
+import { registerChatSkinRoot } from '../../utils/chatSkin';
+import { isWindowAlive } from '../../utils/window';
 
 let editor: { win: Window; dispose?: () => void } | undefined;
 

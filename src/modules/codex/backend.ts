@@ -22,7 +22,7 @@ import {
   onTranslationResultV2,
   onAgentAskUser,
   onTokenUsageUpdateV2,
-} from '../chatUI';
+} from '../../ui/hosts/chat/chatUI';
 import { CODEX_PROVIDER_ID, contextFingerprint, disableConfiguredMcp, type CodexBinding } from './policy';
 import { codexDirectory, codexRuntime } from './runtime';
 import type { CodexRpc, RpcMessage } from './protocol';

@@ -2,7 +2,7 @@ import { assert } from 'chai';
 import { codexRuntime, codexDirectory, runtimeNetworkEnvironment } from '../../src/modules/codex/runtime';
 import { codexSettingsListeners, publishModels } from '../../src/modules/codex/settings';
 import { maskAccountEmail } from '../../src/utils/maskAccountEmail';
-import { openDialog } from '../../src/modules/modelDialog';
+import { openDialog } from '../../src/ui/hosts/modelDialog';
 import { CODEX_PROVIDER_ID } from '../../src/modules/codex/policy';
 import { CodexRpc } from '../../src/modules/codex/protocol';
 import { getString } from '../../src/utils/locale';

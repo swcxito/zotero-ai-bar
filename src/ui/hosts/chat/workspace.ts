@@ -1,18 +1,18 @@
-import { chatContentUrl, getChatUI, ownChatView, releaseChatView } from '../../runtime/chatRuntime';
-import { applyChatFontSize } from '../../utils/chatFontSize';
-import { SHARED_CHAT_DRAFT_ID } from '../../utils/chatDraft';
+import { chatContentUrl, getChatUI, ownChatView, releaseChatView } from '../../../runtime/chatRuntime';
+import { applyChatFontSize } from '../../../utils/chatFontSize';
+import { SHARED_CHAT_DRAFT_ID } from '../../../utils/chatDraft';
 import {
   installChatSelectionCopyHandler,
   registerChatSelectionCopyContainer,
   uninstallChatSelectionCopyHandler,
-} from '../../utils/chatSelectionCopy';
-import { sessionMessageContainer } from '../../utils/chatSessionDOM';
-import { registerChatSkinRoot } from '../../utils/chatSkin';
-import { getString } from '../../utils/locale';
-import { renderMarkdown } from '../../utils/markdown';
-import { attachMarkdownHandlers, createSkinPreview, renderPersistedTranscript } from '../chatUI';
-import { createChatHistoryController, workspaceSession, workspaceInputContext } from '../chatViewController';
-import { GLOBAL_AGENT_SESSION_ID, subscribeChatWorkspace, type ChatWorkspaceHost } from '../chatWorkspace';
+} from '../../../utils/chatSelectionCopy';
+import { sessionMessageContainer } from '../../../utils/chatSessionDOM';
+import { registerChatSkinRoot } from '../../../utils/chatSkin';
+import { getString } from '../../../utils/locale';
+import { renderMarkdown } from '../../../utils/markdown';
+import { attachMarkdownHandlers, createSkinPreview, renderPersistedTranscript } from './chatUI';
+import { createChatHistoryController, workspaceSession, workspaceInputContext } from './chatViewController';
+import { GLOBAL_AGENT_SESSION_ID, subscribeChatWorkspace, type ChatWorkspaceHost } from '../../../modules/chatWorkspace';
 import { createChatEmptyBinding, syncChatEmptyState } from './chatEmptyState';
 import { mountChatHeader, updateChatHeaderActions, refreshChatHeader, disposeChatHeader } from './chatHeader';
 import { InputArea, type InputAreaAPI } from './inputArea';

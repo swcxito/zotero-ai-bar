@@ -32,7 +32,7 @@ await build({
     {
       name: 'backend-host-fixture',
       setup(builder) {
-        builder.onResolve({ filter: /^(\.\/runtime|\.\.\/(chatUI|agentTools))$/ }, (args) => {
+        builder.onResolve({ filter: /^(\.\/runtime|\.\.\/agentTools|\.\.\/\.\.\/ui\/hosts\/chat\/chatUI)$/ }, (args) => {
           if (args.importer.replaceAll('\\', '/').endsWith('/codex/backend.ts')) return { path: resolve('scripts/tests/backend-fixture.ts') };
         });
       },

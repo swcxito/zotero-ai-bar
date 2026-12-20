@@ -16,9 +16,9 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
-import { config } from '../../package.json';
-import type { FluentMessageId } from '../../typings/i10n';
-import { getPreferencesUI } from '../runtime/preferencesRuntime';
+import { config } from '../../../package.json';
+import type { FluentMessageId } from '../../../typings/i10n';
+import { getPreferencesUI } from '../../runtime/preferencesRuntime';
 import type {
   PromptPreviewData,
   SkinOption,
@@ -27,20 +27,20 @@ import type {
   WebDavSyncForm,
   WebDavSyncStatus,
   WebDavSyncView,
-} from '../ui/preferences/contract';
-import type { View } from '../ui/shared/contract';
-import { CHAT_FONT_SIZE_LEVELS, getChatFontSizeValue, normalizeChatFontSizeIndex, refreshChatFontSize } from '../utils/chatFontSize';
-import { CHAT_SKINS, type ChatSkin, normalizeChatSkin } from '../utils/chatSkin';
-import { getString } from '../utils/locale';
-import { getPref, setPref } from '../utils/prefs';
-import type { ProviderId } from '../utils/providers';
-import { saveV2Config } from '../utils/providers';
-import { isWindowAlive } from '../utils/window';
-import { setSeparateTranslationEnabled } from './chatWorkspace';
+} from '../preferences/contract';
+import type { View } from '../shared/contract';
+import { CHAT_FONT_SIZE_LEVELS, getChatFontSizeValue, normalizeChatFontSizeIndex, refreshChatFontSize } from '../../utils/chatFontSize';
+import { CHAT_SKINS, type ChatSkin, normalizeChatSkin } from '../../utils/chatSkin';
+import { getString } from '../../utils/locale';
+import { getPref, setPref } from '../../utils/prefs';
+import type { ProviderId } from '../../utils/providers';
+import { saveV2Config } from '../../utils/providers';
+import { isWindowAlive } from '../../utils/window';
+import { setSeparateTranslationEnabled } from '../../modules/chatWorkspace';
 import { openDialog } from './modelDialog';
 import { openPromptEditor } from './promptEditor';
-import { getWebDavPassword, setWebDavPassword } from './webdavCredentials';
-import { startWebDavAutoSync, syncWithWebDav, testWebDavConnection } from './webdavSync';
+import { getWebDavPassword, setWebDavPassword } from '../../modules/webdavCredentials';
+import { startWebDavAutoSync, syncWithWebDav, testWebDavConnection } from '../../modules/webdavSync';
 
 const THINKING_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh'] as const;
 const DEFAULT_WEBDAV_URL = 'https://dav.jianguoyun.com/dav/';

@@ -1,11 +1,11 @@
-import type { WorkspaceView } from '../ui/chat/contract';
-import { sessionMessageContainer } from '../utils/chatSessionDOM';
-import { mountChatHistoryPanel } from './chat/chatHistoryPanel';
-import { resetChatEmptyState } from './chat/chatEmptyState';
-import { clearChatMessages } from './chat/messages';
-import type { InputAreaContext } from './chat/inputArea';
-import type { Session } from './chatManager';
-import { getSessionId, getWorkspaceSnapshot, type ChatWorkspaceHost } from './chatWorkspace';
+import type { WorkspaceView } from '../../chat/contract';
+import { sessionMessageContainer } from '../../../utils/chatSessionDOM';
+import { mountChatHistoryPanel } from './chatHistoryPanel';
+import { resetChatEmptyState } from './chatEmptyState';
+import { clearChatMessages } from './messages';
+import type { InputAreaContext } from './inputArea';
+import type { Session } from '../../../modules/chatManager';
+import { getSessionId, getWorkspaceSnapshot, type ChatWorkspaceHost } from '../../../modules/chatWorkspace';
 import { getReaderSourceLabel } from './readerBarPopup';
 import { renderPersistedTranscript } from './chatUI';
 

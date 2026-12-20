@@ -16,12 +16,12 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
-import { getChatUI, releaseChatTree, ownChatView } from '../../runtime/chatRuntime';
-import { windowServices } from '../../runtime/windowServices';
-import { applyChatAuxiliaryFontSize } from '../../utils/chatFontSize';
-import { getString } from '../../utils/locale';
-import type { MessageProps, MessageView, ReplyUsage, SessionPageView } from '../../ui/chat/contract';
-import { renderedElementToPlainText } from '../../utils/chatSelectionCopy';
+import { getChatUI, releaseChatTree, ownChatView } from '../../../runtime/chatRuntime';
+import { windowServices } from '../../../runtime/windowServices';
+import { applyChatAuxiliaryFontSize } from '../../../utils/chatFontSize';
+import { getString } from '../../../utils/locale';
+import type { MessageProps, MessageView, ReplyUsage, SessionPageView } from '../../chat/contract';
+import { renderedElementToPlainText } from '../../../utils/chatSelectionCopy';
 
 export interface ChatBoxProps {
   doc: Document;

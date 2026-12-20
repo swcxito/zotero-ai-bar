@@ -1,5 +1,5 @@
 import { assert } from 'chai';
-import { closePromptEditorForShutdown, openPromptEditor } from '../../src/modules/promptEditor';
+import { closePromptEditorForShutdown, openPromptEditor } from '../../src/ui/hosts/promptEditor';
 import { clearPref, getPref, setPref } from '../../src/utils/prefs';
 import { getString } from '../../src/utils/locale';
 

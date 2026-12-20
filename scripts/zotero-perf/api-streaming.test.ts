@@ -2,7 +2,7 @@ import { assert } from 'chai';
 import { renderMarkdown } from '../../src/utils/markdown';
 import { updateMarkdownContent } from '../../src/utils/markdownContent';
 import { createStreamRenderer } from '../../src/utils/streamRenderer';
-import { attachMarkdownHandlers } from '../../src/modules/chatUI';
+import { attachMarkdownHandlers } from '../../src/ui/hosts/chat/chatUI';
 import { CHAT_SKINS } from '../../src/utils/chatSkin';
 
 /** Opt in with: pnpm test:codex-zotero --perf. No network or paid API calls. */

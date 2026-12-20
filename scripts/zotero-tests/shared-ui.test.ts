@@ -1,20 +1,20 @@
 import { assert } from 'chai';
 import { closeChatDialogsForShutdown, openChatConfirmDialog, openChatSelectDialog } from '../../src/runtime/chatDialog';
 import { promptModelImageUnsupported } from '../../src/utils/providers';
-import { InputArea, type InputAreaAPI } from '../../src/modules/chat/inputArea';
+import { InputArea, type InputAreaAPI } from '../../src/ui/hosts/chat/inputArea';
 import { contextTokenInfo } from '../../src/utils/tokenUsage';
 import { getString } from '../../src/utils/locale';
-import { mountChatHeader, updateChatHeaderActions, disposeChatHeader } from '../../src/modules/chat/chatHeader';
-import { registerModelInfoAnchor, refreshAllModelInfoAnchors, unregisterModelInfoAnchors } from '../../src/modules/chat/modelSelection';
+import { mountChatHeader, updateChatHeaderActions, disposeChatHeader } from '../../src/ui/hosts/chat/chatHeader';
+import { registerModelInfoAnchor, refreshAllModelInfoAnchors, unregisterModelInfoAnchors } from '../../src/ui/hosts/chat/modelSelection';
 import { renderMarkdown } from '../../src/utils/markdown';
 import { openCitation } from '../../src/modules/citationAction';
-import { attachMarkdownHandlers } from '../../src/modules/chatUI';
+import { attachMarkdownHandlers } from '../../src/ui/hosts/chat/chatUI';
 import { mountTestMenu } from '../dropdown-fixture';
 import { registerChatSkinRoot } from '../../src/utils/chatSkin';
 import { windowServices } from '../../src/runtime/windowServices';
 import { updateMarkdownContent } from '../../src/utils/markdownContent';
 import { getChatUI } from '../../src/runtime/chatRuntime';
-import { createChatHistoryController } from '../../src/modules/chatViewController';
+import { createChatHistoryController } from '../../src/ui/hosts/chat/chatViewController';
 import type { Session } from '../../src/modules/chatManager';
 import { htmlToMarkdown } from '../../src/utils/chatSelectionCopy';
 

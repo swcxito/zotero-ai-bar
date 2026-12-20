@@ -1,5 +1,5 @@
-import { mountChatWorkspace } from './chat/workspace';
-import { registerChatSkinRoot } from '../utils/chatSkin';
+import { mountChatWorkspace } from './workspace';
+import { registerChatSkinRoot } from '../../../utils/chatSkin';
 
 const workspaces = new WeakMap<Document, ReturnType<typeof mountChatWorkspace>>();
 

@@ -1,7 +1,7 @@
 import type { ModelMessage } from 'ai';
 import type { Session, TokenUsage } from '../chatManager';
 import { normalizeTranslationResultCandidate, type TranslationRequestMeta } from '../../utils/translation';
-import { onLLMStreamStartV2, onLLMStreamUpdateV2, onLLMStreamEndV2, onLLMStreamErrorV2, onTranslationResultV2 } from '../chatUI';
+import { onLLMStreamStartV2, onLLMStreamUpdateV2, onLLMStreamEndV2, onLLMStreamErrorV2, onTranslationResultV2 } from '../../ui/hosts/chat/chatUI';
 import { getPref } from '../../utils/prefs';
 import { agyEffort, agyModelSelection, buildAgyPrompt, redactAgyError } from './protocol';
 import { runAgy } from './runtime';

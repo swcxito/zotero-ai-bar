@@ -1,7 +1,7 @@
-import type { ChatHostMode } from './chatManager';
+import type { ChatHostMode } from '../../../modules/chatManager';
 import { openSidePane, registerMainWindowSidePane, refreshChatToolbarButton, unregisterMainWindowSidePane } from './mainWindowSidePane';
-import { closeChatWindowForHostSwitch, ensureChatWindowReady, focusChatWindow, isWindowAlive } from '../utils/window';
-import { setPref } from '../utils/prefs';
+import { closeChatWindowForHostSwitch, ensureChatWindowReady, focusChatWindow, isWindowAlive } from '../../../utils/window';
+import { setPref } from '../../../utils/prefs';
 
 export interface ChatHostControllerDependencies {
   getMode: () => ChatHostMode;

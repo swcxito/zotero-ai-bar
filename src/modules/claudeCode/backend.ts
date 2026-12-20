@@ -9,7 +9,7 @@ import {
   onToolCallEndV2,
   onToolCallStartV2,
   onTranslationResultV2,
-} from '../chatUI';
+} from '../../ui/hosts/chat/chatUI';
 import { getPref } from '../../utils/prefs';
 import { buildClaudeFollowUp, buildClaudeInput, claudeCodeModelSelection, claudeEffort, redactClaudeError, type ClaudeToolEvent } from './protocol';
 import { ClaudeLiveProcess, runClaudeCode } from './runtime';

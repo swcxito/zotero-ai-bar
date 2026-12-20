@@ -16,11 +16,11 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
-import { isConnectedNode, isUsableNode } from '../../utils/domLife';
-import type { ModelSelectorBridge } from '../../ui/chat/contract';
-import { setPref } from '../../utils/prefs';
-import { saveV2Config } from '../../utils/providers';
-import { analyzeModelName, getModelIconPath } from '../../utils/modelAnalyzer';
+import { isConnectedNode, isUsableNode } from '../../../utils/domLife';
+import type { ModelSelectorBridge } from '../../chat/contract';
+import { setPref } from '../../../utils/prefs';
+import { saveV2Config } from '../../../utils/providers';
+import { analyzeModelName, getModelIconPath } from '../../../utils/modelAnalyzer';
 import { openDialog } from '../modelDialog';
 
 function resolveModelDisplayName(): string {

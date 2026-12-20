@@ -1,14 +1,19 @@
 import { initLocale } from './utils/locale';
-import { disposePrefsScripts, registerPrefsScripts } from './modules/preferenceScript';
+import { disposePrefsScripts, registerPrefsScripts } from './ui/hosts/preferenceScript';
 import { createZToolkit } from './utils/ztoolkit';
 import { cancelCaptureMode } from './modules/capture';
-import { registerAIBarStyleSheet, registerKaTeXFontSheet, registerReaderInitializer, unregisterReaderInitializer } from './modules/readerBarPopup';
-import { closeModelDialogsForShutdown, onModelDialogLoad } from './modules/modelDialog';
-import { closePromptEditorForShutdown, onPromptEditorLoad } from './modules/promptEditor';
+import {
+  registerAIBarStyleSheet,
+  registerKaTeXFontSheet,
+  registerReaderInitializer,
+  unregisterReaderInitializer,
+} from './ui/hosts/chat/readerBarPopup';
+import { closeModelDialogsForShutdown, onModelDialogLoad } from './ui/hosts/modelDialog';
+import { closePromptEditorForShutdown, onPromptEditorLoad } from './ui/hosts/promptEditor';
 import { closeChatDialogsForShutdown } from './runtime/chatDialog';
 import { getPref, setPref, registerPrefs } from './utils/prefs';
 import { ensureChatWindowReady } from './utils/window';
-import { registerChatToolbarButton, registerMainWindowSidePane, unregisterMainWindowSidePane } from './modules/mainWindowSidePane';
+import { registerChatToolbarButton, registerMainWindowSidePane, unregisterMainWindowSidePane } from './ui/hosts/chat/mainWindowSidePane';
 import { clearDeadChatWindowRef, closeChatWindowForHostSwitch, isWindowAlive } from './utils/window';
 import { registerTabObserver } from './modules/tabObserver';
 import { preloadLLMRuntime } from './modules/llm';

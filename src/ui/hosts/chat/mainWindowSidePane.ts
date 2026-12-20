@@ -16,8 +16,8 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
-import { mountChatWorkspace } from './chat/workspace';
-import { releaseChatView } from '../runtime/chatRuntime';
+import { mountChatWorkspace } from './workspace';
+import { releaseChatView } from '../../../runtime/chatRuntime';
 /**
  * Independent main-window side pane.
  *
@@ -49,11 +49,11 @@ import { releaseChatView } from '../runtime/chatRuntime';
  * `ZoteroPane.unserializePersist` runs before plugins inject their UI.
  */
 
-import { config } from '../../package.json';
-import { getString } from '../utils/locale';
-import { getPref, setPref } from '../utils/prefs';
-import { registerChatSkinRoot } from '../utils/chatSkin';
-import { isReaderZoteroTab, removeWorkspaceSource, updateSelectedZoteroTab } from './chatWorkspace';
+import { config } from '../../../../package.json';
+import { getString } from '../../../utils/locale';
+import { getPref, setPref } from '../../../utils/prefs';
+import { registerChatSkinRoot } from '../../../utils/chatSkin';
+import { isReaderZoteroTab, removeWorkspaceSource, updateSelectedZoteroTab } from '../../../modules/chatWorkspace';
 
 const SPLITTER_ID = 'zaibar-sidepane-splitter';
 const PANE_ID = 'zaibar-sidepane';
@@ -152,7 +152,7 @@ export function registerChatToolbarButton(win: _ZoteroTypes.MainWindow): void {
   toggleBtn.addEventListener('command', async () => {
     if (addon.chatManager.getCurrentHostMode() === 'window') {
       try {
-        const { ensureChatWindowReady, focusChatWindow } = await import('../utils/window');
+        const { ensureChatWindowReady, focusChatWindow } = await import('../../../utils/window');
         await ensureChatWindowReady();
         focusChatWindow();
       } catch (e) {

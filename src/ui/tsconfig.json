@@ -8,5 +8,6 @@
     "verbatimModuleSyntax": true,
     "types": ["svelte"]
   },
-  "include": ["**/*.ts", "**/*.svelte"]
+  "include": ["**/*.ts", "**/*.svelte"],
+  "exclude": ["hosts"]
 }

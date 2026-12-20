@@ -1,14 +1,14 @@
 import { openCapturePreview } from '../../src/modules/capture';
-import { createImageViewer } from '../../src/modules/chat/imagePreview';
-import { mountChatHeader, refreshChatHeader, disposeChatHeader } from '../../src/modules/chat/chatHeader';
+import { createImageViewer } from '../../src/ui/hosts/chat/imagePreview';
+import { mountChatHeader, refreshChatHeader, disposeChatHeader } from '../../src/ui/hosts/chat/chatHeader';
 import { assert } from 'chai';
 import { config } from '../../package.json';
 import { getChatUI, chatContentUrl } from '../../src/runtime/chatRuntime';
-import { clearChatMessages, disposeChatMessage, registerChatMessageList } from '../../src/modules/chat/messages';
-import { InputArea, type InputAreaAPI } from '../../src/modules/chat/inputArea';
-import { mountChatHistoryPanel } from '../../src/modules/chat/chatHistoryPanel';
+import { clearChatMessages, disposeChatMessage, registerChatMessageList } from '../../src/ui/hosts/chat/messages';
+import { InputArea, type InputAreaAPI } from '../../src/ui/hosts/chat/inputArea';
+import { mountChatHistoryPanel } from '../../src/ui/hosts/chat/chatHistoryPanel';
 import { Session } from '../../src/modules/chatManager';
-import { createSkinPreview, onLLMStreamStartV2, onLLMStreamUpdateV2, onLLMStreamEndV2 } from '../../src/modules/chatUI';
+import { createSkinPreview, onLLMStreamStartV2, onLLMStreamUpdateV2, onLLMStreamEndV2 } from '../../src/ui/hosts/chat/chatUI';
 import { getString } from '../../src/utils/locale';
 import { registerChatSkinRoot } from '../../src/utils/chatSkin';
 

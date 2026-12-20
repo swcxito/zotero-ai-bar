@@ -1,6 +1,6 @@
 import { assert } from 'chai';
 import { Session } from '../../src/modules/chatManager';
-import { renderPersistedTranscript } from '../../src/modules/chatUI';
+import { renderPersistedTranscript } from '../../src/ui/hosts/chat/chatUI';
 import { ChatHistoryStore, type PersistedTurn } from '../../src/modules/chatHistoryStore';
 
 describe('History transcript rendering in real Zotero', function () {

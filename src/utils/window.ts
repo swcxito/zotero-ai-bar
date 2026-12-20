@@ -1,5 +1,5 @@
 import { config } from '../../package.json';
-import { ensureChatWindowUI, onChatWindowLoad } from '../modules/chatWindowHost';
+import { ensureChatWindowUI, onChatWindowLoad } from '../ui/hosts/chat/chatWindowHost';
 import { ChatWindowCloseCoordinator } from './chatWindowClose';
 import { getPref } from './prefs';
 
@@ -39,7 +39,7 @@ function ensureChatWindow() {
     onWindowClosed: (win) => {
       addon.chatManager.chatWindow = undefined;
       if (closeCoordinator.consumeProgrammatic(win)) return;
-      void import('../modules/chatHostController').then(({ handleStandaloneChatWindowClosed }) => handleStandaloneChatWindowClosed());
+      void import('../ui/hosts/chat/chatHostController').then(({ handleStandaloneChatWindowClosed }) => handleStandaloneChatWindowClosed());
     },
     shouldPreventClose: (win) =>
       closeCoordinator.shouldPrevent(

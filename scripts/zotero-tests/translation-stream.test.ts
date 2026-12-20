@@ -1,8 +1,8 @@
 import { assert } from 'chai';
-import { ChatBox, disposeChatMessage } from '../../src/modules/chat/messages';
+import { ChatBox, disposeChatMessage } from '../../src/ui/hosts/chat/messages';
 import { Session } from '../../src/modules/chatManager';
 import { consumeTranslationStream, buildRequestSettings, buildModelSettings, streamTranslationV2 } from '../../src/modules/llm';
-import { onReasoningEndV2 } from '../../src/modules/chatUI';
+import { onReasoningEndV2 } from '../../src/ui/hosts/chat/chatUI';
 import { config } from '../../package.json';
 
 describe('shared translation streams and request options in isolated Zotero', function () {

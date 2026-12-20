@@ -1,6 +1,6 @@
 import { assert } from 'chai';
 import { renderMarkdown } from '../../src/utils/markdown';
-import { renderPersistedTranscript } from '../../src/modules/chatUI';
+import { renderPersistedTranscript } from '../../src/ui/hosts/chat/chatUI';
 import { Session } from '../../src/modules/chatManager';
 import { grepInTextPaginated } from '../../src/utils/textSearch';
 import { mountTestMenu } from '../dropdown-fixture';

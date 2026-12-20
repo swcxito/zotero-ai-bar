@@ -10,7 +10,7 @@ import type { z } from 'zod';
 import type { Session, AgentUserAnswer } from './chatManager';
 import type { ChatSessionKind } from './chatWorkspace';
 import { searchItemAttachments, getSelectedLibraryItems, readItemText, searchLibraryItems, buildLibraryTree } from '../utils/zoteroItemAccess';
-import { onAgentAskUser } from './chatUI';
+import { onAgentAskUser } from '../ui/hosts/chat/chatUI';
 import { getReaderByTabId } from './tabObserver';
 import { capturePageByNumber, getOrOpenPDFReaderForItem } from './capture';
 import { checkModelSupportsImage } from '../utils/providers';

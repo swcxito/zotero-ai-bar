@@ -1,7 +1,7 @@
-import type { HistoryState } from '../../ui/chat/contract';
-import { getChatUI, chatContentUrl } from '../../runtime/chatRuntime';
-import type { Session } from '../chatManager';
-import { getString } from '../../utils/locale';
+import type { HistoryState } from '../../chat/contract';
+import { getChatUI, chatContentUrl } from '../../../runtime/chatRuntime';
+import type { Session } from '../../../modules/chatManager';
+import { getString } from '../../../utils/locale';
 
 export interface ChatHistoryPanelOptions {
   onActivate: (conversationId: string) => void | Promise<void>;

@@ -16,7 +16,7 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
-import { removeSidePaneTab, selectSidePaneTab } from './mainWindowSidePane';
+import { removeSidePaneTab, selectSidePaneTab } from '../ui/hosts/chat/mainWindowSidePane';
 
 export function registerTabObserver() {
   const observerID = Zotero.Notifier.registerObserver(

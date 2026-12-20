@@ -1,7 +1,7 @@
-import { getChatUI, chatContentUrl } from '../../runtime/chatRuntime';
-import { windowServices } from '../../runtime/windowServices';
-import { getWorkspaceSnapshot, hideTranslationWorkspace, selectWorkspaceKind, type ChatWorkspaceHost } from '../chatWorkspace';
-import type { HeaderData } from '../../ui/chat/contract';
+import { getChatUI, chatContentUrl } from '../../../runtime/chatRuntime';
+import { windowServices } from '../../../runtime/windowServices';
+import { getWorkspaceSnapshot, hideTranslationWorkspace, selectWorkspaceKind, type ChatWorkspaceHost } from '../../../modules/chatWorkspace';
+import type { HeaderData } from '../../chat/contract';
 
 const headers = new WeakMap<
   HTMLElement,
@@ -49,7 +49,7 @@ export function mountChatHeader(
       newChat: actions.newChat,
       history: actions.history,
       async switchHost() {
-        const { switchChatHost } = await import('../chatHostController');
+        const { switchChatHost } = await import('./chatHostController');
         await switchChatHost(sidebar ? 'window' : 'sidebar');
       },
     };

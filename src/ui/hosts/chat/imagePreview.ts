@@ -16,12 +16,12 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
-import { getChatUI } from '../../runtime/chatRuntime';
-import { windowServices } from '../../runtime/windowServices';
-import { getReaderByTabId } from '../tabObserver';
-import { getPref } from '../../utils/prefs';
-import { openCapturePreview } from '../capture';
-import { registerChatSkinRoot } from '../../utils/chatSkin';
+import { getChatUI } from '../../../runtime/chatRuntime';
+import { windowServices } from '../../../runtime/windowServices';
+import { getReaderByTabId } from '../../../modules/tabObserver';
+import { getPref } from '../../../utils/prefs';
+import { openCapturePreview } from '../../../modules/capture';
+import { registerChatSkinRoot } from '../../../utils/chatSkin';
 
 export const MAX_IMAGES = 9;
 

@@ -1,7 +1,7 @@
-import { chatContentUrl } from '../../runtime/chatRuntime';
-import type { EmptyConfig, Poem } from '../../ui/chat/contract';
-import { getPref, setPref } from '../../utils/prefs';
-import type { Session } from '../chatManager';
+import { chatContentUrl } from '../../../runtime/chatRuntime';
+import type { EmptyConfig, Poem } from '../../chat/contract';
+import { getPref, setPref } from '../../../utils/prefs';
+import type { Session } from '../../../modules/chatManager';
 
 interface PoemState {
   poem?: Poem;

@@ -1,5 +1,5 @@
 import { assert } from 'chai';
-import { createChatHostController, type ChatHostControllerDependencies } from '../src/modules/chatHostController';
+import { createChatHostController, type ChatHostControllerDependencies } from '../src/ui/hosts/chat/chatHostController';
 import type { ChatHostMode } from '../src/modules/chatManager';
 
 function deferred<T>() {

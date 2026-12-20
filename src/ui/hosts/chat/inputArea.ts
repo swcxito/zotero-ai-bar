@@ -18,25 +18,25 @@
 
 import { imageDraft, showChatImages, MAX_IMAGES } from './imagePreview';
 import { modelSelector } from './modelSelection';
-import { getString } from '../../utils/locale';
-import { codexEfforts } from '../codex/settings';
-import { claudeCodeEfforts } from '../claudeCode/settings';
-import { CLAUDE_CODE_PROVIDER_ID, claudeEffort } from '../claudeCode/protocol';
-import { agyEfforts } from '../agy/settings';
-import { AGY_PROVIDER_ID, agyEffort } from '../agy/protocol';
-import type { ChatSessionKind } from '../chatWorkspace';
+import { getString } from '../../../utils/locale';
+import { codexEfforts } from '../../../modules/codex/settings';
+import { claudeCodeEfforts } from '../../../modules/claudeCode/settings';
+import { CLAUDE_CODE_PROVIDER_ID, claudeEffort } from '../../../modules/claudeCode/protocol';
+import { agyEfforts } from '../../../modules/agy/settings';
+import { AGY_PROVIDER_ID, agyEffort } from '../../../modules/agy/protocol';
+import type { ChatSessionKind } from '../../../modules/chatWorkspace';
 
-import { startCaptureMode } from '../capture';
-import { getReaderByTabId } from '../tabObserver';
-import { getChatUI } from '../../runtime/chatRuntime';
-import { windowServices } from '../../runtime/windowServices';
-import { checkModelSupportsImage, getActiveModelContextLimit, promptModelImageUnsupported } from '../../utils/providers';
-import { contextTokenInfo, type ContextTokenInfo } from '../../utils/tokenUsage';
+import { startCaptureMode } from '../../../modules/capture';
+import { getReaderByTabId } from '../../../modules/tabObserver';
+import { getChatUI } from '../../../runtime/chatRuntime';
+import { windowServices } from '../../../runtime/windowServices';
+import { checkModelSupportsImage, getActiveModelContextLimit, promptModelImageUnsupported } from '../../../utils/providers';
+import { contextTokenInfo, type ContextTokenInfo } from '../../../utils/tokenUsage';
 import { appendUserMessageBubble } from './messages';
-import { readChatTextDraft, writeChatTextDraft } from '../../utils/chatDraft';
-import { applyChatInputFontSize } from '../../utils/chatFontSize';
-import { getCurrentSelectionSnapshot } from '../selectionHint';
-import { snapshotGlobalReaderContext } from '../../utils/globalReaderContext';
+import { readChatTextDraft, writeChatTextDraft } from '../../../utils/chatDraft';
+import { applyChatInputFontSize } from '../../../utils/chatFontSize';
+import { getCurrentSelectionSnapshot } from './selectionHint';
+import { snapshotGlobalReaderContext } from '../../../utils/globalReaderContext';
 
 export interface InputAreaContext {
   sessionId: string;

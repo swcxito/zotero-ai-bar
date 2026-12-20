@@ -16,11 +16,11 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
-import { config } from '../../package.json';
-import { registerChatSkinRoot } from '../utils/chatSkin';
-import { getString } from '../utils/locale';
-import { getPref } from '../utils/prefs';
-import { createSubscriptionRuntimeSettings } from '../runtime/subscriptionRuntimeSettings';
+import { config } from '../../../package.json';
+import { registerChatSkinRoot } from '../../utils/chatSkin';
+import { getString } from '../../utils/locale';
+import { getPref } from '../../utils/prefs';
+import { createSubscriptionRuntimeSettings } from '../../runtime/subscriptionRuntimeSettings';
 import {
   getModelsDevLogoUrl,
   resolveProviderIcon,
@@ -31,23 +31,23 @@ import {
   saveV2Config,
   filterGoogleEnvKeys,
   migrateGoogleEnvValues,
-} from '../utils/providers';
-import { analyzeModelName } from '../utils/modelAnalyzer';
-import { CODEX_PROVIDER_ID } from './codex/policy';
-import { publishModels, disconnectCodex, codexSettingsListeners } from './codex/settings';
-import { codexRuntime } from './codex/runtime';
-import { appsPanelData } from './codex/appsPanel';
-import { createClaudeCodeSettings, claudeCodeHeadDetails } from './claudeCode/settings';
-import { CLAUDE_CODE_PROVIDER_ID } from './claudeCode/protocol';
-import { createAgySettings, agyHeadDetails } from './agy/settings';
-import { AGY_PROVIDER_ID } from './agy/protocol';
-import { windowServices } from '../runtime/windowServices';
-import { maskAccountEmail } from '../utils/maskAccountEmail';
-import { isWindowAlive } from '../utils/window';
-import { ModelDialogLifecycle, type ManagedModelDialog } from '../utils/modelDialogLifecycle';
-import type { SubscriptionConnectKey } from '../utils/subscriptionConnectState';
-import type { DialogProps, DialogView, MountDialog, ProviderDraft, Subscription, RuntimeSettings, AccountDetails } from '../ui/modelDialog/contract';
-import type { UserProviderConfigV2, CommonProviders, AddedProvider, AddedModel } from '../utils/providers';
+} from '../../utils/providers';
+import { analyzeModelName } from '../../utils/modelAnalyzer';
+import { CODEX_PROVIDER_ID } from '../../modules/codex/policy';
+import { publishModels, disconnectCodex, codexSettingsListeners } from '../../modules/codex/settings';
+import { codexRuntime } from '../../modules/codex/runtime';
+import { appsPanelData } from '../../modules/codex/appsPanel';
+import { createClaudeCodeSettings, claudeCodeHeadDetails } from '../../modules/claudeCode/settings';
+import { CLAUDE_CODE_PROVIDER_ID } from '../../modules/claudeCode/protocol';
+import { createAgySettings, agyHeadDetails } from '../../modules/agy/settings';
+import { AGY_PROVIDER_ID } from '../../modules/agy/protocol';
+import { windowServices } from '../../runtime/windowServices';
+import { maskAccountEmail } from '../../utils/maskAccountEmail';
+import { isWindowAlive } from '../../utils/window';
+import { ModelDialogLifecycle, type ManagedModelDialog } from '../../utils/modelDialogLifecycle';
+import type { SubscriptionConnectKey } from '../../utils/subscriptionConnectState';
+import type { DialogProps, DialogView, MountDialog, ProviderDraft, Subscription, RuntimeSettings, AccountDetails } from '../modelDialog/contract';
+import type { UserProviderConfigV2, CommonProviders, AddedProvider, AddedModel } from '../../utils/providers';
 
 const subscriptionIds: readonly string[] = [CODEX_PROVIDER_ID, CLAUDE_CODE_PROVIDER_ID, AGY_PROVIDER_ID];
 
@@ -414,13 +414,13 @@ class ModelDialog implements ManagedModelDialog<Window> {
             ...(metadata ?? {
               id: cm.name,
               name: cm.name,
-              family: 'unknown' as import('../utils/providers').ModelFamily,
+              family: 'unknown' as import('../../utils/providers').ModelFamily,
               reasoning: false,
               temperature: true,
               modalities: {
                 input: ['text'],
                 output: ['text'],
-              } as import('../utils/providers').Modalities,
+              } as import('../../utils/providers').Modalities,
               open_weights: false,
               cost: { input: 0, output: 0 },
               limit: { context: 0, output: 0 },
