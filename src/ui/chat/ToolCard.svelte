@@ -17,23 +17,42 @@
 </script>
 
 <script lang="ts">
-  import type { ToolData, ToolDetails } from './contract';
-  import ChatBlock from './ChatBlock.svelte';
+  import type { ToolDetails } from './contract';
   import Icon from '../shared/Icon.svelte';
-  import { flushSync, untrack } from 'svelte';
-  const { root, initial }: { root?: HTMLElement; initial: ToolData } = $props();
-  let data = $state.raw(untrack(() => initial));
-  let expanded = $state(untrack(() => initial.expanded));
-  export function update(summary: string, details: ToolDetails = data.details, expand?: boolean) {
-    data = { ...data, summary, details };
-    if (expand !== undefined) expanded = expand;
+  import { flushSync } from 'svelte';
+  let {
+    name,
+    summary,
+    details,
+    expanded = $bindable(false),
+    isReasoning = false,
+    reasoningNode,
+    onElement,
+  }: {
+    name: string;
+    summary: string;
+    details: ToolDetails;
+    expanded?: boolean;
+    isReasoning?: boolean;
+    reasoningNode?: Text;
+    onElement?: (el: HTMLElement) => void;
+  } = $props();
+
+  function report(el: HTMLElement) {
+    onElement?.(el);
   }
+
   function reasoning(target: HTMLElement, text: string) {
-    const node = target.ownerDocument.createTextNode(text);
-    target.append(node);
+    const node = reasoningNode ?? target.ownerDocument.createTextNode(text);
+    if (node.data !== text) node.data = text;
+    target.replaceChildren(node);
     return {
       update(next: string) {
-        node.appendData(next.slice(node.length));
+        if (next.length > node.length) {
+          node.appendData(next.slice(node.length));
+        } else if (next !== node.data) {
+          node.data = next;
+        }
         const panel = target.closest('.tool-call-details');
         if (panel) panel.scrollTop = panel.scrollHeight;
       },
@@ -41,9 +60,12 @@
   }
 </script>
 
-<ChatBlock
-  target={root}
-  classes="tool-call-box my-2 w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-50 dark:border-zinc-700 dark:bg-zinc-800"
+<div
+  use:report
+  class={[
+    'tool-call-box my-2 w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-50 dark:border-zinc-700 dark:bg-zinc-800',
+    isReasoning && 'chat-reasoning',
+  ]}
 >
   <button
     type="button"
@@ -51,12 +73,11 @@
     aria-expanded={expanded}
     onclick={() => flushSync(() => (expanded = !expanded))}
   >
-    <span class="tool-call-icon flex shrink-0 items-center justify-center"><Icon name={ICON_MAP[data.name] || 'Wrench'} /></span>
-    <span class="tool-call-name shrink-0 text-xs font-semibold leading-none text-slate-600 dark:text-zinc-300">{data.name}</span>
-    <span class="tool-call-summary truncate text-xs leading-none text-slate-500 dark:text-zinc-400">{data.summary}</span>
-    <span
-      class="tool-call-chevron ml-auto flex shrink-0 items-center justify-center transition-transform duration-300"
-      class:rotate-180={expanded}><Icon name="Chevron" /></span
+    <span class="tool-call-icon flex shrink-0 items-center justify-center"><Icon name={ICON_MAP[name] || 'Wrench'} /></span>
+    <span class="tool-call-name shrink-0 text-xs font-semibold leading-none text-slate-600 dark:text-zinc-300">{name}</span>
+    <span class="tool-call-summary truncate text-xs leading-none text-slate-500 dark:text-zinc-400">{summary}</span>
+    <span class="tool-call-chevron ml-auto flex shrink-0 items-center justify-center transition-transform duration-300" class:rotate-180={expanded}
+      ><Icon name="Chevron" /></span
     >
   </button>
   <div
@@ -67,30 +88,30 @@
   >
     <div
       class="tool-call-details-inner p-2 font-mono text-xs text-slate-700 dark:text-zinc-200"
-      class:whitespace-pre-wrap={typeof data.details === 'string'}
+      class:whitespace-pre-wrap={typeof details === 'string'}
     >
-      {#if typeof data.details === 'string'}
-        {data.details}
-      {:else if data.details.kind === 'reasoning'}
-        <div class="chat-reasoning-text whitespace-pre-wrap" use:reasoning={data.details.text}></div>
-      {:else if data.details.kind === 'grep'}
+      {#if typeof details === 'string'}
+        {details}
+      {:else if details.kind === 'reasoning'}
+        <div class="chat-reasoning-text whitespace-pre-wrap" use:reasoning={details.text}></div>
+      {:else if details.kind === 'grep'}
         <div class="flex flex-col gap-2">
           <div class="flex flex-wrap gap-x-3 gap-y-1.5 border-b border-slate-200 pb-2 dark:border-zinc-700">
-            {#each data.details.params as param}<span
+            {#each details.params as param}<span
                 class="inline-flex items-center rounded-md bg-slate-200/70 px-1.5 text-slate-600 dark:bg-zinc-700/70 dark:text-zinc-300">{param}</span
               >{/each}
           </div>
-          <div class="whitespace-pre-wrap">{data.details.results}</div>
+          <div class="whitespace-pre-wrap">{details.results}</div>
         </div>
-      {:else if data.details.kind === 'image'}
-        <button type="button" onclick={data.details.open}
-          ><img src={data.details.src} alt={data.summary} class="max-h-96 max-w-full cursor-pointer rounded-lg object-contain" /></button
+      {:else if details.kind === 'image'}
+        <button type="button" onclick={details.open}
+          ><img src={details.src} alt={summary} class="max-h-96 max-w-full cursor-pointer rounded-lg object-contain" /></button
         >
-      {:else if data.details.kind === 'error'}
-        <span class="text-red-600 dark:text-red-400">{data.details.message}</span>
-      {:else if data.details.kind === 'answers'}
+      {:else if details.kind === 'error'}
+        <span class="text-red-600 dark:text-red-400">{details.message}</span>
+      {:else if details.kind === 'answers'}
         <div class="flex flex-col gap-3">
-          {#each data.details.answers as answer}
+          {#each details.answers as answer}
             <div class="flex flex-col gap-2 border-b border-slate-200 pb-3 last:border-0 dark:border-zinc-700">
               <div class="flex items-center gap-2 font-medium">
                 <span class="shrink-0 text-rose-500"><Icon name="CircleQuestion" /></span>{answer.question}
@@ -106,4 +127,4 @@
       {/if}
     </div>
   </div>
-</ChatBlock>
+</div>

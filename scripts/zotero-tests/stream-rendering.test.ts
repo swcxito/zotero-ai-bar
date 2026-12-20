@@ -501,12 +501,16 @@ describe('API text streaming in isolated Zotero', function () {
     assert.isNull(pop.querySelector('.chat-message > .chat-tool-pending-text'));
     onLLMStreamEndV2(session);
 
-    const next = pop.ownerDocument.createElement('div');
-    next.innerHTML = '<div class="chat-message"></div>';
+    const next = ChatBox({ doc: pop.ownerDocument, response: 'streaming' });
     wrapper.appendChild(next);
-    session.pending.messagePop = next;
-    onToolCallStartV2(session, { toolCallId: 'next-turn', toolName: 'read' });
-    assert.isTrue(next.querySelector('.chat-tool-activity')!.hasAttribute('data-open'));
+    try {
+      session.pending.messagePop = next;
+      onToolCallStartV2(session, { toolCallId: 'next-turn', toolName: 'read' });
+      assert.isTrue(next.querySelector('.chat-tool-activity')!.hasAttribute('data-open'));
+    } finally {
+      disposeChatMessage(next);
+      next.remove();
+    }
   });
 
   it('transitions the tool activity panel between its actual content height and zero', async function () {

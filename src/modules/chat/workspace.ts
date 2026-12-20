@@ -16,7 +16,7 @@ import { GLOBAL_AGENT_SESSION_ID, subscribeChatWorkspace, type ChatWorkspaceHost
 import { createChatEmptyBinding, syncChatEmptyState } from './chatEmptyState';
 import { mountChatHeader, updateChatHeaderActions, refreshChatHeader, disposeChatHeader } from './chatHeader';
 import { InputArea, type InputAreaAPI } from './inputArea';
-import { watchChatMessages } from './messages';
+import { registerChatMessageList } from './messages';
 
 function sidebarRoot(host: HTMLElement) {
   registerChatSkinRoot(host);
@@ -69,6 +69,7 @@ export function mountChatWorkspace(root: HTMLElement, host: ChatWorkspaceHost, l
           const body = bubble.querySelector<HTMLElement>('.chat-message');
           if (!body || !text) return;
           const html = await renderMarkdown(text, addon.chatManager.sessionsMap.get(sessionId)?.itemId);
+          if (!body.isConnected) return;
           body.innerHTML = html;
           attachMarkdownHandlers(body);
           body.dataset.markdown = text;
@@ -97,7 +98,7 @@ export function mountChatWorkspace(root: HTMLElement, host: ChatWorkspaceHost, l
       if (sidebar) registerChatSkinRoot(messageContainer);
       applyChatFontSize(messageContainer);
       const releaseSelection = registerChatSelectionCopyContainer(messageContainer);
-      const releaseMessages = watchChatMessages(messageContainer);
+      const releaseMessages = registerChatMessageList(messageContainer, view);
       const releaseEmpty = empty.bind(messageContainer, view.refreshEmpty);
       pages.set(id, page);
       ownChatView(page, () => {

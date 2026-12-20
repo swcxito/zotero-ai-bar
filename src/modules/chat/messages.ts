@@ -20,7 +20,7 @@ import { getChatUI, releaseChatTree, ownChatView } from '../../runtime/chatRunti
 import { windowServices } from '../../runtime/windowServices';
 import { applyChatAuxiliaryFontSize } from '../../utils/chatFontSize';
 import { getString } from '../../utils/locale';
-import type { ChatUI, MessageProps, MessageView, ReplyUsage, ToolDetails } from '../../ui/chat/contract';
+import type { MessageProps, MessageView, ReplyUsage, SessionPageView } from '../../ui/chat/contract';
 import { renderedElementToPlainText } from '../../utils/chatSelectionCopy';
 
 export interface ChatBoxProps {
@@ -51,6 +51,24 @@ export function captureAssistantPreviewSnapshot(assistant: HTMLElement) {
 }
 
 const messages = new WeakMap<Node, MessageView>();
+const removers = new WeakMap<Node, () => void>();
+const messageLists = new WeakMap<HTMLElement, Pick<SessionPageView, 'appendMessage' | 'removeMessage' | 'clearMessages'>>();
+
+export function registerChatMessageList(
+  container: HTMLElement,
+  page: Pick<SessionPageView, 'appendMessage' | 'removeMessage' | 'clearMessages'>
+): () => void {
+  messageLists.set(container, page);
+  return () => {
+    clearChatMessages(container);
+    if (messageLists.get(container) === page) messageLists.delete(container);
+  };
+}
+
+export function getChatMessageView(node: Node | null | undefined): MessageView | undefined {
+  return node ? messages.get(node) : undefined;
+}
+
 export function beginChatOutput(node: Node) {
   messages.get(node)?.beginOutput();
 }
@@ -65,25 +83,96 @@ export function finishChatMessage(node: Node, usage?: ReplyUsage, result?: Param
 
 export function disposeChatMessage(node: Node) {
   releaseChatTree(node);
+  const remover = removers.get(node);
+  if (remover) {
+    removers.delete(node);
+    messages.delete(node);
+    remover();
+    return;
+  }
   messages.get(node)?.destroy();
   messages.delete(node);
 }
 
-// Retry and history replay can remove bubbles independently of their session page.
-// Observe direct children only, so streaming into a message causes no extra work.
-export function watchChatMessages(container: HTMLElement) {
-  const removed = (records: MutationRecord[]) => {
-    for (const record of records) {
-      for (const node of Array.from(record.removedNodes)) if (node && !node.isConnected) disposeChatMessage(node);
+export function removeChatMessage(node: Element) {
+  const hadRemover = removers.has(node);
+  disposeChatMessage(node);
+  if (!hadRemover) node.remove();
+}
+
+export function clearChatMessages(container: HTMLElement) {
+  for (const child of Array.from(container.children)) {
+    releaseChatTree(child);
+    if (messageLists.has(container)) {
+      messages.delete(child);
+      removers.delete(child);
+    } else {
+      disposeChatMessage(child);
     }
+  }
+  const page = messageLists.get(container);
+  if (page) {
+    page.clearMessages();
+    for (const extra of Array.from(container.children)) extra.remove();
+  } else {
+    container.replaceChildren();
+  }
+}
+
+function buildCopyHandler(getBox: () => HTMLElement | undefined): MessageProps['copy'] {
+  return (markdown) => {
+    const box = getBox();
+    if (!box) return false;
+    const content = box.querySelector<HTMLElement>('.chat-message');
+    const raw = markdown && (box.dataset.markdown || content?.dataset.markdown);
+    const text = raw || getAnswerText(content);
+    if (!text) return false;
+    new ztoolkit.Clipboard().addText(text, 'text/plain').copy();
+    return true;
   };
-  const observer = new container.ownerDocument.defaultView!.MutationObserver(removed);
-  observer.observe(container, { childList: true });
-  return () => {
-    removed(observer.takeRecords());
-    observer.disconnect();
-    for (const child of Array.from(container.childNodes)) disposeChatMessage(child);
-  };
+}
+
+export function appendChatMessage(container: HTMLElement, options: Omit<ChatBoxProps, 'doc'>): HTMLElement {
+  const page = messageLists.get(container);
+  if (!page) {
+    const box = ChatBox({ doc: container.ownerDocument, ...options });
+    container.appendChild(box);
+    return box;
+  }
+  const ref: { element?: HTMLElement } = {};
+  const created = page.appendMessage({
+    ...windowServices,
+    ...options.message,
+    user: options.isUser ?? false,
+    source: options.source,
+    response: options.response,
+    retry: options.onRegenerate,
+    copy: buildCopyHandler(() => ref.element),
+  });
+  const box = created.element;
+  ref.element = box;
+  if (options.message?.reference) applyChatAuxiliaryFontSize(box);
+  messages.set(box, created.view);
+  removers.set(box, () => page.removeMessage(created.id));
+  return box;
+}
+
+export function appendUserMessageBubble(
+  container: HTMLElement,
+  text: string,
+  imageUrls: string[],
+  openImageViewer: (images: string[], index: number) => void,
+  referenceText?: string
+): HTMLElement {
+  return appendChatMessage(container, {
+    isUser: true,
+    message: {
+      text,
+      images: imageUrls,
+      reference: referenceText?.trim() ? referenceText : undefined,
+      openImage: (index) => openImageViewer(imageUrls, index),
+    },
+  });
 }
 
 export function ChatBox({ doc, isUser = false, onRegenerate, message, source, response }: ChatBoxProps): HTMLElement {
@@ -95,14 +184,7 @@ export function ChatBox({ doc, isUser = false, onRegenerate, message, source, re
     source,
     response,
     retry: onRegenerate,
-    copy(markdown) {
-      const content = box.querySelector<HTMLElement>('.chat-message');
-      const raw = markdown && (box.dataset.markdown || content?.dataset.markdown);
-      const text = raw || getAnswerText(content);
-      if (!text) return false;
-      new ztoolkit.Clipboard().addText(text, 'text/plain').copy();
-      return true;
-    },
+    copy: buildCopyHandler(() => box),
   });
   if (message?.reference) applyChatAuxiliaryFontSize(box);
   messages.set(box, view);
@@ -126,29 +208,6 @@ export function createUserMessageBubble(
       openImage: (index) => openImageViewer(imageUrls, index),
     },
   });
-}
-
-export interface ToolCallBoxProps {
-  doc: Document;
-  toolName: string;
-  summary: string;
-  details: ToolDetails;
-  isExpanded?: boolean;
-}
-
-const cards = new WeakMap<HTMLElement, ReturnType<ChatUI['tool']>>();
-export function ToolCallBox({ doc, toolName, summary, details, isExpanded = false }: ToolCallBoxProps): HTMLElement {
-  const box = doc.createElement('div');
-  const view = getChatUI(doc).tool(box, { ...windowServices, name: toolName, summary, details: details ?? '', expanded: isExpanded });
-  cards.set(box, view);
-  ownChatView(box, () => {
-    cards.delete(box);
-    view.destroy();
-  });
-  return box;
-}
-export function updateToolCallBox(box: HTMLElement, summary: string, details?: ToolDetails, expanded?: boolean) {
-  cards.get(box)?.update(summary, details, expanded);
 }
 
 export function createToolActivity(doc: Document) {

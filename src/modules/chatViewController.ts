@@ -2,6 +2,7 @@ import type { WorkspaceView } from '../ui/chat/contract';
 import { sessionMessageContainer } from '../utils/chatSessionDOM';
 import { mountChatHistoryPanel } from './chat/chatHistoryPanel';
 import { resetChatEmptyState } from './chat/chatEmptyState';
+import { clearChatMessages } from './chat/messages';
 import type { InputAreaContext } from './chat/inputArea';
 import type { Session } from './chatManager';
 import { getSessionId, getWorkspaceSnapshot, type ChatWorkspaceHost } from './chatWorkspace';
@@ -51,7 +52,8 @@ export function createChatHistoryController() {
   let currentView: HistoryView | undefined;
   let unmountPanel: (() => void) | undefined;
   function clear(session: Session) {
-    sessionMessageContainer(session.id)?.replaceChildren();
+    const container = sessionMessageContainer(session.id);
+    if (container) clearChatMessages(container);
     addon.chatManager.clearSectionHistory(session.id);
     resetChatEmptyState(session);
   }

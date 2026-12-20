@@ -19,13 +19,10 @@
 <div class="zaibar-skin-preview-note">视觉预览 · 固定对话内容 · 不写入聊天记录</div>
 <Message {t} user text={question} copy={() => copy(question)} />
 <ToolCard
-  initial={{
-    t,
-    name: 'search_papers',
-    summary: '已完成 · 找到 3 篇相关文献',
-    details: 'Attention Is All You Need (2017)\n相关文献 2 篇\n页码与引用信息已读取',
-    expanded: true,
-  }}
+  name="search_papers"
+  summary="已完成 · 找到 3 篇相关文献"
+  details={'Attention Is All You Need (2017)\n相关文献 2 篇\n页码与引用信息已读取'}
+  expanded={true}
 />
 <Message
   bind:this={reply}

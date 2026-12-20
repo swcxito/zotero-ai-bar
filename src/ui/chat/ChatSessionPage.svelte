@@ -1,16 +1,74 @@
 <script lang="ts">
+  import { flushSync } from 'svelte';
   import EmptyState from './EmptyState.svelte';
+  import Message from './Message.svelte';
   import TurnNavigator from './TurnNavigator.svelte';
-  import type { SessionPageProps } from './contract';
+  import type { MessageProps, MessageView, SessionPageProps } from './contract';
+
+  interface PageMessage {
+    id: string;
+    props: MessageProps;
+  }
+
   const { sidebar, t, turnLabel, translationLabel, empty }: SessionPageProps = $props();
   let shell = $state<HTMLElement>();
   let messageContainer = $state<HTMLElement>();
   let emptyView = $state<EmptyState>();
+  let items = $state.raw<PageMessage[]>([]);
+  const views = new Map<string, ReturnType<typeof Message>>();
+  const itemElements = new Map<string, HTMLElement>();
+  let nextId = 0;
+
+  function toView(id: string): MessageView {
+    const get = () => views.get(id)!;
+    return {
+      beginOutput: () => get().beginOutput(),
+      disableRetry: () => get().disableRetry(),
+      finish: (...args) => get().finish(...args),
+      ensureTextSegment: () => get().ensureTextSegment(),
+      dropEmptyTextSegments: () => get().dropEmptyTextSegments(),
+      updateTextSegment: (...args) => get().updateTextSegment(...args),
+      addTool: (...args) => get().addTool(...args),
+      updateTool: (...args) => get().updateTool(...args),
+      addReasoning: (...args) => get().addReasoning(...args),
+      addAsk: (...args) => get().addAsk(...args),
+      resolveAsk: (...args) => get().resolveAsk(...args),
+      removeBlock: (...args) => get().removeBlock(...args),
+      upsertTranslation: (...args) => get().upsertTranslation(...args),
+      clearTranslation: () => get().clearTranslation(),
+      addToolTranslation: (...args) => get().addToolTranslation(...args),
+      setActivityStatus: (...args) => get().setActivityStatus(...args),
+      foldActivity: () => get().foldActivity(),
+      destroy: () => removeMessage(id),
+    };
+  }
+
   export function elements() {
     return { shell: shell!, messageContainer: messageContainer! };
   }
   export function refreshEmpty() {
     emptyView?.refresh();
+  }
+  export function appendMessage(props: MessageProps): { id: string; element: HTMLElement; view: MessageView } {
+    const id = `msg-${++nextId}`;
+    flushSync(() => {
+      items = [...items, { id, props }];
+    });
+    return { id, element: itemElements.get(id)!, view: toView(id) };
+  }
+  export function removeMessage(id: string) {
+    flushSync(() => {
+      items = items.filter((item) => item.id !== id);
+      views.delete(id);
+      itemElements.delete(id);
+    });
+  }
+  export function clearMessages() {
+    flushSync(() => {
+      items = [];
+      views.clear();
+      itemElements.clear();
+    });
   }
 </script>
 
@@ -19,7 +77,15 @@
     bind:this={messageContainer}
     class={['message-container flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto pb-7', sidebar ? 'overflow-x-auto' : 'overflow-x-hidden px-1']}
     style="user-select:text;outline:none"
-  ></div>
+  >
+    {#each items as item (item.id)}
+      <Message
+        bind:this={() => views.get(item.id), (instance) => (instance ? views.set(item.id, instance) : views.delete(item.id))}
+        bind:element={() => itemElements.get(item.id), (el) => (el ? itemElements.set(item.id, el) : itemElements.delete(item.id))}
+        {...item.props}
+      />
+    {/each}
+  </div>
   {#if shell && messageContainer}
     <TurnNavigator {shell} {messageContainer} {t} {turnLabel} {translationLabel} />
     {#if empty}

@@ -1,10 +1,7 @@
 import ReaderToolbar from './ReaderToolbar.svelte';
 import ImageViewer from './ImageViewer.svelte';
 import Header from './Header.svelte';
-import ToolCard from './ToolCard.svelte';
 import ToolActivity from './ToolActivity.svelte';
-import AskUser from './AskUser.svelte';
-import Translation from './Translation.svelte';
 import { flushSync } from 'svelte';
 import { renderer, mountWindow } from '../shared/mountWindow';
 import type { ChatUI } from './contract';
@@ -26,7 +23,14 @@ export const chatUI: ChatUI = {
   },
   sessionPage(target, props) {
     const { app, destroy } = mountWindow(ChatSessionPage, props, target);
-    return { ...app.elements(), refreshEmpty: app.refreshEmpty, destroy };
+    return {
+      ...app.elements(),
+      refreshEmpty: app.refreshEmpty,
+      appendMessage: app.appendMessage,
+      removeMessage: app.removeMessage,
+      clearMessages: app.clearMessages,
+      destroy,
+    };
   },
   capture: (target, props) => mountWindow(CaptureOverlay, props, target).destroy,
   selection(target, props) {
@@ -43,16 +47,10 @@ export const chatUI: ChatUI = {
 
   header: renderer(Header),
 
-  tool(target, initial) {
-    const { app, destroy } = mountWindow(ToolCard, { root: target, initial }, target);
-    return { update: (...args) => flushSync(() => app.update(...args)), destroy };
-  },
   activity(target, title) {
     const { app, destroy } = mountWindow(ToolActivity, { target, title }, target);
     return { content: app.content(), setExpanded: app.setExpanded, openForProgress: app.openForProgress, setStatus: app.setStatus, destroy };
   },
-  ask: renderer(AskUser),
-  translation: renderer(Translation),
 
   mountHistory(target, props) {
     const { destroy } = mountWindow(HistoryPanel, props, target);
@@ -61,9 +59,23 @@ export const chatUI: ChatUI = {
   mountMessage(target, props) {
     const { app, destroy } = mountWindow(Message, { ...props, root: target }, target);
     return {
-      beginOutput: () => flushSync(app.beginOutput),
-      disableRetry: () => flushSync(app.disableRetry),
-      finish: (...args) => flushSync(() => app.finish(...args)),
+      beginOutput: app.beginOutput,
+      disableRetry: app.disableRetry,
+      finish: app.finish,
+      ensureTextSegment: app.ensureTextSegment,
+      dropEmptyTextSegments: app.dropEmptyTextSegments,
+      updateTextSegment: app.updateTextSegment,
+      addTool: app.addTool,
+      updateTool: app.updateTool,
+      addReasoning: app.addReasoning,
+      addAsk: app.addAsk,
+      resolveAsk: app.resolveAsk,
+      removeBlock: app.removeBlock,
+      upsertTranslation: app.upsertTranslation,
+      clearTranslation: app.clearTranslation,
+      addToolTranslation: app.addToolTranslation,
+      setActivityStatus: app.setActivityStatus,
+      foldActivity: app.foldActivity,
       destroy,
     };
   },

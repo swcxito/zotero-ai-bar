@@ -32,7 +32,7 @@ import { getChatUI } from '../../runtime/chatRuntime';
 import { windowServices } from '../../runtime/windowServices';
 import { checkModelSupportsImage, getActiveModelContextLimit, promptModelImageUnsupported } from '../../utils/providers';
 import { contextTokenInfo, type ContextTokenInfo } from '../../utils/tokenUsage';
-import { disposeChatMessage, createUserMessageBubble } from './messages';
+import { appendUserMessageBubble } from './messages';
 import { readChatTextDraft, writeChatTextDraft } from '../../utils/chatDraft';
 import { applyChatInputFontSize } from '../../utils/chatFontSize';
 import { getCurrentSelectionSnapshot } from '../selectionHint';
@@ -233,13 +233,10 @@ export function InputArea(
       preview.render();
     }
 
-    const userBubble = createUserMessageBubble(doc, text, imageUrls, openBubbleImageViewer, selectionSnapshot.text);
-    try {
-      await opts?.onRenderUserBubble?.(userBubble, text, requestContext.sessionId);
-      if (disposed || !messageContainer.isConnected) return;
-      messageContainer.appendChild(userBubble);
-    } finally {
-      if (!userBubble.isConnected) disposeChatMessage(userBubble);
+    const userBubble = appendUserMessageBubble(messageContainer, text, imageUrls, openBubbleImageViewer, selectionSnapshot.text);
+    if (opts?.onRenderUserBubble) {
+      await opts.onRenderUserBubble(userBubble, text, requestContext.sessionId);
+      if (disposed || !messageContainer.isConnected || !userBubble.isConnected) return;
     }
     messageContainer.scrollTo({ top: messageContainer.scrollHeight, behavior: 'smooth' });
 

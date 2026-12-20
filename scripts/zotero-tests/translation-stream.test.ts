@@ -1,4 +1,5 @@
 import { assert } from 'chai';
+import { ChatBox, disposeChatMessage } from '../../src/modules/chat/messages';
 import { Session } from '../../src/modules/chatManager';
 import { consumeTranslationStream, buildRequestSettings, buildModelSettings, streamTranslationV2 } from '../../src/modules/llm';
 import { onReasoningEndV2 } from '../../src/modules/chatUI';
@@ -17,14 +18,14 @@ describe('shared translation streams and request options in isolated Zotero', fu
   beforeEach(function () {
     session = new Session('translation-stream-fixture', { kind: 'translation' });
     const doc = Zotero.getMainWindow().document;
-    wrapper = doc.createElement('div');
-    wrapper.innerHTML = '<div class="chat-message"><div class="chat-message-content"></div></div>';
+    wrapper = ChatBox({ doc, response: 'streaming' });
     doc.documentElement.appendChild(wrapper);
     session.pending = { messagePop: wrapper, abortController: new AbortController() };
   });
 
   afterEach(function () {
     onReasoningEndV2(session, true);
+    disposeChatMessage(wrapper);
     wrapper.remove();
   });
   function consume(parts: AsyncIterable<any>, structured: boolean, output?: any) {

@@ -78,12 +78,18 @@ export interface WorkspaceView {
 }
 export type EmptyConfig = Omit<EmptyProps, 't' | 'container'>;
 export type SessionPageProps = Omit<NavigatorProps, 'shell' | 'messageContainer'> & { sidebar: boolean; empty?: EmptyConfig };
+export interface SessionPageView {
+  shell: HTMLElement;
+  messageContainer: HTMLElement;
+  refreshEmpty: () => void;
+  appendMessage: (props: MessageProps) => { id: string; element: HTMLElement; view: MessageView };
+  removeMessage: (id: string) => void;
+  clearMessages: () => void;
+  destroy: () => void;
+}
 export interface ChatUI {
   workspace: (target: HTMLElement, sidebar: boolean) => WorkspaceView;
-  sessionPage: (
-    target: HTMLElement | ShadowRoot,
-    props: SessionPageProps
-  ) => { shell: HTMLElement; messageContainer: HTMLElement; refreshEmpty: () => void; destroy: () => void };
+  sessionPage: (target: HTMLElement | ShadowRoot, props: SessionPageProps) => SessionPageView;
   capture: (target: HTMLElement, props: CaptureProps) => () => void;
   selection: (target: HTMLElement, props: SelectionProps) => { contains: (node: Node) => boolean; dismiss: () => void; destroy: () => void };
   citation: (target: HTMLElement, props: CitationProps) => () => void;
@@ -99,13 +105,7 @@ export interface ChatUI {
 
   header: Render<HeaderData>;
 
-  tool: (
-    target: HTMLElement,
-    data: ToolData
-  ) => { update: (summary: string, details?: ToolDetails, expanded?: boolean) => void; destroy: () => void };
   activity: (target: HTMLElement, title: string) => ActivityView;
-  ask: Render<AskData>;
-  translation: Render<TranslationData>;
 
   mountHistory: MountHistory;
   mountMessage: (target: HTMLElement, props: MessageProps) => MessageView;
@@ -121,6 +121,23 @@ export interface MessageView {
   beginOutput: () => void;
   disableRetry: () => void;
   finish: (usage?: ReplyUsage, result?: { aborted?: boolean; error?: string }) => void;
+  ensureTextSegment: () => HTMLDivElement;
+  dropEmptyTextSegments: () => void;
+  updateTextSegment: (segment: HTMLElement, options: { commentary?: boolean; isFinal?: boolean; text: string }) => void;
+  addTool: (data: { name: string; summary: string; details: ToolDetails; expanded?: boolean; collect?: boolean }) => {
+    id: string;
+    element: HTMLElement;
+  };
+  updateTool: (id: string, summary: string, details?: ToolDetails, expanded?: boolean) => void;
+  addReasoning: (summary: string) => { id: string; element: HTMLElement; textElement: HTMLElement };
+  addAsk: (questions: Question[], submit: (answers: Answer[]) => void, onCleanup?: () => void) => string;
+  resolveAsk: (id: string, summary: string, answers: Answer[]) => void;
+  removeBlock: (id: string) => void;
+  upsertTranslation: (data: TranslationData) => HTMLElement;
+  clearTranslation: () => void;
+  addToolTranslation: (data: TranslationData, markdown?: string) => void;
+  setActivityStatus: (status: string, call?: { toolCallId: string; toolName: string }, running?: boolean) => void;
+  foldActivity: () => string | undefined;
   destroy: () => void;
 }
 
@@ -212,10 +229,6 @@ export interface Question {
   multiple?: boolean;
   isSecret: boolean;
 }
-export interface AskData extends Pick<WindowServices, 't'> {
-  questions: Question[];
-  submit: (answers: Answer[]) => void;
-}
 export type ToolDetails =
   | string
   | { kind: 'reasoning'; text: string }
@@ -223,12 +236,6 @@ export type ToolDetails =
   | { kind: 'answers'; answers: Answer[] }
   | { kind: 'image'; src: string; open: () => void }
   | { kind: 'error'; message: string };
-export interface ToolData extends WindowServices {
-  name: string;
-  summary: string;
-  details: ToolDetails;
-  expanded: boolean;
-}
 export interface ActivityView {
   destroy: () => void;
   content: HTMLElement;

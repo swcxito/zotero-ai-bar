@@ -65,7 +65,7 @@ import {
   type PersistedConversation,
   type PersistedTurn,
 } from './chatHistoryStore';
-import { createUserMessageBubble } from './chat/messages';
+import { appendUserMessageBubble, clearChatMessages, removeChatMessage } from './chat/messages';
 import { releaseChatView } from '../runtime/chatRuntime';
 import { calculateContextBudget, createCheckpointMessage, type ContextCheckpoint } from './contextCompaction';
 import { buildDocumentSnapshot, createDocumentFingerprint } from '../utils/documentSnapshot';
@@ -136,10 +136,11 @@ export class Session {
     agentResumeMessages?: ModelMessage[];
     toolCalls?: Map<string, AgentToolCall>;
     toolResults?: Map<string, AgentToolResult>;
-    toolCallBoxes?: Map<string, HTMLElement>;
+    toolCallBlocks?: Map<string, { id: string; element: HTMLElement }>;
     userAnswerResolve?: (value: AgentUserAnswer[]) => void;
     userAnswerReject?: (reason?: any) => void;
     // --- reasoning ---
+    reasoningBlockId?: string;
     reasoningBox?: HTMLElement;
     reasoningTextEl?: HTMLElement;
     /** Per-request override of session.thinkingEffort. */
@@ -493,7 +494,7 @@ export class ChatManager {
       const container = this.getSessionMessageContainer(candidate.id);
       if (container) {
         delete container.dataset.renderToken;
-        container.innerHTML = '';
+        clearChatMessages(container);
         container.dataset.conversationId = draftId;
       }
     }
@@ -805,7 +806,7 @@ export class ChatManager {
     }
     // Remove the assistant reply bubble; keep the user's question bubble so
     // the retried question stays visible (standard "regenerate" UX).
-    pop.remove();
+    removeChatMessage(pop);
     // Drop the last turn's messages from history. If the turn never recorded
     // (error/abort), history is already at this length -> no-op. Guard the
     // length assignment so a concurrent history clear can't pad with undefined.
@@ -1270,15 +1271,7 @@ export class ChatManager {
     if (session.pending.shouldRenderUserBubble && session.pending.displayUserText?.trim()) {
       const container = this.getSessionMessageContainer(session.id);
       if (container) {
-        container.appendChild(
-          createUserMessageBubble(
-            container.ownerDocument,
-            session.pending.displayUserText.trim(),
-            [],
-            () => undefined,
-            session.pending.displayReferenceText
-          )
-        );
+        appendUserMessageBubble(container, session.pending.displayUserText.trim(), [], () => undefined, session.pending.displayReferenceText);
         container.scrollTop = container.scrollHeight;
         session.pending.shouldRenderUserBubble = false;
       }

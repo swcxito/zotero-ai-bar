@@ -4,7 +4,7 @@ import { mountChatHeader, refreshChatHeader, disposeChatHeader } from '../../src
 import { assert } from 'chai';
 import { config } from '../../package.json';
 import { getChatUI, chatContentUrl } from '../../src/runtime/chatRuntime';
-import { disposeChatMessage, watchChatMessages } from '../../src/modules/chat/messages';
+import { clearChatMessages, disposeChatMessage, registerChatMessageList } from '../../src/modules/chat/messages';
 import { InputArea, type InputAreaAPI } from '../../src/modules/chat/inputArea';
 import { mountChatHistoryPanel } from '../../src/modules/chat/chatHistoryPanel';
 import { Session } from '../../src/modules/chatManager';
@@ -327,7 +327,7 @@ describe('Svelte chat views in isolated Zotero', function () {
     });
     const messages = sessionPage.messageContainer;
     registerChatSkinRoot(root);
-    const release = watchChatMessages(messages);
+    const release = registerChatMessageList(messages, sessionPage);
     const session = addon.chatManager.getOrCreateSession({ sessionId: id, kind: 'translation' });
     const oldMap = addon.data.sidePaneBodyMap;
     addon.data.sidePaneBodyMap ??= new Map();
@@ -403,9 +403,10 @@ describe('Svelte chat views in isolated Zotero', function () {
       onLLMStreamStartV2(session);
       assert.isTrue(retry.disabled);
       onLLMStreamEndV2(session, undefined, true);
-      messages.replaceChildren();
+      clearChatMessages(messages);
       await wait();
-      assert.isNull(reply.querySelector('.chat-actions'), 'removed replies unmount');
+      assert.isFalse(reply.isConnected, 'cleared replies detach cleanly');
+      assert.isNull(messages.querySelector('.chat-actions'), 'removed replies unmount');
     } finally {
       api?.dispose();
       release();
