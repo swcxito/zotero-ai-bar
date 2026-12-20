@@ -8,16 +8,17 @@
 import TurndownService from 'turndown';
 import { gfm } from 'turndown-plugin-gfm';
 import { getString } from './locale';
-import { registerChatSkinRoot } from './chatSkin';
+import { ensureSkinStyles, registerChatSkinRoot } from './chatSkin';
+import { getChatUI } from '../runtime/chatRuntime';
+import type { ChatUI } from '../ui/chat/contract';
+export { popoverPosition as calculateSelectionPopoverPosition } from '../ui/shared/popoverPosition';
 
 const STATE_PROPERTY = '__zaibarChatSelectionCopyState';
 
 type ChatSelectionCopyState = {
   containers: Set<HTMLElement>;
   activeContainer?: HTMLElement;
-  popover?: HTMLElement;
-  dismissTimer?: number;
-  animationFrame?: number;
+  popover?: ReturnType<ChatUI['selection']>;
   shortcutHandled: boolean;
   keyHandler: (event: KeyboardEvent) => void;
   copyHandler: (event: ClipboardEvent) => void;
@@ -197,53 +198,11 @@ function consumeCopyEvent(event: Event, text: string): void {
 }
 
 function hideSelectionPopover(state: ChatSelectionCopyState, animated = false): void {
-  const popover = state.popover;
-  const view = popover?.ownerDocument.defaultView;
-  if (animated && popover?.dataset.dismissing === 'true') return;
-  if (state.dismissTimer !== undefined) {
-    view?.clearTimeout(state.dismissTimer);
-    state.dismissTimer = undefined;
-  }
-  if (state.animationFrame !== undefined) {
-    view?.cancelAnimationFrame(state.animationFrame);
-    state.animationFrame = undefined;
-  }
-  if (!popover) return;
-  if (!animated || !view) {
-    popover.remove();
+  if (animated) state.popover?.dismiss();
+  else {
+    state.popover?.destroy();
     state.popover = undefined;
-    return;
   }
-
-  popover.dataset.dismissing = 'true';
-  popover.style.pointerEvents = 'none';
-  popover.style.opacity = '0';
-  popover.style.transform = popover.dataset.placement === 'above' ? 'translateY(5px) scale(.97)' : 'translateY(-5px) scale(.97)';
-  state.dismissTimer = view.setTimeout(() => {
-    popover.remove();
-    if (state.popover === popover) state.popover = undefined;
-    state.dismissTimer = undefined;
-  }, 180);
-}
-
-function showCopySuccess(doc: Document, state: ChatSelectionCopyState, popover: HTMLElement, button: HTMLButtonElement): void {
-  if (state.popover !== popover) return;
-
-  for (const item of Array.from(popover.querySelectorAll('button'))) {
-    (item as HTMLButtonElement).disabled = true;
-    (item as HTMLElement).style.cursor = 'default';
-    (item as HTMLElement).style.opacity = item === button ? '1' : '.42';
-  }
-  button.textContent = `✓ ${getString('chat-selection-copy-copied')}`;
-  button.dataset.copied = 'true';
-  popover.setAttribute('role', 'status');
-  popover.setAttribute('aria-live', 'polite');
-  popover.setAttribute('aria-label', getString('chat-selection-copy-copied'));
-
-  state.dismissTimer = doc.defaultView?.setTimeout(() => {
-    if (state.popover !== popover) return;
-    hideSelectionPopover(state, true);
-  }, 1000);
 }
 
 function markdownConverter() {
@@ -329,132 +288,26 @@ function copyMarkdown(content: SelectedChatContent): void {
   writePlainText(htmlToMarkdown(content.html) || content.text);
 }
 
-function createPopoverButton(doc: Document, label: string, onClick: (button: HTMLButtonElement) => void | Promise<void>): HTMLButtonElement {
-  const button = doc.createElement('button');
-  button.type = 'button';
-  button.classList.add('chat-selection-copy-button');
-  button.textContent = label;
-  button.style.cssText = [
-    'min-height:26px',
-    'padding:3px 10px',
-    'border:0',
-    'border-radius:9999px',
-    'background:transparent',
-    'color:inherit',
-    'font:inherit',
-    'font-size:12px',
-    'font-weight:600',
-    'line-height:20px',
-    'white-space:nowrap',
-    'cursor:pointer',
-  ].join(';');
-  button.addEventListener('mousedown', (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-  });
-  button.addEventListener('click', (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    void Promise.resolve(onClick(button)).catch((error) => {
-      Zotero.logError(error instanceof Error ? error : new Error(String(error)));
-    });
-  });
-  return button;
-}
-
-export function calculateSelectionPopoverPosition(
-  selectionRect: Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom' | 'width'>,
-  popoverSize: { width: number; height: number },
-  viewportSize: { width: number; height: number },
-  gap = 8
-): { left: number; top: number; placement: 'above' | 'below' } {
-  const maximumLeft = Math.max(gap, viewportSize.width - popoverSize.width - gap);
-  const preferredLeft = selectionRect.left + selectionRect.width / 2 - popoverSize.width / 2;
-  const left = Math.max(gap, Math.min(preferredLeft, maximumLeft));
-  const aboveTop = selectionRect.top - popoverSize.height - gap;
-  const placement = aboveTop >= gap ? 'above' : 'below';
-  const preferredTop = placement === 'above' ? aboveTop : selectionRect.bottom + gap;
-  const maximumTop = Math.max(gap, viewportSize.height - popoverSize.height - gap);
-  return { left, top: Math.max(gap, Math.min(preferredTop, maximumTop)), placement };
-}
-
 function showSelectionPopover(doc: Document, state: ChatSelectionCopyState): void {
+  if ((doc as DocumentWithCopyState)[STATE_PROPERTY] !== state) return;
   const content = selectedChatContent(doc, state);
   hideSelectionPopover(state);
   if (!content) return;
 
-  // The popover escapes the chat ShadowRoot, so its scoped skin stylesheet
-  // must also be available in the Zotero document that receives it.
-  const skinHref = `chrome://${addon.data.config.addonRef}/content/styles/skins.css`;
-  if (doc.head && !Array.from(doc.querySelectorAll('link[rel="stylesheet"]')).some((link) => link.getAttribute('href') === skinHref)) {
-    const skinStyles = ztoolkit.UI.createElement(doc, 'link', {
-      properties: { rel: 'stylesheet', type: 'text/css', href: skinHref },
-    });
-    doc.head.appendChild(skinStyles);
-  }
-
-  const popover = doc.createElement('div');
-  popover.classList.add('chat-selection-copy-popover');
-  registerChatSkinRoot(popover);
-  popover.setAttribute('role', 'toolbar');
-  popover.setAttribute('aria-label', getString('chat-selection-copy-actions'));
-  popover.style.cssText = [
-    'position:fixed',
-    'z-index:2147483647',
-    'display:flex',
-    'align-items:center',
-    'gap:2px',
-    'padding:4px',
-    'border:1px solid var(--za-control-line)',
-    'border-radius:var(--small-radius)',
-    'background:var(--surface)',
-    'color:var(--text)',
-    'box-shadow:var(--shadow)',
-    'backdrop-filter:blur(12px)',
-    'user-select:none',
-    'pointer-events:auto',
-    'opacity:0',
-    'will-change:opacity,transform',
-    'transition:opacity 160ms ease,transform 200ms cubic-bezier(.2,.8,.2,1)',
-  ].join(';');
-  popover.append(
-    createPopoverButton(doc, getString('chat-selection-copy-markdown'), (button) => {
-      copyMarkdown(content);
-      showCopySuccess(doc, state, popover, button);
-    }),
-    createPopoverButton(doc, getString('chat-selection-copy-plain'), (button) => {
-      writePlainText(content.text);
-      showCopySuccess(doc, state, popover, button);
-    })
-  );
-
-  // Mount outside the chat ShadowRoot. The sidebar host uses overflow:hidden,
-  // which otherwise clips a fixed-position popup.
-  (doc.body ?? doc.documentElement).appendChild(popover);
-  state.popover = popover;
-
-  const viewport = doc.defaultView;
-  const popoverRect = popover.getBoundingClientRect();
-  const position = calculateSelectionPopoverPosition(content.rect, popoverRect, {
-    width: viewport?.innerWidth ?? doc.documentElement.clientWidth,
-    height: viewport?.innerHeight ?? doc.documentElement.clientHeight,
+  ensureSkinStyles(doc);
+  const view = getChatUI(doc).selection(doc.body ?? doc.documentElement, {
+    anchor: content.rect,
+    t: getString,
+    skin: registerChatSkinRoot,
+    copy(markdown) {
+      if (markdown) copyMarkdown(content);
+      else writePlainText(content.text);
+    },
+    close() {
+      if (state.popover === view) hideSelectionPopover(state);
+    },
   });
-  popover.dataset.placement = position.placement;
-  popover.style.left = `${Math.round(position.left)}px`;
-  popover.style.top = `${Math.round(position.top)}px`;
-  popover.style.transform = position.placement === 'above' ? 'translateY(7px) scale(.96)' : 'translateY(-7px) scale(.96)';
-
-  if (viewport?.requestAnimationFrame) {
-    state.animationFrame = viewport.requestAnimationFrame(() => {
-      state.animationFrame = undefined;
-      if (state.popover !== popover || popover.dataset.dismissing === 'true') return;
-      popover.style.opacity = '1';
-      popover.style.transform = 'translateY(0) scale(1)';
-    });
-  } else {
-    popover.style.opacity = '1';
-    popover.style.transform = 'translateY(0) scale(1)';
-  }
+  state.popover = view;
 }
 
 /**
@@ -544,25 +397,49 @@ export function installChatSelectionCopyHandler(doc: Document): void {
   doc.getElementById('cmd_copy')?.addEventListener('command', state.commandHandler, true);
 }
 
-export function registerChatSelectionCopyContainer(container: HTMLElement): void {
+export function registerChatSelectionCopyContainer(container: HTMLElement) {
   const doc = container.ownerDocument;
   installChatSelectionCopyHandler(doc);
   const state = (doc as DocumentWithCopyState)[STATE_PROPERTY]!;
   state.containers.add(container);
+  const events = new doc.defaultView!.AbortController();
+  const { signal } = events;
+  // Keyboard copy relies on a focusable container even for non-Svelte hosts.
   container.tabIndex = -1;
-  container.style.outline = 'none';
-  container.addEventListener('mousedown', (event) => {
-    if (event.button !== 0) return;
-    state.activeContainer = container;
-    container.focus({ preventScroll: true });
-  });
-  container.addEventListener('mouseup', () => {
-    doc.defaultView?.setTimeout(() => showSelectionPopover(doc, state), 0);
-  });
-  container.addEventListener('keyup', (event) => {
-    if (event.shiftKey) showSelectionPopover(doc, state);
-  });
-  container.addEventListener('scroll', () => hideSelectionPopover(state, true), { passive: true });
+  container.addEventListener(
+    'mousedown',
+    (event) => {
+      if (event.button !== 0) return;
+      state.activeContainer = container;
+      container.focus({ preventScroll: true });
+    },
+    { signal }
+  );
+  container.addEventListener(
+    'mouseup',
+    () => {
+      doc.defaultView?.setTimeout(() => {
+        if (state.containers.has(container)) showSelectionPopover(doc, state);
+      }, 0);
+    },
+    { signal }
+  );
+  container.addEventListener(
+    'keyup',
+    (event) => {
+      if (event.shiftKey) showSelectionPopover(doc, state);
+    },
+    { signal }
+  );
+  container.addEventListener('scroll', () => hideSelectionPopover(state, true), { passive: true, signal });
+  return () => {
+    events.abort();
+    state.containers.delete(container);
+    if (state.activeContainer === container) {
+      state.activeContainer = undefined;
+      hideSelectionPopover(state);
+    }
+  };
 }
 
 export function uninstallChatSelectionCopyHandler(doc: Document): void {

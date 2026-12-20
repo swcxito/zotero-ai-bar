@@ -6,7 +6,7 @@ import type { Render } from './contract';
 export function mountWindow<Props extends Record<string, any>, Exports extends Record<string, any>>(
   component: Component<Props, Exports>,
   props: Props,
-  target = document.getElementById('root')
+  target: HTMLElement | ShadowRoot | null = document.getElementById('root')
 ) {
   if (!target) throw new Error('Missing Svelte window root');
   const app = mount(component, { target, props });

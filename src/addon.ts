@@ -46,9 +46,9 @@ class Addon {
     // One host-level input area per active chat host. Unlike message pages,
     // these are shared while switching article/translation/global sessions.
     sharedInputAreas: Set<HTMLElement>;
-    // Injected main-window side pane elements (splitter + pane + deck).
+    // Injected main-window side pane elements (splitter + pane + workspace).
     // Set by mainWindowSidePane.registerMainWindowSidePane, cleared on unregister.
-    sidePaneElements?: { splitter: XULElement; pane: XULElement; deck: XULElement; tabs: HTMLElement };
+    sidePaneElements?: { splitter: XULElement; pane: XULElement; workspace: { refresh: () => void; dispose: () => void } };
     inputImages: Map<string, string[]>;
     inputDraftTexts: Map<string, string>;
     _tabObserverID?: string;

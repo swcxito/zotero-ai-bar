@@ -149,10 +149,7 @@ function createMarkdownParser(cache?: ReturnType<typeof createMarkdownRenderCach
 
         return [
           '<div class="chat-code-block">',
-          '<div class="chat-code-header" data-zaibar-copy-ignore="true">',
-          `<span class="chat-code-language">${escapeHtml(language)}</span>`,
-          '<span class="chat-code-copy-slot" data-zaibar-copy-ignore="true"></span>',
-          '</div>',
+          `<div class="chat-code-header" data-language="${escapeHtml(language)}" data-zaibar-copy-ignore="true"></div>`,
           `<pre><code class="${className}">${renderedCode.replace(/\n$/, '')}\n</code></pre>`,
           '</div>',
         ].join('');

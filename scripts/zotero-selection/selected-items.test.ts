@@ -1,3 +1,4 @@
+import { startCaptureMode, cancelCaptureMode } from '../../src/modules/capture';
 import { assert } from 'chai';
 import { getSharedToolDefinitions } from '../../src/modules/agentTools';
 import { Session } from '../../src/modules/chatManager';
@@ -171,6 +172,62 @@ describe('Selected library papers in real Zotero', function () {
       reader?.close();
       reader = undefined;
       readerA?.close();
+    }
+  });
+
+  it('drags, cancels and captures a rectangle in the nested PDF document', async function () {
+    const opened = await Zotero.Reader.open(attachment.id);
+    try {
+      await opened._initPromise;
+      const win = opened._iframeWindow[0] as Window & typeof globalThis;
+      let rect: DOMRect | undefined;
+      for (let i = 0; i < 100; i++) {
+        rect = Array.from(win.document.querySelectorAll('canvas'), (c) => c.getBoundingClientRect()).find((box) => box.width > 60 && box.height > 60);
+        if (rect && rect.width > 60 && rect.height > 60) break;
+        await Zotero.Promise.delay(50);
+      }
+      const doc = win.document;
+      assert.isAbove(
+        rect?.width ?? 0,
+        60,
+        [doc.URL, win.innerWidth, win.innerHeight, doc.querySelectorAll('canvas').length, !!doc.querySelector('#viewer')].join(' ')
+      );
+      const mouse = (type: string, offset: number) =>
+        doc.dispatchEvent(
+          new win.MouseEvent(type, {
+            clientX: Math.round(rect!.left) + offset,
+            clientY: Math.round(rect!.top) + offset,
+            bubbles: true,
+            cancelable: true,
+          })
+        );
+      const begin = () =>
+        startCaptureMode(opened as any, (image) => {
+          result = image;
+        });
+      let result = '';
+      begin();
+      assert.exists(doc.querySelector('.capture-tooltip[data-zaibar-skin]'));
+      mouse('mousedown', 50);
+      mouse('mousemove', 10);
+      await Zotero.Promise.delay(30);
+      assert.equal(doc.querySelector<HTMLElement>('.capture-selection')?.style.width, '40px');
+      doc.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape' }));
+      assert.isNull(doc.querySelector('.capture-overlay, .capture-selection, .capture-tooltip'));
+      begin();
+      mouse('mousedown', 10);
+      mouse('mouseup', 15);
+      assert.equal(result, '');
+      assert.isNull(doc.querySelector('.capture-overlay'));
+      begin();
+      mouse('mousedown', 50);
+      mouse('mouseup', 10);
+      assert.match(result, /^data:image\/png;base64,/);
+      assert.isNull(doc.querySelector('.capture-overlay'));
+      assert.isFalse('__zaibarChatUI' in win);
+    } finally {
+      cancelCaptureMode();
+      opened.close();
     }
   });
 

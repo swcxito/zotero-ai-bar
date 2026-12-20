@@ -21,6 +21,62 @@ describe('Svelte chat views in isolated Zotero', function () {
     (globalThis as any).ztoolkit = addon.data.ztoolkit;
   });
 
+  it('preserves the shared composer and lays out the active page through history and host switches', async function () {
+    const win = Zotero.getMainWindow();
+    const doc = win.document;
+    const manager = addon.chatManager;
+    const findInput = () => doc.getElementById('zaibar-sidepane-shared-input')?.shadowRoot?.querySelector('textarea');
+    async function until(ready: () => boolean) {
+      for (let i = 0; i < 150; i++) {
+        if (ready()) return;
+        await wait(30);
+      }
+      assert.fail('workspace transition did not settle');
+    }
+    const initial = findInput()!;
+    assert.exists(initial, 'startup sidebar input');
+    const active = () =>
+      doc.querySelector('#zaibar-sidepane-deck > [data-active="true"] #ai-bar-chat-root')?.shadowRoot?.querySelector('.message-container');
+    const messages = active()!;
+    assert.isAbove(messages.getBoundingClientRect().height, 40);
+    assert.isAbove(initial.getBoundingClientRect().height, 10);
+    const button = doc.getElementById('zaibar-sidepane-history-button') as HTMLButtonElement;
+    const panel = doc.getElementById('zaibar-sidepane-history')!;
+    button.click();
+    await until(() => panel.dataset.visible === 'true' && !button.disabled);
+    assert.exists(panel.querySelector('.zaibar-history-panel'));
+    button.click();
+    await until(() => panel.dataset.visible === 'false' && !button.disabled);
+    assert.strictEqual(initial, findInput());
+    assert.strictEqual(messages, active());
+    const draft = initial.value;
+    const setDraft = (text: string) => {
+      const field = findInput()!;
+      field.value = text;
+      field.dispatchEvent(new win.Event('input', { bubbles: true }));
+    };
+    setDraft('workspace test draft');
+    try {
+      (doc.getElementById('zaibar-sidepane-host-switch-button') as HTMLButtonElement).click();
+      await until(
+        () => manager.getCurrentHostMode() === 'window' && !!manager.chatWindow?.document.querySelector('.zaibar-window-shared-input textarea')
+      );
+      const popup = manager.chatWindow!.document;
+      assert.isFalse(initial.isConnected);
+      assert.equal(popup.querySelector<HTMLTextAreaElement>('.zaibar-window-shared-input textarea')?.value, 'workspace test draft');
+      assert.isAbove(popup.querySelector('.zaibar-window-deck .message-container')!.getBoundingClientRect().height, 40);
+    } finally {
+      if (manager.getCurrentHostMode() === 'window') {
+        manager.chatWindow!.document.querySelector<HTMLButtonElement>('.zaibar-window-host-switch')!.click();
+        await until(() => manager.getCurrentHostMode() === 'sidebar' && !!findInput());
+      }
+      const saved = findInput()!.value;
+      setDraft(draft);
+      assert.equal(saved, 'workspace test draft');
+      assert.equal(addon.data.sharedInputAreas.size, 1);
+    }
+  });
+
   it('uses live message actions and collapsible tool cards in the skin preview', async function () {
     const doc = Zotero.getMainWindow().document;
     const preview = createSkinPreview(doc);
@@ -242,27 +298,23 @@ describe('Svelte chat views in isolated Zotero', function () {
           );
         });
     const doc = win.document;
-    const page = doc.createElement('div');
     const root = doc.createElement('div');
-    root.id = 'ai-bar-chat-root';
-    root.className = 'flex min-h-0 flex-1 flex-col';
-    page.append(root);
-    page.className = 'flex min-h-0 flex-1 flex-col';
-    (sidebar ? doc.documentElement : doc.getElementById('ai-bar-window-root')!).append(page);
-    const scope = sidebar ? root.attachShadow({ mode: 'open' }) : root;
-    const messages = doc.createElement('div');
-    messages.className = 'message-container flex flex-1 flex-col gap-4 overflow-auto';
-    registerChatSkinRoot(root);
-    scope.append(messages);
-    const release = watchChatMessages(messages);
+    (sidebar ? doc.documentElement : doc.getElementById('ai-bar-window-root')!).append(root);
+    const ui = getChatUI(doc);
+    const workspace = ui.workspace(root, sidebar);
     const id = 'svelte-chat-' + Date.now();
+    const page = workspace.select(id);
+    const scope = sidebar ? page.querySelector('#ai-bar-chat-root')!.attachShadow({ mode: 'open' }) : page;
+    const sessionPage = ui.sessionPage(scope, { sidebar, t: getString, turnLabel: String, translationLabel: String });
+    const messages = sessionPage.messageContainer;
+    registerChatSkinRoot(root);
+    const release = watchChatMessages(messages);
     const session = addon.chatManager.getOrCreateSession({ sessionId: id, kind: 'translation' });
     const oldMap = addon.data.sidePaneBodyMap;
     addon.data.sidePaneBodyMap ??= new Map();
     addon.data.sidePaneBodyMap.set(id, page);
     let api: InputAreaAPI | undefined;
     try {
-      const ui = getChatUI(doc);
       assert.strictEqual(ui, getChatUI(doc));
       if (!sidebar) assert.notStrictEqual(ui, getChatUI(main.document));
       assert.isUndefined((win as any).__zaibarChatUI);
@@ -297,7 +349,8 @@ describe('Svelte chat views in isolated Zotero', function () {
       greeting.destroy();
       empty.remove();
       const input = InputArea(doc, id, { sessionKind: 'translation', resolveMessageContainer: () => messages });
-      scope.append(input);
+      const inputTarget = sidebar ? workspace.inputHost.attachShadow({ mode: 'open' }) : workspace.inputHost;
+      inputTarget.append(input);
       addon.data.sharedInputAreas.add(input);
       api = (input as any)._inputAreaAPI;
       const send = input.querySelector<HTMLButtonElement>('.input-send-btn')!;
@@ -336,14 +389,28 @@ describe('Svelte chat views in isolated Zotero', function () {
       onLLMStreamEndV2(session, undefined, true);
       assert.equal(send.dataset.mode, 'send');
       assert.isFalse(reply.querySelector('.chat-actions')!.classList.contains('hidden'));
-      assert.isOk(reply.querySelector('.retry-action'));
+      const retry = reply.querySelector<HTMLButtonElement>('.retry-action')!;
+      assert.isFalse(retry.disabled);
+      const other = workspace.select(id + '-other');
+      assert.equal(page.style.display, 'none');
+      assert.strictEqual(workspace.select(id), page);
+      assert.strictEqual(reply.querySelector('.chat-message-content'), segment);
+      assert.isTrue(input.isConnected);
+      workspace.remove(id + '-other');
+      assert.isFalse(other.isConnected);
+      session.pending = {};
+      onLLMStreamStartV2(session);
+      assert.isTrue(retry.disabled);
+      onLLMStreamEndV2(session, undefined, true);
       messages.replaceChildren();
       await wait();
       assert.isNull(reply.querySelector('.chat-actions'), 'removed replies unmount');
     } finally {
       api?.dispose();
       release();
-      page.remove();
+      sessionPage.destroy();
+      workspace.destroy();
+      root.remove();
       addon.data.sidePaneBodyMap.delete(id);
       addon.data.sidePaneBodyMap = oldMap;
       addon.chatManager.sessionsMap.delete(id);

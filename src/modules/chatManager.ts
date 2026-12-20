@@ -66,7 +66,7 @@ import {
   type PersistedTurn,
 } from './chatHistoryStore';
 import { createUserMessageBubble } from './chat/messages';
-import { disposeChatTurnNavigatorHost } from './chat/chatTurnNavigator';
+import { releaseChatView } from '../runtime/chatRuntime';
 import { calculateContextBudget, createCheckpointMessage, type ContextCheckpoint } from './contextCompaction';
 import { buildDocumentSnapshot, createDocumentFingerprint } from '../utils/documentSnapshot';
 import { waitForSelectionContext } from '../utils/selectionContext';
@@ -757,8 +757,7 @@ export class ChatManager {
           if (session.sourceTabId === oldestSourceId) {
             this.sessionsMap.delete(sessionId);
             const body = addon.data.sidePaneBodyMap?.get(sessionId);
-            disposeChatTurnNavigatorHost(body);
-            body?.remove();
+            if (body) releaseChatView(body);
             addon.data.sidePaneBodyMap?.delete(sessionId);
           }
         }

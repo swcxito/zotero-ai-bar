@@ -1,3 +1,4 @@
+import type { WorkspaceView } from '../ui/chat/contract';
 import { sessionMessageContainer } from '../utils/chatSessionDOM';
 import { mountChatHistoryPanel } from './chat/chatHistoryPanel';
 import { resetChatEmptyState } from './chat/chatEmptyState';
@@ -36,14 +37,10 @@ export function workspaceInputContext(host: ChatWorkspaceHost, session: Session)
 }
 
 interface HistoryView {
-  deck: HTMLElement;
-  inputHost: HTMLElement | null;
-  historyHost: HTMLElement;
+  workspace: WorkspaceView;
   updateActions: (supportsHistory: boolean, disabled: boolean) => void;
   refresh(): void;
-  layout?(): void;
-  deckDisplay: string;
-  inputDisplay: string;
+  layout(): void;
 }
 
 /** Host-local state, shared conversation actions and interruptible history transitions. */
@@ -53,11 +50,6 @@ export function createChatHistoryController() {
   let sequence = 0;
   let currentView: HistoryView | undefined;
   let unmountPanel: (() => void) | undefined;
-  let animations: Animation[] = [];
-  function stopAnimations() {
-    animations.forEach((animation) => animation.cancel());
-    animations = [];
-  }
   function clear(session: Session) {
     sessionMessageContainer(session.id)?.replaceChildren();
     addon.chatManager.clearSectionHistory(session.id);
@@ -73,24 +65,25 @@ export function createChatHistoryController() {
   function disposePanel(view: HistoryView) {
     unmountPanel?.();
     unmountPanel = undefined;
-    view.historyHost.replaceChildren();
-    delete view.historyHost.dataset.sessionId;
+    view.workspace.historyHost.replaceChildren();
+    delete view.workspace.historyHost.dataset.sessionId;
   }
-  function update(session: Session, page: HTMLElement, view: HistoryView) {
-    if (currentView && currentView.historyHost !== view.historyHost) disposePanel(currentView);
+  function update(session: Session, view: HistoryView) {
+    if (currentView && currentView.workspace.historyHost !== view.workspace.historyHost) disposePanel(currentView);
     currentView = view;
     const supportsHistory = session.kind !== 'translation';
     if (!supportsHistory) visible = false;
     view.updateActions(supportsHistory, !!session.pending.abortController || animating);
-    if (visible && (view.historyHost.dataset.sessionId !== session.id || !view.historyHost.firstElementChild)) {
+    if (visible && (view.workspace.historyHost.dataset.sessionId !== session.id || !view.workspace.historyHost.firstElementChild)) {
       disposePanel(view);
-      view.historyHost.dataset.sessionId = session.id;
-      const isCurrentPanel = () => currentView?.historyHost === view.historyHost && view.historyHost.dataset.sessionId === session.id;
+      view.workspace.historyHost.dataset.sessionId = session.id;
+      const isCurrentPanel = () =>
+        currentView?.workspace.historyHost === view.workspace.historyHost && view.workspace.historyHost.dataset.sessionId === session.id;
       const render = async () => {
         const container = sessionMessageContainer(session.id);
         if (container) await renderPersistedTranscript(session, container, true);
       };
-      unmountPanel = mountChatHistoryPanel(view.historyHost, session, {
+      unmountPanel = mountChatHistoryPanel(view.workspace.historyHost, session, {
         onActivate: async () => {
           if (!isCurrentPanel()) return;
           await render();
@@ -109,59 +102,15 @@ export function createChatHistoryController() {
         },
       });
     }
-    const oldVisible = view.historyHost.dataset.visible;
     const id = ++sequence;
-    stopAnimations();
-    for (const element of [view.deck, view.inputHost, view.historyHost]) if (element) element.style.pointerEvents = '';
-    const show = () => {
-      view.deck.style.display = visible ? 'none' : view.deckDisplay;
-      if (view.inputHost) view.inputHost.style.display = visible ? 'none' : view.inputDisplay;
-      view.historyHost.style.display = visible ? 'flex' : 'none';
-      if (!visible) page.style.display = 'flex';
-      view.layout?.();
-    };
-    const finish = () => {
+    animating = true;
+    view.workspace.show(visible ? 'history' : 'chat', view.layout, () => {
       if (id !== sequence) return;
-      for (const element of [view.deck, view.inputHost, view.historyHost]) if (element) element.style.pointerEvents = '';
       animating = false;
       if (!visible) disposePanel(view);
       view.updateActions(supportsHistory, !!session.pending.abortController);
-    };
-    view.historyHost.dataset.visible = String(visible);
-    const win = view.historyHost.ownerDocument.defaultView;
-    if (oldVisible === undefined || oldVisible === String(visible) || !win || win.matchMedia('(prefers-reduced-motion: reduce)')?.matches) {
-      show();
-      finish();
-      return;
-    }
-    animating = true;
-    view.updateActions(supportsHistory, true);
-    const content = [view.deck, view.inputHost].filter((element): element is HTMLElement => !!element);
-    const animate = async (elements: HTMLElement[], entering: boolean) => {
-      animations = elements.map((element) => {
-        element.style.pointerEvents = 'none';
-        const offset = visible === entering ? '6px' : '-6px';
-        return element.animate(
-          entering
-            ? [
-                { opacity: 0, transform: `translateX(${offset})` },
-                { opacity: 1, transform: 'translateX(0)' },
-              ]
-            : [
-                { opacity: 1, transform: 'translateX(0)' },
-                { opacity: 0, transform: `translateX(${offset})` },
-              ],
-          { duration: entering ? 110 : 70, easing: 'ease-out' }
-        );
-      });
-      await Promise.all(animations.map((animation) => animation.finished.catch(() => undefined)));
-    };
-    void animate(visible ? content : [view.historyHost], false).then(async () => {
-      if (id !== sequence) return;
-      show();
-      await animate(visible ? [view.historyHost] : content, true);
-      finish();
     });
+    if (animating) view.updateActions(supportsHistory, true);
   }
   return {
     get visible() {
@@ -183,11 +132,7 @@ export function createChatHistoryController() {
     },
     dispose() {
       sequence++;
-      stopAnimations();
-      if (currentView) {
-        disposePanel(currentView);
-        for (const element of [currentView.deck, currentView.inputHost, currentView.historyHost]) if (element) element.style.pointerEvents = '';
-      }
+      if (currentView) disposePanel(currentView);
       currentView = undefined;
       visible = false;
       animating = false;

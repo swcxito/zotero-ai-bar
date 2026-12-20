@@ -12,7 +12,19 @@
   const preview = $derived(user ? text?.trim() || (images?.length ? t('chat-turn-navigator-image-message') : reference?.trim() || '') : undefined);
   let complete = $state(false);
   let usage = $state.raw<ReplyUsage>();
-  export function finish(counts?: ReplyUsage) {
+  let started = $state(false);
+  let retryDisabled = $state(false);
+  let failure = $state<string>();
+  let stopped = $state(false);
+  export function beginOutput() {
+    started = true;
+  }
+  export function disableRetry() {
+    retryDisabled = true;
+  }
+  export function finish(counts?: ReplyUsage, result?: { aborted?: boolean; error?: string }) {
+    failure = result?.error;
+    stopped = !!result?.aborted && !started && response === 'streaming';
     complete = true;
     usage = counts;
   }
@@ -28,6 +40,10 @@
           .join(' · ')
       : ''
   );
+  // Streamed segments and tool cards can be appended after the template's anchor.
+  function afterStream(node: HTMLElement) {
+    node.parentElement?.append(node);
+  }
   let expanded = $state(false);
   let clipped = $state(false);
   function measure(body: HTMLElement) {
@@ -101,17 +117,19 @@
             Source: {source}
           </div>
         {/if}
-        {#if response === 'streaming'}
-          <div class="chat-message-content">
-            <div class="zaibar-thinking-placeholder" role="status" aria-live="polite">
-              <span class="zaibar-thinking-placeholder-label">{t('thinking-card-title')}</span>
-              <span class="zaibar-thinking-placeholder-dots" aria-hidden="true">
-                {#each [1, 2, 3] as dot (dot)}<span class="zaibar-thinking-placeholder-dot">•</span>{/each}
-              </span>
-            </div>
+        {#if response === 'streaming' && !started && !complete}
+          <div class="zaibar-thinking-placeholder" role="status" aria-live="polite">
+            <span class="zaibar-thinking-placeholder-label">{t('thinking-card-title')}</span>
+            <span class="zaibar-thinking-placeholder-dots" aria-hidden="true">
+              {#each [1, 2, 3] as dot (dot)}<span class="zaibar-thinking-placeholder-dot">•</span>{/each}
+            </span>
           </div>
-        {:else if response === 'saved'}
-          <div class="chat-message-content"></div>
+        {/if}
+        {#if response}<div class="chat-message-content"></div>{/if}
+        {#if stopped || failure !== undefined}
+          <div class="chat-message-content" class:ai-bar-error-text={failure !== undefined} role="status" use:afterStream>
+            {failure ?? t('thinking-card-stopped')}
+          </div>
         {/if}
       </div>
     {/if}
@@ -125,7 +143,7 @@
       <MessageAction {icon} name="Copy" label="Copy" title={t('chat-copy-text')} run={() => copy(false)} />
       <MessageAction {icon} name="Markdown" label="COPY MD" title={t('chat-copy-markdown')} run={() => copy(true)} />
       {#if !user && retry}
-        <MessageAction {icon} name="Redo" label="Retry" title={t('chat-regenerate-response')} run={retry} />
+        <MessageAction {icon} name="Redo" disabled={retryDisabled} label="Retry" title={t('chat-regenerate-response')} run={retry} />
       {/if}
       {#if usage && breakdown}
         <span

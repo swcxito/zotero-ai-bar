@@ -1,3 +1,5 @@
+import { releaseChatTree } from '../runtime/chatRuntime';
+
 interface RenderedBlock {
   node: Node;
   signature: string;
@@ -32,7 +34,11 @@ export function updateMarkdownContent(root: HTMLElement, html: string, hydrate: 
   while (oldEnd > prefix && newEnd > prefix && previous[oldEnd - 1].signature === next[newEnd - 1].signature) {
     next[--newEnd].node = previous[--oldEnd].node;
   }
-  for (let index = prefix; index < oldEnd; index++) root.removeChild(previous[index].node);
+  for (let index = prefix; index < oldEnd; index++) {
+    const node = previous[index].node;
+    releaseChatTree(node);
+    root.removeChild(node);
+  }
   const fragment = root.ownerDocument.createDocumentFragment();
   for (let index = prefix; index < newEnd; index++) fragment.appendChild(next[index].node);
   root.insertBefore(fragment, next[newEnd]?.node ?? null);

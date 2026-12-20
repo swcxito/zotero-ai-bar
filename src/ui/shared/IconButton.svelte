@@ -10,9 +10,11 @@
   }: Pick<WindowServices, 'icon'> & {
     name: string;
     label: string;
-    onclick: () => void;
+    onclick: (event: MouseEvent & { currentTarget: HTMLButtonElement }) => void;
     class: string;
   } = $props();
 </script>
 
-<button type="button" class={classes} title={label} aria-label={label} {onclick} use:icon={name}></button>
+<button type="button" data-zaibar-copy-ignore="true" class={classes} title={label} aria-label={label} {onclick}>
+  {#key name}<span class="inline-flex" aria-hidden="true" use:icon={name}></span>{/key}
+</button>

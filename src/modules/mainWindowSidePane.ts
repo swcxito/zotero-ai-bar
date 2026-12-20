@@ -16,8 +16,8 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
-import { sessionMessageContainer } from '../utils/chatSessionDOM';
-import { createChatHistoryController, workspaceSession, workspaceInputContext } from './chatViewController';
+import { mountChatWorkspace } from './chat/workspace';
+import { releaseChatView } from '../runtime/chatRuntime';
 /**
  * Independent main-window side pane.
  *
@@ -34,11 +34,10 @@ import { createChatHistoryController, workspaceSession, workspaceInputContext } 
  *     ├─ #zotero-context-splitter
  *     ├─ #zotero-context-pane
  *     ├─ #zaibar-sidepane-splitter   ← drag-resize + grippy collapse (native XUL)
- *     └─ #zaibar-sidepane (vbox)     ← header (hbox) + deck (one page per tab)
+ *     └─ #zaibar-sidepane (vbox)     ← shared Svelte workspace
  *
- * Each deck page holds a `#ai-bar-chat-root` div whose shadow root contains
- * the message container + InputArea — the exact structure chatUI.ts and
- * selectionHint.ts already consume via `addon.data.sidePaneBodyMap`.
+ * Each session has a shadow root for its messages. The composer lives in
+ * a separate shadow root shared across sessions.
  *
  * A toggle button (`#zaibar-tb-sidepane-toggle`, plugin favicon) is added to
  * `#zotero-tabs-toolbar`; its `selected` attribute mirrors the expanded
@@ -51,77 +50,26 @@ import { createChatHistoryController, workspaceSession, workspaceInputContext } 
  */
 
 import { config } from '../../package.json';
-import { InputArea, type InputAreaAPI } from './chat/inputArea';
-import { watchChatMessages } from './chat/messages';
-import { createChatTurnNavigator, disposeChatTurnNavigatorHost, setChatTurnNavigatorHost } from './chat/chatTurnNavigator';
-import { mountChatEmptyState, syncChatEmptyState } from './chat/chatEmptyState';
 import { getString } from '../utils/locale';
 import { getPref, setPref } from '../utils/prefs';
-import { installChatSelectionCopyHandler, registerChatSelectionCopyContainer, uninstallChatSelectionCopyHandler } from '../utils/chatSelectionCopy';
-import { SHARED_CHAT_DRAFT_ID } from '../utils/chatDraft';
-import { renderPersistedTranscript, createSkinPreview } from './chatUI';
-import { applyChatFontSize } from '../utils/chatFontSize';
 import { registerChatSkinRoot } from '../utils/chatSkin';
-import { updateChatHeaderActions, disposeChatHeader, mountChatHeader, refreshChatHeader } from './chat/chatHeader';
-import type { Session } from './chatManager';
-import {
-  GLOBAL_AGENT_SESSION_ID,
-  getSessionId,
-  getWorkspaceSnapshot,
-  isReaderZoteroTab,
-  removeWorkspaceSource,
-  subscribeChatWorkspace,
-  updateSelectedZoteroTab,
-} from './chatWorkspace';
+import { isReaderZoteroTab, removeWorkspaceSource, updateSelectedZoteroTab } from './chatWorkspace';
 
 const SPLITTER_ID = 'zaibar-sidepane-splitter';
 const PANE_ID = 'zaibar-sidepane';
-const DECK_ID = 'zaibar-sidepane-deck';
 const TOOLBAR_BTN_ID = 'zaibar-tb-sidepane-toggle';
 const TOOLBAR_STYLE_ID = 'zaibar-tb-sidepane-toggle-style';
-const CHAT_ROOT_ID = 'ai-bar-chat-root';
-const SHARED_INPUT_HOST_ID = 'zaibar-sidepane-shared-input';
-const SESSION_ID_ATTR = 'data-session-id';
-const SKIN_PREVIEW_SESSION_ID = '__skin-preview__';
-const HISTORY_HOST_ID = 'zaibar-sidepane-history';
 const DEFAULT_WIDTH = 340;
 const MIN_WIDTH = 280;
 const MIN_MAIN_CONTENT_WIDTH = 320;
 
-let unsubscribeWorkspace: (() => void) | undefined;
 let readerReadyTimer: number | undefined;
 let pendingReaderTabId: string | undefined;
-const sidePaneHistory = createChatHistoryController();
-let sidePaneSkinPreviewVisible = false;
 let sidePaneUserWidth = DEFAULT_WIDTH;
 let sidePaneRenderedWidth = DEFAULT_WIDTH;
 let sidePaneCollapsed = false;
 let sidePaneResizeCleanup: (() => void) | undefined;
 let sidePaneBoundsCleanup: (() => void) | undefined;
-
-export function injectCSS(doc: Document | ShadowRoot, filename: string) {
-  // 获取插件内资源的 URL
-  const url = `chrome://${config.addonRef}/content/styles/${filename}`;
-
-  // 防止重复注入
-  if (doc.querySelector(`link[href="${url}"]`)) return;
-
-  // 判断是否是 ShadowRoot（通过检查 host 属性而不是 instanceof）
-  const isShadowRoot = 'host' in doc && !('head' in doc);
-  const ownerDoc = isShadowRoot ? (doc as any).ownerDocument : (doc as Document);
-
-  const link = ownerDoc.createElement('link');
-  link.rel = 'stylesheet';
-  link.type = 'text/css';
-  link.href = url;
-
-  // 处理 ShadowRoot 和 Document 的区别
-  if (isShadowRoot) {
-    doc.appendChild(link);
-  } else {
-    (doc as Document).head.appendChild(link);
-  }
-}
 
 function getElements() {
   return addon.data.sidePaneElements;
@@ -245,12 +193,7 @@ export function unregisterChatToolbarButton(win?: Window): void {
  */
 export function registerMainWindowSidePane(win: _ZoteroTypes.MainWindow): void {
   const doc = win.document;
-  installChatSelectionCopyHandler(doc);
   if (doc.getElementById(PANE_ID)) return;
-
-  if (!addon.data.sidePaneBodyMap) {
-    addon.data.sidePaneBodyMap = new Map<string, HTMLElement>();
-  }
 
   // Mount at the right edge of the shared hbox (after #zotero-context-pane,
   // its last child), so the pane is rightmost in every tab — same position
@@ -398,68 +341,14 @@ export function registerMainWindowSidePane(win: _ZoteroTypes.MainWindow): void {
   pane.style.boxSizing = 'border-box';
   pane.style.overflow = 'hidden';
 
-  // Header: workspace tabs + history/new-chat + collapse
-  const header = createXUL('hbox');
-  header.setAttribute('align', 'center');
-  header.style.display = 'flex';
-  header.style.alignItems = 'center';
-  header.style.gap = '6px';
-  header.style.padding = '4px 6px 4px 0';
-  header.style.borderBottom = '1px solid var(--color-border, #d9dfe3)';
-  header.style.userSelect = 'none';
-
-  const tabs = mountChatHeader(header as unknown as HTMLElement, 'sidebar', {
-    history: toggleSidePaneHistory,
-    newChat: startNewSidePaneConversation,
-    showPreview: (visible) => {
-      sidePaneSkinPreviewVisible = visible;
-      if (visible) sidePaneHistory.visible = false;
-    },
-    previewVisible: () => sidePaneSkinPreviewVisible,
-    refresh: refreshSidePaneWorkspace,
-  });
-
-  // Per-tab pages
-  const deck = createXUL('deck');
-  deck.id = DECK_ID;
-  deck.setAttribute('flex', '1');
-  deck.style.minWidth = '0';
-  deck.style.width = '100%';
-  deck.style.maxWidth = '100%';
-  deck.style.boxSizing = 'border-box';
-
-  const historyHost = doc.createElement('div');
-  historyHost.id = HISTORY_HOST_ID;
-  historyHost.style.cssText = 'display:none;flex:1 1 auto;min-width:0;width:100%;max-width:100%;min-height:0;box-sizing:border-box;overflow:hidden;';
-
-  const inputHost = doc.createElement('div');
-  inputHost.id = SHARED_INPUT_HOST_ID;
-  inputHost.style.cssText = 'display:block;flex:0 0 auto;min-width:0;width:100%;max-width:100%;box-sizing:border-box;overflow:visible;';
-  const inputShadow = inputHost.attachShadow({ mode: 'open' });
-  injectCSS(inputShadow, 'katex.min.css');
-  injectCSS(inputShadow, 'atom-one.css');
-  injectCSS(inputShadow, `../app.css`);
-  injectCSS(inputShadow, `../zoteroAIBar.css`);
-  injectCSS(inputShadow, 'skins.css');
-  const sharedInput = InputArea(doc, GLOBAL_AGENT_SESSION_ID, {
-    sessionKind: 'global-agent',
-    chatModeAdjustable: false,
-    allowScreenshot: true,
-    allowSelectionHint: false,
-    draftId: SHARED_CHAT_DRAFT_ID,
-    resolveMessageContainer: getSessionMessageContainer,
-  });
-  registerChatSkinRoot(sharedInput);
-  inputShadow.appendChild(sharedInput);
-  addon.data.sharedInputAreas.add(sharedInput);
-
-  pane.append(styleEl, header, deck, historyHost, inputHost);
+  pane.appendChild(styleEl);
+  const workspace = mountChatWorkspace(pane as unknown as HTMLElement, 'sidebar', applySidePaneUserWidth);
 
   // #zotero-context-pane is the hbox's last child, so appending puts the
   // pane at the window's right edge.
   hbox.append(splitter, pane);
 
-  addon.data.sidePaneElements = { splitter, pane, deck, tabs };
+  addon.data.sidePaneElements = { splitter, pane, workspace };
 
   // Restore the state from the previous Zotero session before syncing the
   // toolbar button, so startup follows the state in which the pane was closed.
@@ -552,13 +441,7 @@ export function registerMainWindowSidePane(win: _ZoteroTypes.MainWindow): void {
     true
   );
 
-  unsubscribeWorkspace?.();
-  const unsubscribeChatWorkspace = subscribeChatWorkspace(refreshSidePaneWorkspace);
-  const unsubscribeHistory = addon.chatManager.subscribeHistory(refreshSidePaneWorkspace);
-  unsubscribeWorkspace = () => {
-    unsubscribeChatWorkspace();
-    unsubscribeHistory();
-  };
+  workspace.refresh();
   selectSidePaneTab(addon.chatManager.currentTabID);
   syncToggleButtonState();
 }
@@ -568,11 +451,8 @@ export function registerMainWindowSidePane(win: _ZoteroTypes.MainWindow): void {
  */
 export function unregisterMainWindowSidePane(win?: Window, options: { removeToolbar?: boolean } = {}): void {
   const els = getElements();
-  const doc = win?.document ?? els?.pane.ownerDocument ?? Zotero.getMainWindow()?.document;
-  if (doc) uninstallChatSelectionCopyHandler(doc);
   if (options.removeToolbar !== false) unregisterChatToolbarButton(win);
   if (!els) return;
-  disposeChatHeader(els.tabs);
   cancelReaderReadyCheck();
   sidePaneResizeCleanup?.();
   sidePaneBoundsCleanup?.();
@@ -581,24 +461,13 @@ export function unregisterMainWindowSidePane(win?: Window, options: { removeTool
   } catch (e) {
     // Window may already be gone — nothing to persist.
   }
-  const sharedInput = els.pane.querySelector(`#${SHARED_INPUT_HOST_ID}`)?.shadowRoot?.querySelector('.input-area-wrapper') as HTMLElement | null;
-  if (sharedInput) {
-    (sharedInput as HTMLElement & { _inputAreaAPI?: InputAreaAPI })._inputAreaAPI?.dispose();
-    addon.data.sharedInputAreas.delete(sharedInput);
-  }
-  sidePaneHistory.dispose();
-  for (const child of Array.from(els.deck.children)) disposeChatTurnNavigatorHost(child);
+  els.workspace.dispose();
   els.splitter.remove();
   els.pane.remove();
   addon.data.sidePaneElements = undefined;
-  addon.data.sidePaneBodyMap?.clear();
-  sidePaneHistory.visible = false;
-  sidePaneSkinPreviewVisible = false;
   sidePaneCollapsed = false;
   sidePaneUserWidth = DEFAULT_WIDTH;
   sidePaneRenderedWidth = DEFAULT_WIDTH;
-  unsubscribeWorkspace?.();
-  unsubscribeWorkspace = undefined;
 }
 
 /**
@@ -623,19 +492,13 @@ export function selectSidePaneTab(tabID?: string, isReader?: boolean): void {
  * only the DOM is discarded.
  */
 export function removeSidePaneTab(tabID?: string): void {
-  const els = getElements();
   if (!tabID) return;
   if (pendingReaderTabId === tabID) cancelReaderReadyCheck();
-  const sessionIds = [`article:${tabID}`, `translation:${tabID}`];
-  if (els) {
-    const deck = els.deck;
-    for (const child of Array.from(deck.children) as Element[]) {
-      if (sessionIds.includes(child.getAttribute(SESSION_ID_ATTR) || '')) {
-        disposeChatTurnNavigatorHost(child);
-        child.remove();
-      }
+  if (getElements()) {
+    for (const id of [`article:${tabID}`, `translation:${tabID}`]) {
+      const page = addon.data.sidePaneBodyMap?.get(id);
+      if (page) releaseChatView(page);
     }
-    for (const sessionId of sessionIds) addon.data.sidePaneBodyMap?.delete(sessionId);
   }
   removeWorkspaceSource(tabID);
 }
@@ -723,7 +586,7 @@ function syncToggleButtonState(): void {
 export function openSidePane(): void {
   if (!getElements()) return;
   setSidePaneCollapsed(false);
-  refreshSidePaneWorkspace();
+  getElements()?.workspace.refresh();
 }
 
 function applySidePaneUserWidth(): void {
@@ -753,199 +616,3 @@ function saveSidePaneState(captureUserWidth = false): void {
     setPref('sidepane.width', sidePaneUserWidth);
   }
 }
-
-function getCurrentSidePaneSession(): Session | undefined {
-  return workspaceSession('sidebar');
-}
-function startNewSidePaneConversation(): void {
-  if (sidePaneHistory.startNew(getCurrentSidePaneSession())) refreshSidePaneWorkspace();
-}
-function toggleSidePaneHistory(): void {
-  if (sidePaneHistory.toggle(getCurrentSidePaneSession())) refreshSidePaneWorkspace();
-}
-function updateSidePaneHistoryView(session: Session, page: HTMLElement): void {
-  const els = getElements();
-  if (!els) return;
-  const historyHost = els.pane.querySelector(`#${HISTORY_HOST_ID}`) as HTMLElement | null;
-  if (!historyHost) return;
-  sidePaneHistory.update(session, page, {
-    deck: els.deck as unknown as HTMLElement,
-    historyHost,
-    inputHost: els.pane.querySelector(`#${SHARED_INPUT_HOST_ID}`),
-    updateActions: (supported, disabled) => updateChatHeaderActions(els.tabs, supported, disabled),
-    refresh: refreshSidePaneWorkspace,
-    layout: applySidePaneUserWidth,
-    deckDisplay: '',
-    inputDisplay: 'block',
-  });
-}
-
-function refreshSidePaneWorkspace(): void {
-  const els = getElements();
-  if (!els) return;
-  refreshChatHeader(els.tabs);
-  const snapshot = getWorkspaceSnapshot('sidebar');
-  const sourceTabId = snapshot.sourceTabId;
-
-  if (__env__ !== 'production' && sidePaneSkinPreviewVisible) {
-    const previewPage = ensureSidePanePage(SKIN_PREVIEW_SESSION_ID);
-    const previewContainer = getSessionMessageContainer(SKIN_PREVIEW_SESSION_ID);
-    if (previewContainer && !previewContainer.firstElementChild) previewContainer.appendChild(createSkinPreview(previewContainer.ownerDocument));
-    selectSidePanePage(els.deck, previewPage);
-    const inputHost = els.pane.querySelector(`#${SHARED_INPUT_HOST_ID}`) as HTMLElement | null;
-    const historyHost = els.pane.querySelector(`#${HISTORY_HOST_ID}`) as HTMLElement | null;
-    if (inputHost) inputHost.style.display = 'none';
-    if (historyHost) historyHost.style.display = 'none';
-    return;
-  }
-
-  const sessionId = getSessionId(snapshot.activeKind, sourceTabId) ?? GLOBAL_AGENT_SESSION_ID;
-  const page = ensureSidePanePage(sessionId);
-  selectSidePanePage(els.deck, page);
-  const sharedInput = els.pane.querySelector(`#${SHARED_INPUT_HOST_ID}`)?.shadowRoot?.querySelector('.input-area-wrapper') as
-    | (HTMLElement & { _inputAreaAPI?: InputAreaAPI })
-    | null;
-  const session = workspaceSession('sidebar')!;
-  const messageContainer = getSessionMessageContainer(sessionId);
-  if (messageContainer) {
-    syncChatEmptyState(session, messageContainer);
-    void renderPersistedTranscript(session, messageContainer);
-  }
-  updateSidePaneHistoryView(session, page);
-  sharedInput?._inputAreaAPI?.setContext(workspaceInputContext('sidebar', session));
-}
-
-function selectSidePanePage(deck: XULElement, page: HTMLElement): void {
-  const current = (deck as any).selectedPanel as HTMLElement | undefined;
-  if (current === page) {
-    page.style.visibility = 'visible';
-    page.style.pointerEvents = '';
-    if (page.dataset.enterPending === 'true') return;
-    page.style.opacity = '1';
-    page.style.transform = 'translateX(0)';
-    return;
-  }
-
-  const currentSessionId = current?.getAttribute(SESSION_ID_ATTR) ?? '';
-  const nextSessionId = page.getAttribute(SESSION_ID_ATTR) ?? '';
-  const currentSourceId = currentSessionId.includes(':') ? currentSessionId.slice(currentSessionId.indexOf(':') + 1) : undefined;
-  const nextSourceId = nextSessionId.includes(':') ? nextSessionId.slice(nextSessionId.indexOf(':') + 1) : undefined;
-  const isArticleSwitch = !!currentSourceId && !!nextSourceId && currentSourceId !== nextSourceId;
-
-  // XUL deck selection can settle one layout tick after selectedPanel is
-  // assigned. Hide the previous message page synchronously so its text can
-  // never overlap the incoming page during that tick.
-  if (current) {
-    current.style.transition = 'none';
-    current.style.opacity = '0';
-    current.style.visibility = 'hidden';
-    current.style.pointerEvents = 'none';
-  }
-
-  const view = deck.ownerDocument?.defaultView;
-  const reducedMotion = view?.matchMedia('(prefers-reduced-motion: reduce)')?.matches ?? false;
-  page.style.visibility = 'visible';
-  page.style.pointerEvents = '';
-  page.style.transition = 'none';
-  page.style.opacity = reducedMotion ? '1' : '0';
-  page.style.transform = reducedMotion ? 'none' : `translateX(${isArticleSwitch ? 10 : 4}px)`;
-  (deck as any).selectedPanel = page;
-
-  if (reducedMotion) return;
-  if (!view) {
-    page.style.opacity = '1';
-    page.style.transform = 'translateX(0)';
-    return;
-  }
-  page.dataset.enterPending = 'true';
-  // XUL deck selection becomes paintable on the following frame. Starting
-  // the transition there prevents it from completing while the target page
-  // is still hidden by the deck.
-  view.requestAnimationFrame(() => {
-    if ((deck as any).selectedPanel !== page) {
-      page.dataset.enterPending = 'false';
-      return;
-    }
-    page.dataset.enterPending = 'false';
-    const opacityDuration = isArticleSwitch ? 180 : 110;
-    const transformDuration = isArticleSwitch ? 210 : 140;
-    page.style.transition = `opacity ${opacityDuration}ms ease-out, transform ${transformDuration}ms cubic-bezier(0.22, 1, 0.36, 1)`;
-    page.style.opacity = '1';
-    page.style.transform = 'translateX(0)';
-  });
-}
-
-/**
- * Get (or lazily create) the deck page for a tab. The page element is what
- * gets stored in `sidePaneBodyMap` — consumers reach the chat UI via
- * `body.querySelector('#ai-bar-chat-root').shadowRoot`.
- */
-function ensureSidePanePage(sessionId: string): HTMLElement {
-  const els = getElements()!;
-  const deck = els.deck;
-  for (const child of Array.from(deck.children) as Element[]) {
-    if (child.getAttribute(SESSION_ID_ATTR) === sessionId) {
-      return child as unknown as HTMLElement;
-    }
-  }
-
-  const doc = deck.ownerDocument;
-  // Page sizing mirrors Zotero's own deck-children pattern
-  // (scss/elements/_contextPane.scss): absolute + 100% × 100% inside the
-  // deck, so the page fills it without relying on XUL box layout to size
-  // children. CSS flex on the page then gives the chat root a definite
-  // height (XUL layout can't size HTML children).
-  const page = (doc as any).createXULElement('vbox') as HTMLElement;
-  page.setAttribute(SESSION_ID_ATTR, sessionId);
-  page.style.position = 'absolute';
-  page.style.minWidth = '0';
-  page.style.width = '100%';
-  page.style.maxWidth = '100%';
-  page.style.boxSizing = 'border-box';
-  page.style.height = '100%';
-  page.style.display = 'flex';
-  page.style.flexDirection = 'column';
-  page.style.overflow = 'hidden';
-
-  const root = doc.createElement('div');
-  root.id = CHAT_ROOT_ID;
-  registerChatSkinRoot(root);
-  root.setAttribute(
-    'style',
-    'flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: hidden; gap: 8px; padding-top: 8px; width: 100%; contain: inline-size;'
-  );
-  page.appendChild(root);
-
-  const shadowRoot = root.attachShadow({ mode: 'open' });
-  injectCSS(shadowRoot, 'katex.min.css');
-  injectCSS(shadowRoot, 'atom-one.css');
-  injectCSS(shadowRoot, `../app.css`);
-  // Model selector button + dropdown styles live in zoteroAIBar.css (shared
-  // with the reader popup). Inject so the reused ModelInfo component
-  // renders correctly inside the sidebar's Shadow DOM.
-  injectCSS(shadowRoot, `../zoteroAIBar.css`);
-  injectCSS(shadowRoot, 'skins.css');
-
-  const messageContainer = doc.createElement('div');
-  messageContainer.classList.add('message-container', 'flex', 'flex-col', 'flex-1', 'overflow-y-auto', 'overflow-x-auto', 'min-w-0', 'pb-7');
-  messageContainer.style.userSelect = 'text';
-  registerChatSkinRoot(messageContainer);
-  applyChatFontSize(messageContainer);
-  registerChatSelectionCopyContainer(messageContainer);
-  const disposeMessages = watchChatMessages(messageContainer);
-  const navigator = createChatTurnNavigator(doc, messageContainer);
-  registerChatSkinRoot(navigator.shell);
-  const disposeEmptyState = mountChatEmptyState(doc, messageContainer, navigator.shell);
-  shadowRoot.appendChild(navigator.shell);
-  setChatTurnNavigatorHost(page, () => {
-    disposeMessages();
-    disposeEmptyState();
-    navigator.dispose();
-  });
-
-  deck.appendChild(page);
-  addon.data.sidePaneBodyMap!.set(sessionId, page);
-  return page;
-}
-
-const getSessionMessageContainer = sessionMessageContainer;

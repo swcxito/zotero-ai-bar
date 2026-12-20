@@ -40,9 +40,54 @@ export interface NavigatorProps {
   translationLabel: (text: string) => string;
   turnLabel: (index: number) => string;
 }
+interface OverlayProps {
+  skin: (node: HTMLElement) => void;
+  close: () => void;
+}
+export interface SelectionProps extends OverlayProps {
+  anchor: DOMRect;
+  t: WindowServices['t'];
+  copy: (markdown: boolean) => void;
+}
+export interface CitationProps extends OverlayProps {
+  source: HTMLElement;
+  metadata: () => { title: string; journal: string; authors: string };
+}
+export interface CodeHeaderProps extends WindowServices {
+  language: string;
+  copy: () => boolean;
+}
+export type CaptureRect = Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom'>;
+export interface CaptureProps {
+  viewer: HTMLElement;
+  hint: string;
+  skin: (node: HTMLElement) => void;
+  cancel: () => void;
+  capture: (rect: CaptureRect) => void;
+}
+export type WorkspaceMode = 'chat' | 'history' | 'preview';
+export interface WorkspaceView {
+  header: HTMLElement;
+  deck: HTMLElement;
+  inputHost: HTMLElement;
+  historyHost: HTMLElement;
+  select: (id: string) => HTMLElement;
+  remove: (id: string) => void;
+  show: (mode: WorkspaceMode, layout: () => void, done: () => void) => void;
+  destroy: () => void;
+}
+export type SessionPageProps = Omit<NavigatorProps, 'shell' | 'messageContainer'> & { sidebar: boolean };
 export interface ChatUI {
+  workspace: (target: HTMLElement, sidebar: boolean) => WorkspaceView;
+  sessionPage: (
+    target: HTMLElement | ShadowRoot,
+    props: SessionPageProps
+  ) => { shell: HTMLElement; messageContainer: HTMLElement; destroy: () => void };
+  capture: (target: HTMLElement, props: CaptureProps) => () => void;
+  selection: (target: HTMLElement, props: SelectionProps) => { contains: (node: Node) => boolean; dismiss: () => void; destroy: () => void };
+  citation: (target: HTMLElement, props: CitationProps) => () => void;
+  codeHeader: (target: HTMLElement, props: CodeHeaderProps) => () => void;
   mountSkinPreview?: (target: HTMLElement, props: PreviewProps) => () => void;
-  mountNavigator: (target: HTMLElement, props: NavigatorProps) => { refresh: () => void; destroy: () => void };
   mountToolbar: (target: HTMLElement, props: ReaderToolbarProps) => { disable: () => void; destroy: () => void };
   viewer: Render<ImageViewerData>;
 
@@ -73,7 +118,9 @@ export interface ReplyUsage {
   totalTokens?: number;
 }
 export interface MessageView {
-  finish: (usage?: ReplyUsage) => void;
+  beginOutput: () => void;
+  disableRetry: () => void;
+  finish: (usage?: ReplyUsage, result?: { aborted?: boolean; error?: string }) => void;
   destroy: () => void;
 }
 

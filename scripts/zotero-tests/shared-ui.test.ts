@@ -8,6 +8,10 @@ import { renderMarkdown } from '../../src/utils/markdown';
 import { openCitation } from '../../src/modules/citationAction';
 import { attachMarkdownHandlers } from '../../src/modules/chatUI';
 import { mountTestMenu } from '../dropdown-fixture';
+import { registerChatSkinRoot } from '../../src/utils/chatSkin';
+import { windowServices } from '../../src/runtime/windowServices';
+import { updateMarkdownContent } from '../../src/utils/markdownContent';
+import { getChatUI } from '../../src/runtime/chatRuntime';
 import { createChatHistoryController } from '../../src/modules/chatViewController';
 import type { Session } from '../../src/modules/chatManager';
 import { htmlToMarkdown } from '../../src/utils/chatSelectionCopy';
@@ -581,36 +585,93 @@ describe('shared UI behavior in isolated Zotero', function () {
     assert.isTrue(controller.menu()!.isConnected);
   });
 
+  it('uses the shared copy feedback in a code header and preserves the selection on mouse down', async function () {
+    const ui = getChatUI(doc);
+    let copies = 0;
+    const destroy = ui.codeHeader(shell, {
+      ...windowServices,
+      language: 'js',
+      copy: () => {
+        copies++;
+        return true;
+      },
+    });
+    let markdown: boolean | undefined;
+    const popup = ui.selection(shell, {
+      anchor: anchor.getBoundingClientRect(),
+      skin: registerChatSkinRoot,
+      t: getString,
+      copy: (value) => {
+        markdown = value;
+      },
+      close: () => {},
+    });
+    try {
+      const code = shell.querySelector<HTMLButtonElement>('.chat-code-copy')!;
+      assert.equal(shell.querySelector('.chat-code-language')?.textContent, 'js');
+      assert.exists(code.querySelector('svg'));
+      code.click();
+      await wait(20);
+      assert.equal(copies, 1);
+      assert.isTrue(code.classList.contains('is-copied'));
+      assert.equal(code.title, getString('chat-selection-copy-copied'));
+      assert.lengthOf(code.querySelectorAll('svg'), 1);
+      const button = shell.querySelector<HTMLButtonElement>('.chat-selection-copy-button')!;
+      const event = new doc.defaultView!.MouseEvent('mousedown', { bubbles: true, cancelable: true });
+      button.dispatchEvent(event);
+      assert.isTrue(event.defaultPrevented);
+      button.click();
+      await wait(20);
+      assert.isTrue(markdown);
+      assert.equal(button.dataset.copied, 'true');
+      assert.isTrue(button.disabled);
+      assert.isTrue(popup.contains(button));
+    } finally {
+      destroy();
+      popup.destroy();
+    }
+    assert.isNull(shell.querySelector('button'));
+  });
+
+  it('shows citation details outside the message and releases the popup on stream replacement', async function () {
+    shell.innerHTML = '<span class="zaibar-cite" data-page="3" data-page-range="3-5" data-line="10">p.3</span>';
+    attachMarkdownHandlers(shell);
+    const pill = shell.firstElementChild!;
+    try {
+      pill.dispatchEvent(new doc.defaultView!.MouseEvent('mouseenter'));
+      assert.isTrue(pill.hasAttribute('data-zaibar-view'), 'hover mounts a view');
+      for (let i = 0; i < 40 && !doc.querySelector('.chat-citation-popover'); i++) await wait(25);
+      const tip = doc.querySelector('.chat-citation-popover')!;
+      assert.exists(tip, 'tooltip must appear after the hover delay');
+      assert.include(tip.textContent, 'p.3-5');
+      assert.include(tip.textContent, 'L.10');
+      assert.equal(pill.textContent, 'p.3');
+    } finally {
+      updateMarkdownContent(shell, '<p>Next block</p>', attachMarkdownHandlers);
+    }
+    assert.isNull(doc.querySelector('.chat-citation-popover'));
+  });
+
   it('settles interrupted history animations without leaving input disabled', async function () {
     const history = createChatHistoryController();
-    const deck = doc.createElement('div');
-    const inputHost = doc.createElement('div');
-    const historyHost = doc.createElement('div');
-    const page = doc.createElement('div');
-    shell.append(deck, inputHost, historyHost);
+    const workspace = getChatUI(doc).workspace(shell, false);
+    const { inputHost, historyHost } = workspace;
+    workspace.select('fixture');
     historyHost.dataset.sessionId = 'fixture';
     historyHost.appendChild(doc.createElement('div'));
     const session = { id: 'fixture', kind: 'article', pending: {} } as Session;
-    const view = {
-      deck,
-      inputHost,
-      historyHost,
-      updateActions: () => {},
-      refresh: () => {},
-      deckDisplay: 'flex',
-      inputDisplay: 'block',
-    };
-    historyHost.dataset.visible = 'true';
+    const view = { workspace, updateActions: () => {}, refresh: () => {}, layout: () => {} };
     history.visible = true;
-    history.update(session, page, view);
+    history.update(session, view);
     history.visible = false;
-    history.update(session, page, view);
-    history.update(session, page, view);
+    history.update(session, view);
+    history.update(session, view);
     await wait(230);
     assert.equal(inputHost.style.display, 'block');
     assert.equal(inputHost.style.pointerEvents, '');
     assert.isFalse(history.animating);
     history.dispose();
+    workspace.destroy();
   });
 
   it('retains literal Markdown, ordered-list starts, nested lists and safe code fences', function () {

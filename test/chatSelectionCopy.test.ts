@@ -104,8 +104,7 @@ describe('chat selection copy', function () {
     const html = await renderMarkdown('```typescript\nconst answer = 42;\n```');
 
     assert.include(html, 'class="chat-code-block"');
-    assert.include(html, 'class="chat-code-language">typescript</span>');
-    assert.include(html, 'class="chat-code-copy-slot"');
+    assert.include(html, 'class="chat-code-header" data-language="typescript"');
     assert.notInclude(html, '<button');
     assert.notInclude(html, '<svg');
     assert.include(html, 'data-zaibar-copy-ignore="true"');

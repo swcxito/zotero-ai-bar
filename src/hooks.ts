@@ -1,6 +1,7 @@
 import { initLocale } from './utils/locale';
 import { registerPrefsScripts } from './modules/preferenceScript';
 import { createZToolkit } from './utils/ztoolkit';
+import { cancelCaptureMode } from './modules/capture';
 import { registerAIBarStyleSheet, registerKaTeXFontSheet, registerReaderInitializer, unregisterReaderInitializer } from './modules/readerBarPopup';
 import { closeModelDialogsForShutdown, onModelDialogLoad } from './modules/modelDialog';
 import { closePromptEditorForShutdown, onPromptEditorLoad } from './modules/promptEditor';
@@ -187,6 +188,7 @@ async function onShutdown(): Promise<void> {
   if (addon.data._tabObserverID) {
     Zotero.Notifier.unregisterObserver(addon.data._tabObserverID);
   }
+  cancelCaptureMode();
   unregisterReaderInitializer();
   unregisterMainWindowSidePane();
   addon.data.dialog?.window?.close();

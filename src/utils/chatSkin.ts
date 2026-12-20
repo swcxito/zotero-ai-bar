@@ -20,6 +20,17 @@ export function getChatSkin(): ChatSkin {
   return normalizeChatSkin(getPref('chat.skin'));
 }
 
+// Document-level overlays live outside the chat shadow root.
+export function ensureSkinStyles(doc: Document) {
+  const skinHref = `chrome://${config.addonRef}/content/styles/skins.css`;
+  if (doc.head && !Array.from(doc.querySelectorAll('link[rel="stylesheet"]')).some((link) => link.getAttribute('href') === skinHref)) {
+    const skinStyles = ztoolkit.UI.createElement(doc, 'link', {
+      properties: { rel: 'stylesheet', type: 'text/css', href: skinHref },
+    });
+    doc.head.appendChild(skinStyles);
+  }
+}
+
 /** Mark only plugin-owned DOM. The stylesheet never changes Zotero chrome. */
 export function registerChatSkinRoot(root: Element): void {
   root.setAttribute('data-zaibar-skin', getChatSkin());

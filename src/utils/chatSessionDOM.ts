@@ -8,3 +8,12 @@ export function sessionElement(sessionId: string, selector: string): Element | n
 export function sessionMessageContainer(sessionId: string): HTMLElement | null {
   return sessionElement(sessionId, '.message-container') as HTMLElement | null;
 }
+
+export function setChatTranslationPreview(assistant: HTMLElement, originalText?: string): void {
+  const normalized = originalText?.trim();
+  if (normalized) {
+    assistant.dataset.chatTranslationPreview = normalized;
+  } else {
+    delete assistant.dataset.chatTranslationPreview;
+  }
+}

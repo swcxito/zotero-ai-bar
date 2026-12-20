@@ -58,9 +58,18 @@ export function ownChatView(root: HTMLElement, destroy: () => void) {
   cleanups.set(root, destroy);
 }
 
+// Dispose children before their parent removes the mount points.
+export function releaseChatTree(node: Node) {
+  if (node.nodeType !== 1) return;
+  const root = node as Element;
+  for (const view of Array.from(root.querySelectorAll('[data-zaibar-view]')).reverse()) releaseChatView(view);
+  releaseChatView(root);
+}
+
 export function releaseChatView(root: Element) {
   const destroy = cleanups.get(root);
   if (!destroy) return;
   cleanups.delete(root);
+  root.removeAttribute('data-zaibar-view');
   destroy();
 }

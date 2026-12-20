@@ -4,7 +4,8 @@ import { renderPersistedTranscript } from '../../src/modules/chatUI';
 import { Session } from '../../src/modules/chatManager';
 import { grepInTextPaginated } from '../../src/utils/textSearch';
 import { mountTestMenu } from '../dropdown-fixture';
-import { createChatTurnNavigator } from '../../src/modules/chat/chatTurnNavigator';
+import { getChatUI } from '../../src/runtime/chatRuntime';
+import { getString } from '../../src/utils/locale';
 
 describe('review regressions in isolated Zotero', function () {
   let doc: Document;
@@ -136,7 +137,8 @@ describe('review regressions in isolated Zotero', function () {
   });
 
   it('does not remeasure every turn for scroll-only navigation updates', async function () {
-    const messages = doc.createElement('div');
+    const navigator = getChatUI(doc).sessionPage(host, { sidebar: false, t: getString, turnLabel: String, translationLabel: String });
+    const messages = navigator.messageContainer;
     messages.style.cssText = 'height:200px;overflow:auto';
     let measurements = 0;
     for (let i = 0; i < 100; i++) {
@@ -151,11 +153,8 @@ describe('review regressions in isolated Zotero', function () {
       };
       messages.appendChild(turn);
     }
-    const navigator = createChatTurnNavigator(doc, messages);
-    host.appendChild(navigator.shell);
     navigator.shell.style.cssText = 'width:600px;height:200px';
     try {
-      navigator.refresh();
       await wait();
       const rail = navigator.shell.querySelector<HTMLElement>('.chat-turn-navigator')!;
       assert.lengthOf(rail.querySelectorAll('.chat-turn-navigator-marker'), 100);
@@ -176,7 +175,7 @@ describe('review regressions in isolated Zotero', function () {
       await wait();
       assert.lengthOf(rail.querySelectorAll('.chat-turn-navigator-marker'), 99);
     } finally {
-      navigator.dispose();
+      navigator.destroy();
     }
   });
 

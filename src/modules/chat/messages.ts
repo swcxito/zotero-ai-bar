@@ -16,7 +16,7 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
-import { getChatUI, releaseChatView, ownChatView } from '../../runtime/chatRuntime';
+import { getChatUI, releaseChatTree, ownChatView } from '../../runtime/chatRuntime';
 import { windowServices } from '../../runtime/windowServices';
 import { applyChatAuxiliaryFontSize } from '../../utils/chatFontSize';
 import { getString } from '../../utils/locale';
@@ -51,16 +51,20 @@ export function captureAssistantPreviewSnapshot(assistant: HTMLElement) {
 }
 
 const messages = new WeakMap<Node, MessageView>();
-export function finishChatMessage(node: Node, usage?: ReplyUsage) {
-  messages.get(node)?.finish(usage);
+export function beginChatOutput(node: Node) {
+  messages.get(node)?.beginOutput();
+}
+
+export function disableChatRetry(node: Node) {
+  messages.get(node)?.disableRetry();
+}
+
+export function finishChatMessage(node: Node, usage?: ReplyUsage, result?: Parameters<MessageView['finish']>[1]) {
+  messages.get(node)?.finish(usage, result);
 }
 
 export function disposeChatMessage(node: Node) {
-  if (node.nodeType === 1) {
-    const nested = (node as Element).querySelectorAll('[data-zaibar-view]');
-    for (const view of Array.from(nested).reverse()) releaseChatView(view);
-    releaseChatView(node as Element);
-  }
+  releaseChatTree(node);
   messages.get(node)?.destroy();
   messages.delete(node);
 }

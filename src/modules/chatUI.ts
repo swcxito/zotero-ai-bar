@@ -17,15 +17,17 @@
  */
 
 import type { ModelMessage } from 'ai';
-import { sessionElement } from '../utils/chatSessionDOM';
+import { sessionElement, setChatTranslationPreview } from '../utils/chatSessionDOM';
 import { metadataItem, creatorNames } from '../utils/attachments';
 import { windowServices } from '../runtime/windowServices';
-import { getChatUI, ownChatView, releaseChatView } from '../runtime/chatRuntime';
+import { getChatUI, ownChatView, releaseChatTree, releaseChatView } from '../runtime/chatRuntime';
 import type { ToolDetails, TranslationData } from '../ui/chat/contract';
 import type { View } from '../ui/shared/contract';
 import {
   ChatBox,
   finishChatMessage,
+  beginChatOutput,
+  disableChatRetry,
   captureAssistantPreviewSnapshot,
   createUserMessageBubble,
   createToolActivity,
@@ -37,8 +39,7 @@ import { createStreamRenderer } from '../utils/streamRenderer';
 import { updateMarkdownContent } from '../utils/markdownContent';
 import type { Session, TokenUsage } from './chatManager';
 import { isContextOverflowError } from './contextCompaction';
-import { IconView } from '../utils/iconView';
-import { Icons } from '../utils/icons';
+import { ensureSkinStyles, registerChatSkinRoot } from '../utils/chatSkin';
 import { getString } from '../utils/locale';
 import { showChatImages } from './chat/imagePreview';
 import { buildErrorMessage } from './llm';
@@ -47,7 +48,6 @@ import { contextTokenInfo, normalizeUsage } from '../utils/tokenUsage';
 import { openCitation } from './citationAction';
 import { getItemFullTextByPage } from '../utils/zoteroItemAccess';
 import { normalizePartOfSpeech, type TranslationResult } from '../utils/translation';
-import { setChatTranslationPreview } from './chat/chatTurnNavigator';
 import type { AskUserPayload } from '../utils/agentSchemas';
 import { readToolAnswer, stripToolAnswerMarker } from '../utils/toolAnswer';
 
@@ -153,44 +153,20 @@ function attachMarkdownLinkHandlers(root: HTMLElement): void {
 }
 
 function attachCodeBlockHandlers(root: HTMLElement): void {
-  const slots = root.querySelectorAll<HTMLElement>('.chat-code-copy-slot:not([data-bound])');
-  for (const slot of slots) {
-    const doc = slot.ownerDocument;
-    const copyLabel = getString('chat-copy-text');
-    const copiedLabel = getString('chat-selection-copy-copied');
-    const button = ztoolkit.UI.createElement(doc, 'button', {
-      namespace: 'html',
-      classList: ['chat-code-copy'],
-      properties: { type: 'button', title: copyLabel },
-      attributes: { 'aria-label': copyLabel, 'data-zaibar-copy-ignore': 'true' },
-    }) as HTMLButtonElement;
-    const renderIcon = (iconMarkup: string) => {
-      const icon = ztoolkit.UI.createElement(doc, 'span', IconView({ iconMarkup, sizeRem: 0.9, extraClasses: ['chat-code-copy-icon'] }));
-      button.replaceChildren(icon);
-    };
-    renderIcon(Icons.Copy);
-    slot.appendChild(button);
-    slot.setAttribute('data-bound', '1');
-    let feedbackVersion = 0;
-
-    button.addEventListener('click', (event) => {
-      event.stopPropagation();
-      const code = button.closest('.chat-code-block')?.querySelector('pre code')?.textContent?.replace(/\n$/, '') ?? '';
-      new ztoolkit.Clipboard().addText(code, 'text/plain').copy();
-
-      renderIcon(Icons.Check);
-      button.title = copiedLabel;
-      button.setAttribute('aria-label', copiedLabel);
-      button.classList.add('is-copied');
-      const currentFeedbackVersion = ++feedbackVersion;
-      button.ownerDocument.defaultView?.setTimeout(() => {
-        if (!button.isConnected || currentFeedbackVersion !== feedbackVersion) return;
-        renderIcon(Icons.Copy);
-        button.title = copyLabel;
-        button.setAttribute('aria-label', copyLabel);
-        button.classList.remove('is-copied');
-      }, 1600);
-    });
+  for (const slot of root.querySelectorAll<HTMLElement>('.chat-code-header:not([data-bound])')) {
+    slot.dataset.bound = '1';
+    ownChatView(
+      slot,
+      getChatUI(slot.ownerDocument).codeHeader(slot, {
+        ...windowServices,
+        language: slot.dataset.language || 'text',
+        copy() {
+          const code = slot.closest('.chat-code-block')?.querySelector('pre code')?.textContent?.replace(/\n$/, '') ?? '';
+          new ztoolkit.Clipboard().addText(code, 'text/plain').copy();
+          return true;
+        },
+      })
+    );
   }
 }
 
@@ -210,194 +186,22 @@ async function resolveLineToPage(itemId: number, line: number): Promise<number |
   }
 }
 
-/**
- * Lazily render a fade-in metadata tooltip on hover. The tooltip is built
- * on first mouseenter (so we don't pay the cost for every citation when
- * streaming) and removed on mouseleave. Position is fixed-viewport
- * anchored above/below the pill with horizontal flip if it would overflow.
- *
- * Styles are applied inline because the sidebar chat lives inside a Shadow
- * DOM whose CSS does not leak to `doc.body`, where the tooltip is appended.
- * Read the active skin tokens from the citation before leaving the shadow root.
- */
+// Delay metadata access and view creation until a citation is hovered.
 function attachCitationTooltip(span: HTMLElement): void {
-  const doc = span.ownerDocument!;
-  const skinToken = (name: string, fallback: string): string => doc.defaultView?.getComputedStyle(span)?.getPropertyValue(name).trim() || fallback;
-  let tooltip: HTMLElement | null = null;
-  let showTimer: number | undefined;
-  let hideTimer: number | undefined;
-
-  const applyBaseStyles = (tip: HTMLElement, dark: boolean) => {
-    tip.style.position = 'fixed';
-    tip.style.zIndex = '2147483647';
-    tip.style.maxWidth = '360px';
-    tip.style.minWidth = '200px';
-    tip.style.padding = '8px 10px';
-    tip.style.borderRadius = skinToken('--small-radius', '8px');
-    tip.style.boxShadow = skinToken('--shadow', dark ? '0 4px 16px rgba(0,0,0,0.5)' : '0 4px 16px rgba(0,0,0,0.18)');
-    tip.style.border = `1px solid ${skinToken('--line', dark ? 'rgba(255,255,255,0.1)' : '#e5e7eb')}`;
-    tip.style.backgroundColor = skinToken('--surface', dark ? 'rgba(45,45,48,0.98)' : '#ffffff');
-    tip.style.color = skinToken('--text', dark ? '#f3f4f6' : '#1f2937');
-    tip.style.fontFamily = skinToken('--font', 'inherit');
-    tip.style.fontSize = '12px';
-    tip.style.lineHeight = '1.45';
-    tip.style.fontWeight = '400';
-    tip.style.fontStyle = 'normal';
-    tip.style.whiteSpace = 'normal';
-    tip.style.wordBreak = 'break-word';
-    tip.style.pointerEvents = 'none';
-    tip.style.opacity = '0';
-    tip.style.transition = 'opacity 160ms ease-out';
-  };
-
-  const buildTooltip = (): HTMLElement | null => {
-    const itemId = parseInt(span.getAttribute('data-item-id') || '', 10);
-    const page = span.getAttribute('data-page');
-    const rangeText = span.getAttribute('data-page-range');
-    const line = span.getAttribute('data-line');
-    const lineRangeText = span.getAttribute('data-line-range');
-    const info = buildCitationMetadata(itemId);
-    const dark = doc.defaultView?.matchMedia('(prefers-color-scheme: dark)')?.matches ?? false;
-    const secondary = skinToken('--muted', dark ? '#cbd5e1' : '#6b7280');
-    const tertiary = skinToken('--faint', dark ? '#9ca3af' : '#4b5563');
-
-    const tip = doc.createElement('div');
-    applyBaseStyles(tip, dark);
-
-    // Header cards already display the full title prominently - skip the
-    // title row in the tooltip so it shows only the supplementary info
-    // (journal, authors, page) the user doesn't already see.
-    const isHeader = span.classList.contains('zaibar-cite-header');
-
-    if (info.title && !isHeader) {
-      const titleEl = doc.createElement('div');
-      titleEl.textContent = info.title;
-      titleEl.style.fontWeight = '600';
-      titleEl.style.marginBottom = '4px';
-      tip.appendChild(titleEl);
-    }
-    if (info.journal) {
-      const journalEl = doc.createElement('div');
-      journalEl.textContent = info.journal;
-      journalEl.style.fontStyle = 'italic';
-      journalEl.style.color = secondary;
-      journalEl.style.marginBottom = '4px';
-      tip.appendChild(journalEl);
-    }
-    if (info.authors) {
-      const authorsEl = doc.createElement('div');
-      authorsEl.textContent = info.authors;
-      authorsEl.style.color = tertiary;
-      tip.appendChild(authorsEl);
-    }
-    if (page) {
-      const pageEl = doc.createElement('div');
-      // Range (e.g. "5-12") shows "p.5-12"; single page shows "p.<page>".
-      // Single `p.` prefix for both - the range conveys multipage on its own.
-      pageEl.textContent = rangeText ? `p.${rangeText}` : `p.${page}`;
-      pageEl.style.marginTop = '4px';
-      pageEl.style.color = secondary;
-      pageEl.style.fontSize = '11px';
-      tip.appendChild(pageEl);
-    }
-    if (line) {
-      const lineEl = doc.createElement('div');
-      lineEl.textContent = lineRangeText ? `L.${lineRangeText}` : `L.${line}`;
-      lineEl.style.marginTop = '4px';
-      lineEl.style.color = secondary;
-      lineEl.style.fontSize = '11px';
-      tip.appendChild(lineEl);
-    }
-
-    // Nothing meaningful to show - caller will skip rendering.
-    if (!tip.children.length) return null;
-
-    return tip;
-  };
-
-  const positionTooltip = (tip: HTMLElement) => {
-    const spanRect = span.getBoundingClientRect();
-    const view = doc.defaultView;
-    const vw = view?.innerWidth ?? spanRect.right + 200;
-    const vh = view?.innerHeight ?? 800;
-    const GAP = 6;
-    const isHeader = span.classList.contains('zaibar-cite-header');
-
-    // Header cards prefer below (so the tooltip extends section-info
-    // downward, not over the previous paragraph). Inline pills prefer above
-    // (so the tooltip doesn't cover the next line of text the user is
-    // reading). Either preference flips when near the corresponding edge.
-    let placeBelow = isHeader;
-    if (placeBelow && spanRect.bottom > vh - 160) placeBelow = false;
-    else if (!placeBelow && spanRect.top < 120) placeBelow = true;
-
-    // Anchor: centered horizontally on the span.
-    tip.style.left = `${spanRect.left + spanRect.width / 2}px`;
-    if (placeBelow) {
-      tip.style.top = `${spanRect.bottom + GAP}px`;
-      tip.style.transform = 'translateX(-50%) translateY(0)';
-    } else {
-      tip.style.top = `${spanRect.top - GAP}px`;
-      tip.style.transform = 'translateX(-50%) translateY(-100%)';
-    }
-
-    // Horizontal flip / clamp if the centered tooltip would overflow.
-    const tipRect = tip.getBoundingClientRect();
-    const verticalOnly = placeBelow ? 'translateY(0)' : 'translateY(-100%)';
-    if (tipRect.left < 8) {
-      tip.style.left = `${Math.max(8, spanRect.left)}px`;
-      tip.style.transform = verticalOnly;
-    } else if (tipRect.right > vw - 8) {
-      tip.style.left = `${Math.min(vw - 8, spanRect.right)}px`;
-      tip.style.transform = `${verticalOnly} translateX(-100%)`;
-    }
-  };
-
-  const show = () => {
-    if (hideTimer !== undefined) {
-      doc.defaultView?.clearTimeout(hideTimer);
-      hideTimer = undefined;
-    }
-    if (showTimer !== undefined) return;
-    showTimer = doc.defaultView?.setTimeout(() => {
-      showTimer = undefined;
-      if (tooltip) return;
-      const built = buildTooltip();
-      if (!built) return;
-      tooltip = built;
-      // Mount on the pill itself. position:fixed takes the tooltip out of
-      // flow, so the pill's inline-flex layout and overflow:hidden
-      // (text-ellipsis) are unaffected, and the tooltip is not clipped by
-      // them. This also keeps the tooltip in the same document context as
-      // the span, avoiding the XUL-document (no <body>) problem.
-      span.appendChild(tooltip);
-      positionTooltip(tooltip);
-      // Trigger fade-in on the next frame.
-      doc.defaultView?.requestAnimationFrame(() => {
-        if (!tooltip) return;
-        tooltip.style.opacity = '1';
-      });
-    }, 180);
-  };
-
-  const hide = () => {
-    if (showTimer !== undefined) {
-      doc.defaultView?.clearTimeout(showTimer);
-      showTimer = undefined;
-    }
-    if (!tooltip) return;
-    const el = tooltip;
-    tooltip = null;
-    el.style.opacity = '0';
-    hideTimer = doc.defaultView?.setTimeout(() => {
-      el.remove();
-    }, 180);
-  };
-
-  span.addEventListener('mouseenter', show);
-  span.addEventListener('mouseleave', hide);
-  // Hide when the user clicks (the reader will open, the pill may scroll away).
-  span.addEventListener('click', hide);
+  const doc = span.ownerDocument;
+  span.addEventListener('mouseenter', () => {
+    releaseChatView(span);
+    ensureSkinStyles(doc);
+    ownChatView(
+      span,
+      getChatUI(doc).citation(doc.body ?? doc.documentElement, {
+        source: span,
+        metadata: () => buildCitationMetadata(Number(span.dataset.itemId)),
+        skin: registerChatSkinRoot,
+        close: () => releaseChatView(span),
+      })
+    );
+  });
 }
 
 interface CitationMetadata {
@@ -409,6 +213,7 @@ interface CitationMetadata {
 function buildCitationMetadata(itemId: number): CitationMetadata {
   const empty = { title: '', journal: '', authors: '' };
   try {
+    if (!Number.isFinite(itemId)) return empty;
     const item = Zotero.Items.get(itemId);
     if (!item) return empty;
     const meta = metadataItem(item);
@@ -459,19 +264,7 @@ export function onLLMStreamStartV2(session: Session) {
 
   // Disable the Retry button on the previous assistant bubble - once a new
   // turn starts, prior replies are no longer retryable. Only the latest is.
-  const prevPop = session.lastAssistantPop;
-  if (prevPop && prevPop.isConnected) {
-    const prevRetry = prevPop.querySelector('.retry-action') as HTMLButtonElement | null;
-    if (prevRetry) {
-      prevRetry.disabled = true;
-      prevRetry.style.opacity = '0.4';
-      // HTML `disabled` only blocks clicks, not CSS :hover - so the
-      // hover:border/bg/text + transition-all from BUTTON_VARIANTS.action
-      // would still animate on mouseover. pointer-events:none stops the
-      // button from receiving hover at all, keeping the dimmed state static.
-      prevRetry.style.pointerEvents = 'none';
-    }
-  }
+  if (session.lastAssistantPop?.isConnected) disableChatRetry(session.lastAssistantPop);
 
   const pop = ChatBox({
     doc,
@@ -489,14 +282,6 @@ export function onLLMStreamStartV2(session: Session) {
   // for removal on retry).
   session.lastAssistantPop = pop;
   maybeAutoScroll(session);
-}
-
-function removeThinkingPlaceholder(chatMessage: HTMLElement): void {
-  for (const placeholder of chatMessage.querySelectorAll('.zaibar-thinking-placeholder')) {
-    const content = placeholder.parentElement;
-    placeholder.remove();
-    if (content?.classList.contains('chat-message-content') && !content.innerHTML.trim()) content.remove();
-  }
 }
 
 export async function onLLMStreamUpdateV2(data: {
@@ -546,6 +331,7 @@ export async function onLLMStreamUpdateV2(data: {
     (data.isCurrent && !data.isCurrent())
   )
     return;
+  if (!prevLen) beginChatOutput(pop);
   updateMarkdownContent(chatMessage, html, attachMarkdownHandlers);
   answerSegmentMarkdown.set(chatMessage, renderedText);
   chatMessage.classList.toggle('chat-tool-commentary', !!data.isToolCommentary);
@@ -722,19 +508,11 @@ export function onLLMStreamEndV2(session: Session, usage?: TokenUsage, aborted?:
     const assistantContent = (pop as HTMLElement).dataset.markdown || '';
     const chatMessage = pop.querySelector('.chat-message') as HTMLElement | null;
     if (chatMessage) {
-      const hadPlaceholder = !!chatMessage.querySelector('.zaibar-thinking-placeholder');
-      removeThinkingPlaceholder(chatMessage);
       onReasoningEndV2(session, aborted);
       foldToolActivity(chatMessage, pop as HTMLElement);
-      if (aborted && hadPlaceholder) {
-        const status = pop.ownerDocument!.createElement('div');
-        status.classList.add('chat-message-content');
-        status.textContent = getString('thinking-card-stopped');
-        chatMessage.appendChild(status);
-      }
     }
+    finishChatMessage(pop, normalizeUsage(usage), { aborted });
     captureAssistantPreviewSnapshot(pop as HTMLElement);
-    finishChatMessage(pop, normalizeUsage(usage));
     maybeAutoScroll(session);
 
     // Auto-copy to clipboard if flag is set
@@ -822,17 +600,12 @@ export function onLLMStreamErrorV2(data: { session: Session; error: string }) {
   }
 
   if (pop) {
-    finishChatMessage(pop);
     const chatMessage = pop.querySelector<HTMLElement>('.chat-message');
     if (chatMessage) {
-      removeThinkingPlaceholder(chatMessage);
       endTextSegment(data.session);
-      const error = chatMessage.ownerDocument.createElement('div');
-      error.classList.add('chat-message-content', 'ai-bar-error-text');
-      error.textContent = data.error;
-      chatMessage.appendChild(error);
       foldToolActivity(chatMessage, pop as HTMLElement);
     }
+    finishChatMessage(pop, undefined, { error: data.error });
     captureAssistantPreviewSnapshot(pop as HTMLElement);
     maybeAutoScroll(data.session);
   }
@@ -979,7 +752,7 @@ export function onToolCallStartV2(session: Session, toolCall: any) {
   if (!pop) return;
   const chatMessage = pop.querySelector('.chat-message') as HTMLElement | null;
   if (!chatMessage) return;
-  removeThinkingPlaceholder(chatMessage);
+  beginChatOutput(pop);
   endTextSegment(session);
 
   const box = ToolCallBox({
@@ -1163,8 +936,7 @@ export function onTranslationResultV2(session: Session, output: TranslationResul
       void renderMarkdown(output.translatedText, session.itemId).then((html) => {
         if (!markdownEl.isConnected) return;
         markdownEl.classList.remove('whitespace-pre-wrap');
-        markdownEl.innerHTML = html;
-        attachMarkdownHandlers(markdownEl);
+        updateMarkdownContent(markdownEl, html, attachMarkdownHandlers);
         maybeAutoScroll(session);
       });
     }
@@ -1178,7 +950,11 @@ export function onTranslationPartialV2(session: Session, output: Partial<Transla
   if (!pop || !chatMessage) return;
   if (!output.textType && !output.translatedText) return;
 
-  for (const content of chatMessage.querySelectorAll('.chat-message-content')) content.remove();
+  beginChatOutput(pop);
+  for (const content of chatMessage.querySelectorAll('.chat-message-content')) {
+    releaseChatTree(content);
+    content.remove();
+  }
   const existing = chatMessage.querySelector<HTMLElement>('.translate-result:not(.chat-tool-translation)');
   const view = existing && translations.get(existing);
   if (view) view.update(translationData(output));
@@ -1192,7 +968,7 @@ export function clearTranslationPreviewV2(session: Session): void {
   const chatMessage = pop?.querySelector('.chat-message') as HTMLElement | null;
   if (!chatMessage) return;
   for (const card of chatMessage.querySelectorAll('.translate-result:not(.chat-tool-translation)')) {
-    releaseChatView(card);
+    releaseChatTree(card);
     card.remove();
   }
 }
@@ -1203,7 +979,7 @@ export function onReasoningStartV2(session: Session) {
   if (!pop) return;
   const chatMessage = pop.querySelector('.chat-message') as HTMLElement | null;
   if (!chatMessage) return;
-  removeThinkingPlaceholder(chatMessage);
+  beginChatOutput(pop);
 
   const doc = pop.ownerDocument!;
   const summary = getString('thinking-card-title');
@@ -1417,7 +1193,7 @@ export async function consumeAgentStream(
           }
           if (firstText) {
             firstText = false;
-            if (currentTextSegment) currentTextSegment.innerHTML = '';
+            beginChatOutput(pop);
           }
           if (!currentTextSegment) ensureTextSegment();
           if (!textBuffer && fullMarkdownBuffer && part.text) fullMarkdownBuffer += '\n\n';
@@ -1586,7 +1362,7 @@ export function onAgentAskUser(session: Session, payload: AskUserPayload) {
   }
 
   const doc = pop.ownerDocument!;
-  removeThinkingPlaceholder(chatMessage);
+  beginChatOutput(pop);
   endTextSegment(session);
   const pending = session.pending;
   const signal = pending.abortController?.signal;

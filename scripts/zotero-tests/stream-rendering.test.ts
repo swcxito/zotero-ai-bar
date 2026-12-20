@@ -43,8 +43,7 @@ describe('API text streaming in isolated Zotero', function () {
     session = new Session('stream-render-test', { kind: 'translation' });
     wrapper = doc.createElement('div');
     wrapper.dataset.sessionId = session.id;
-    pop = doc.createElement('div');
-    pop.innerHTML = '<div class="chat-message"><div class="chat-message-content"></div></div>';
+    pop = ChatBox({ doc, response: 'streaming' });
     wrapper.appendChild(pop);
     doc.documentElement.appendChild(wrapper);
     session.pending = { messagePop: pop, currentTextSegment: pop.querySelector('.chat-message-content'), isAgentMode: true };
@@ -648,13 +647,12 @@ describe('API text streaming in isolated Zotero', function () {
   });
 
   it('clears the thinking placeholder and restores input when stopped before any output', function () {
-    const placeholder = pop.ownerDocument!.createElement('div');
-    placeholder.classList.add('zaibar-thinking-placeholder');
-    pop.querySelector('.chat-message-content')!.appendChild(placeholder);
+    assert.isOk(pop.querySelector('.zaibar-thinking-placeholder'));
     const states: boolean[] = [];
     (wrapper as any)._inputAreaAPI = { setStreaming: (_id: string, streaming: boolean) => states.push(streaming) };
     onLLMStreamEndV2(session, undefined, true);
     assert.isNull(pop.querySelector('.zaibar-thinking-placeholder'));
+    assert.include(pop.textContent, getString('thinking-card-stopped'));
     assert.deepEqual(states, [false]);
     assert.isEmpty(session.pending);
   });
