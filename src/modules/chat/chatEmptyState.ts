@@ -1,6 +1,5 @@
-import { getChatUI, chatContentUrl } from '../../runtime/chatRuntime';
-import type { Poem } from '../../ui/chat/contract';
-import { getString } from '../../utils/locale';
+import { chatContentUrl } from '../../runtime/chatRuntime';
+import type { EmptyConfig, Poem } from '../../ui/chat/contract';
 import { getPref, setPref } from '../../utils/prefs';
 import type { Session } from '../chatManager';
 
@@ -205,41 +204,45 @@ function requestPoem(key: string, clicked: boolean, kind: Session['kind']): void
 
 const mounted = new WeakMap<HTMLElement, EmptySession>();
 
-export function mountChatEmptyState(doc: Document, container: HTMLElement, shell: HTMLElement): () => void {
-  const root = doc.createElement('div');
-  const binding: EmptySession = { key: '', refresh: () => view.refresh() };
+export function createChatEmptyBinding(): {
+  props: EmptyConfig;
+  bind: (container: HTMLElement, refresh: () => void) => () => void;
+} {
+  let refreshFn: (() => void) | undefined;
+  const binding: EmptySession = { key: '', refresh: () => refreshFn?.() };
   const showPoem = () => isChineseLocale() && getPref('chat.showPoem') === true;
-  const view = getChatUI(doc).mountEmpty(root, {
-    t: getString,
-    container,
-    cursor: chatContentUrl + 'icons/favicon.svg',
-    launch: (url) => Zotero.launchURL(url),
-    read() {
-      const { session, key } = binding;
-      if (!session || session.id === '__skin-preview__') return;
-      const state = poems.get(key);
-      return {
-        key,
-        hasTurns: !!session.persistedTurns.length,
-        showPoem: showPoem(),
-        poem: state?.poem,
-        pending: !!state?.pending,
-        revision: state?.revision ?? 0,
-        clicked: !!state?.lastRequestClicked,
+  return {
+    props: {
+      cursor: chatContentUrl + 'icons/favicon.svg',
+      launch: (url) => Zotero.launchURL(url),
+      read() {
+        const { session, key } = binding;
+        if (!session || session.id === '__skin-preview__') return;
+        const state = poems.get(key);
+        return {
+          key,
+          hasTurns: !!session.persistedTurns.length,
+          showPoem: showPoem(),
+          poem: state?.poem,
+          pending: !!state?.pending,
+          revision: state?.revision ?? 0,
+          clicked: !!state?.lastRequestClicked,
+        };
+      },
+      next(manual) {
+        if (binding.session && showPoem()) requestPoem(binding.key, manual, binding.session.kind);
+      },
+    },
+    bind(container: HTMLElement, refresh: () => void) {
+      refreshFn = refresh;
+      views.add(binding);
+      mounted.set(container, binding);
+      return () => {
+        refreshFn = undefined;
+        views.delete(binding);
+        mounted.delete(container);
       };
     },
-    next(manual) {
-      if (binding.session && showPoem()) requestPoem(binding.key, manual, binding.session.kind);
-    },
-  });
-  shell.appendChild(root);
-  views.add(binding);
-  mounted.set(container, binding);
-  return () => {
-    views.delete(binding);
-    mounted.delete(container);
-    view.destroy();
-    root.remove();
   };
 }
 export function syncChatEmptyState(session: Session, container: HTMLElement) {

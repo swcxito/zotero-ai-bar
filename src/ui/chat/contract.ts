@@ -76,13 +76,14 @@ export interface WorkspaceView {
   show: (mode: WorkspaceMode, layout: () => void, done: () => void) => void;
   destroy: () => void;
 }
-export type SessionPageProps = Omit<NavigatorProps, 'shell' | 'messageContainer'> & { sidebar: boolean };
+export type EmptyConfig = Omit<EmptyProps, 't' | 'container'>;
+export type SessionPageProps = Omit<NavigatorProps, 'shell' | 'messageContainer'> & { sidebar: boolean; empty?: EmptyConfig };
 export interface ChatUI {
   workspace: (target: HTMLElement, sidebar: boolean) => WorkspaceView;
   sessionPage: (
     target: HTMLElement | ShadowRoot,
     props: SessionPageProps
-  ) => { shell: HTMLElement; messageContainer: HTMLElement; destroy: () => void };
+  ) => { shell: HTMLElement; messageContainer: HTMLElement; refreshEmpty: () => void; destroy: () => void };
   capture: (target: HTMLElement, props: CaptureProps) => () => void;
   selection: (target: HTMLElement, props: SelectionProps) => { contains: (node: Node) => boolean; dismiss: () => void; destroy: () => void };
   citation: (target: HTMLElement, props: CitationProps) => () => void;
@@ -107,7 +108,6 @@ export interface ChatUI {
   translation: Render<TranslationData>;
 
   mountHistory: MountHistory;
-  mountEmpty: (target: HTMLElement, props: EmptyProps) => { refresh: () => void; destroy: () => void };
   mountMessage: (target: HTMLElement, props: MessageProps) => MessageView;
   mountComposer: (target: HTMLElement, props: ComposerProps) => ComposerView;
 }

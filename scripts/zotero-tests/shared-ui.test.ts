@@ -150,10 +150,11 @@ describe('shared UI behavior in isolated Zotero', function () {
       const button = shell.querySelector<HTMLButtonElement>('.zaibar-window-history-button')!;
       const newButton = shell.querySelector<HTMLButtonElement>('.zaibar-window-new-chat')!;
       button.style.setProperty('background', 'rgb(32, 40, 50)', 'important');
+      button.style.color = 'rgb(12, 34, 56)';
       const icon = button.querySelector('img')!;
       assert.equal(icon.namespaceURI, 'http://www.w3.org/1999/xhtml');
       assert.include(icon.src, 'chat-history.svg');
-      assert.equal(icon.style.getPropertyValue('fill').toLowerCase(), 'currentcolor');
+      assert.equal(doc.defaultView!.getComputedStyle(icon).fill, 'rgb(12, 34, 56)');
       updateChatHeaderActions(tabs, false, true);
       assert.equal(button.style.display, 'none');
       assert.isTrue(newButton.disabled);

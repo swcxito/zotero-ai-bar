@@ -8,7 +8,6 @@ import Translation from './Translation.svelte';
 import { flushSync } from 'svelte';
 import { renderer, mountWindow } from '../shared/mountWindow';
 import type { ChatUI } from './contract';
-import EmptyState from './EmptyState.svelte';
 import HistoryPanel from './HistoryPanel.svelte';
 import Composer from './Composer.svelte';
 import Message from './Message.svelte';
@@ -27,7 +26,7 @@ export const chatUI: ChatUI = {
   },
   sessionPage(target, props) {
     const { app, destroy } = mountWindow(ChatSessionPage, props, target);
-    return { ...app.elements(), destroy };
+    return { ...app.elements(), refreshEmpty: app.refreshEmpty, destroy };
   },
   capture: (target, props) => mountWindow(CaptureOverlay, props, target).destroy,
   selection(target, props) {
@@ -55,10 +54,6 @@ export const chatUI: ChatUI = {
   ask: renderer(AskUser),
   translation: renderer(Translation),
 
-  mountEmpty(target, props) {
-    const { app, destroy } = mountWindow(EmptyState, { ...props, root: target }, target);
-    return { refresh: app.refresh, destroy };
-  },
   mountHistory(target, props) {
     const { destroy } = mountWindow(HistoryPanel, props, target);
     return { destroy };

@@ -122,22 +122,16 @@ export function getReaderSourceLabel(reader?: _ZoteroTypes.ReaderInstance<'pdf' 
  **/
 export function registerAIBarStyleSheet(win: _ZoteroTypes.MainWindow) {
   const doc = win.document;
-  const styles = ztoolkit.UI.createElement(doc, 'link', {
-    properties: {
-      type: 'text/css',
-      rel: 'stylesheet',
-      href: `chrome://${addon.data.config.addonRef}/content/zoteroAIBar.css`,
-    },
-  });
-  doc.documentElement?.appendChild(styles);
-  const skinStyles = ztoolkit.UI.createElement(doc, 'link', {
-    properties: {
-      type: 'text/css',
-      rel: 'stylesheet',
-      href: `chrome://${addon.data.config.addonRef}/content/styles/skins.css`,
-    },
-  });
-  doc.documentElement?.appendChild(skinStyles);
+  for (const path of ['zoteroAIBar.css', 'scripts/chat.css', 'styles/skins.css']) {
+    const link = ztoolkit.UI.createElement(doc, 'link', {
+      properties: {
+        type: 'text/css',
+        rel: 'stylesheet',
+        href: `chrome://${addon.data.config.addonRef}/content/${path}`,
+      },
+    });
+    doc.documentElement?.appendChild(link);
+  }
 }
 
 /**
@@ -348,25 +342,18 @@ async function sendStructuredTranslation(
 
 function renderAIBar(doc: Document, reader: _ZoteroTypes.ReaderInstance<'pdf' | 'epub' | 'snapshot'>): DocumentFragment {
   // ── Insert styles ────────────────
-  if (!doc.querySelector(`link[href="chrome://${addon.data.config.addonRef}/content/zoteroAIBar.css"]`)) {
-    const styles = ztoolkit.UI.createElement(doc, 'link', {
-      properties: {
-        type: 'text/css',
-        rel: 'stylesheet',
-        href: `chrome://${addon.data.config.addonRef}/content/zoteroAIBar.css`,
-      },
-    });
-    doc.head?.appendChild(styles);
-  }
-  if (!doc.querySelector(`link[href="chrome://${addon.data.config.addonRef}/content/styles/skins.css"]`)) {
-    const skinStyles = ztoolkit.UI.createElement(doc, 'link', {
-      properties: {
-        type: 'text/css',
-        rel: 'stylesheet',
-        href: `chrome://${addon.data.config.addonRef}/content/styles/skins.css`,
-      },
-    });
-    doc.head?.appendChild(skinStyles);
+  for (const path of ['zoteroAIBar.css', 'scripts/chat.css', 'styles/skins.css']) {
+    const href = `chrome://${addon.data.config.addonRef}/content/${path}`;
+    if (!doc.querySelector(`link[href="${href}"]`)) {
+      const link = ztoolkit.UI.createElement(doc, 'link', {
+        properties: {
+          type: 'text/css',
+          rel: 'stylesheet',
+          href,
+        },
+      });
+      doc.head?.appendChild(link);
+    }
   }
 
   async function handleAction(input: string) {

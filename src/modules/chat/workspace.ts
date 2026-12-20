@@ -13,7 +13,7 @@ import { renderMarkdown } from '../../utils/markdown';
 import { attachMarkdownHandlers, createSkinPreview, renderPersistedTranscript } from '../chatUI';
 import { createChatHistoryController, workspaceSession, workspaceInputContext } from '../chatViewController';
 import { GLOBAL_AGENT_SESSION_ID, subscribeChatWorkspace, type ChatWorkspaceHost } from '../chatWorkspace';
-import { mountChatEmptyState, syncChatEmptyState } from './chatEmptyState';
+import { createChatEmptyBinding, syncChatEmptyState } from './chatEmptyState';
 import { mountChatHeader, updateChatHeaderActions, refreshChatHeader, disposeChatHeader } from './chatHeader';
 import { InputArea, type InputAreaAPI } from './inputArea';
 import { watchChatMessages } from './messages';
@@ -21,7 +21,7 @@ import { watchChatMessages } from './messages';
 function sidebarRoot(host: HTMLElement) {
   registerChatSkinRoot(host);
   const root = host.attachShadow({ mode: 'open' });
-  for (const path of ['styles/katex.min.css', 'styles/atom-one.css', 'app.css', 'zoteroAIBar.css', 'styles/skins.css']) {
+  for (const path of ['styles/katex.min.css', 'styles/atom-one.css', 'app.css', 'zoteroAIBar.css', 'scripts/chat.css', 'styles/skins.css']) {
     const link = host.ownerDocument.createElement('link');
     link.rel = 'stylesheet';
     link.href = chatContentUrl + path;
@@ -84,11 +84,13 @@ export function mountChatWorkspace(root: HTMLElement, host: ChatWorkspaceHost, l
     const page = workspace.select(id);
     if (!pages.has(id)) {
       const target = sidebar ? sidebarRoot(page.querySelector<HTMLElement>('#ai-bar-chat-root')!) : page;
+      const empty = createChatEmptyBinding();
       const view = ui.sessionPage(target, {
         sidebar,
         t: getString,
         translationLabel: (text) => getString('chat-turn-navigator-translation', { args: { text } }),
         turnLabel: (index) => getString('chat-turn-navigator-turn-label', { args: { index: index + 1 } }),
+        empty: empty.props,
       });
       const { shell, messageContainer } = view;
       registerChatSkinRoot(shell);
@@ -96,7 +98,7 @@ export function mountChatWorkspace(root: HTMLElement, host: ChatWorkspaceHost, l
       applyChatFontSize(messageContainer);
       const releaseSelection = registerChatSelectionCopyContainer(messageContainer);
       const releaseMessages = watchChatMessages(messageContainer);
-      const releaseEmpty = mountChatEmptyState(doc, messageContainer, shell);
+      const releaseEmpty = empty.bind(messageContainer, view.refreshEmpty);
       pages.set(id, page);
       ownChatView(page, () => {
         releaseSelection();

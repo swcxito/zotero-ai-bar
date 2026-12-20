@@ -7,85 +7,8 @@
     <link href="chrome://__addonRef__/content/styles/atom-one.css" rel="stylesheet" />
     <link href="chrome://__addonRef__/content/app.css" rel="stylesheet" />
     <link href="chrome://__addonRef__/content/zoteroAIBar.css" rel="stylesheet" />
+    <link href="chrome://__addonRef__/content/scripts/chat.css" rel="stylesheet" />
     <link href="chrome://__addonRef__/content/styles/skins.css" rel="stylesheet" />
-    <style>
-      .zaibar-window-header {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        min-height: 34px;
-        border-bottom: 1px solid rgba(127, 127, 127, 0.25);
-        padding-bottom: 5px;
-      }
-      .zaibar-window-tabs {
-        display: flex;
-        align-items: center;
-        gap: 3px;
-        min-width: 0;
-        flex: 1;
-      }
-      .zaibar-window-tab {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        min-width: 0;
-        max-width: 220px;
-        height: 29px;
-        padding: 4px 8px;
-        border: 0;
-        border-radius: 7px;
-        background: transparent;
-        color: inherit;
-        cursor: pointer;
-        opacity: 0.72;
-      }
-      .zaibar-window-tab[data-active='true'] {
-        background: rgba(127, 127, 127, 0.18);
-        opacity: 1;
-      }
-      .zaibar-window-tab:disabled {
-        cursor: default;
-        opacity: 0.35;
-      }
-      .zaibar-window-tab-icon {
-        display: inline-flex;
-        flex: 0 0 auto;
-      }
-      .zaibar-window-tab-label {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      .zaibar-window-tab-close {
-        padding-left: 2px;
-        font-size: 15px;
-        line-height: 1;
-      }
-      .zaibar-window-clear {
-        display: inline-flex;
-        flex: 0 0 auto;
-        align-items: center;
-        justify-content: center;
-        width: 28px;
-        height: 28px;
-        margin: 0;
-        padding: 5px;
-        border: 0;
-        border-radius: 6px;
-        background: transparent;
-        color: inherit;
-        cursor: pointer;
-        opacity: 0.7;
-      }
-      .zaibar-window-clear:hover {
-        background: rgba(127, 127, 127, 0.16);
-        opacity: 1;
-      }
-      .zaibar-window-clear:disabled {
-        cursor: default;
-        opacity: 0.4;
-      }
-    </style>
     <script>
       window.addEventListener('load', () => {
         window.arguments[0].onBodyLoaded(window);

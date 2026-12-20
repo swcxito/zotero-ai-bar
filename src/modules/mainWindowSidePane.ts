@@ -126,6 +126,9 @@ export function registerChatToolbarButton(win: _ZoteroTypes.MainWindow): void {
     style.id = TOOLBAR_STYLE_ID;
     style.textContent = `
 #${TOOLBAR_BTN_ID} {
+  -moz-context-properties: fill, stroke;
+  fill: currentColor;
+  stroke: currentColor;
   background-image: url("chrome://${config.addonRef}/content/icons/favicon.svg");
   background-repeat: no-repeat;
   background-position: center;
@@ -206,53 +209,10 @@ export function registerMainWindowSidePane(win: _ZoteroTypes.MainWindow): void {
 
   const createXUL = (tag: string) => (doc as any).createXULElement(tag) as XULElement;
 
-  // Pane-scoped stylesheet (auto-removed with the pane on unregister):
-  // - `fill/stroke: currentColor` feeds Zotero's context-fill icons so they
-  //   follow --fill-secondary in dark mode (Zotero's global toolbarbutton
-  //   rule supplies `-moz-context-properties` + `color`, but not `fill`).
-  // - Icons are set via background-image (like Zotero's svgicon mixin) so
-  //   they scale to the button box; the `image` attribute can't scale.
+  // Splitter stylesheet (auto-removed with the pane on unregister).
+  // Workspace header, tabs, and action button styles live in Header.svelte & ChatWorkspace.svelte.
   const styleEl = doc.createElement('style');
   styleEl.textContent = `
-#${PANE_ID} toolbarbutton,
-#${PANE_ID} .zaibar-sidepane-btn,
-#${TOOLBAR_BTN_ID} {
-  -moz-context-properties: fill, stroke;
-  fill: currentColor;
-  stroke: currentColor;
-}
-#${PANE_ID} .zaibar-sidepane-logo {
-  width: 16px;
-  height: 16px;
-  margin-inline-end: 6px;
-  background: url("chrome://${config.addonRef}/content/icons/favicon.svg") no-repeat center / contain;
-}
-#${PANE_ID} .zaibar-sidepane-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  width: 22px;
-  height: 22px;
-  margin: 0;
-  padding: 3px;
-  border: 0;
-  border-radius: 5px;
-  box-sizing: border-box;
-  background-color: transparent;
-  color: var(--fill-secondary, currentColor);
-  cursor: pointer;
-  background-repeat: no-repeat;
-  background-position: center;
-  background-size: 16px;
-}
-#${PANE_ID} button.zaibar-sidepane-btn:hover {
-  background-color: var(--material-button-hover, rgba(127, 127, 127, .14));
-}
-#${PANE_ID} button.zaibar-sidepane-btn:disabled {
-  cursor: default;
-  opacity: .45;
-}
 #${SPLITTER_ID} {
   width: 5px;
   min-width: 5px;
@@ -265,57 +225,6 @@ export function registerMainWindowSidePane(win: _ZoteroTypes.MainWindow): void {
 #${SPLITTER_ID}:hover,
 #${SPLITTER_ID}[data-dragging="true"] {
   background: var(--color-accent-blue, rgba(60, 130, 220, .55));
-}
-#${PANE_ID} .zaibar-sidepane-btn-clear {
-  background-image: url("chrome://zotero/skin/16/universal/empty-trash.svg");
-}
-#${PANE_ID} .zaibar-sidepane-btn svg {
-  width: 16px;
-  height: 16px;
-}
-#${PANE_ID} .zaibar-workspace-tabs {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  flex: 1;
-}
-#${PANE_ID} .zaibar-workspace-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  max-width: 150px;
-  height: 28px;
-  padding: 4px 7px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--fill-secondary, currentColor);
-  cursor: pointer;
-}
-#${PANE_ID} .zaibar-workspace-tab[data-active="true"] {
-  color: var(--fill-primary, currentColor);
-  background: var(--material-button, rgba(127, 127, 127, .16));
-}
-#${PANE_ID} .zaibar-workspace-tab-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-#${PANE_ID} .zaibar-workspace-tab-close {
-  border: 0;
-  padding: 0 2px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  font-size: 14px;
-}
-#${TOOLBAR_BTN_ID} {
-  background-image: url("chrome://${config.addonRef}/content/icons/favicon.svg");
-  background-repeat: no-repeat;
-  background-position: center;
-  background-size: contain;
 }
 `;
 

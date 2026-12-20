@@ -1,7 +1,7 @@
 <script lang="ts">
   import { flushSync, onMount } from 'svelte';
   import type { EmptyProps, EmptyDisplay, Poem } from './contract';
-  const { t, cursor, next, launch, root, container, read }: EmptyProps & { root: HTMLElement } = $props();
+  const { t, cursor, next, launch, container, read }: EmptyProps = $props();
   const breaks = new Set(['，', ',', '。', '.', '？', '?']);
   const endings = new Set([...breaks, '！', '!', '；', ';', '…']);
   let poem = $state.raw<Poem>();
@@ -30,6 +30,7 @@
 
   const POEM_MORPH_MS = 260;
   const MIN_POEM_FONT_SIZE_PX = 22;
+  let root: HTMLDivElement;
   let content: HTMLDivElement;
   let poemButton: HTMLButtonElement;
   let poemText: HTMLSpanElement;
@@ -53,7 +54,7 @@
   let revision = 0;
   export function refresh() {
     const snapshot = read();
-    root.hidden = !snapshot || snapshot.hasTurns || !!container.childNodes.length;
+    root.hidden = !snapshot || snapshot.hasTurns || !!container.children.length;
     if (root.hidden || !snapshot) {
       key = undefined;
       update(undefined, { showPoem: false, pending: false, animate: false, bounce: false, reset: true });
@@ -67,8 +68,6 @@
     if (snapshot.showPoem && !snapshot.pending && !snapshot.poem) next(false);
   }
   onMount(() => {
-    root.className = 'chat-empty-state';
-    root.hidden = true;
     const messages = new MutationObserver(refresh);
     messages.observe(container, { childList: true });
     const observer = new ResizeObserver(() => fitLayout(true));
@@ -384,52 +383,54 @@
   }
 </script>
 
-<div bind:this={content} class="chat-empty-content">
-  <p hidden={display.showPoem} class="chat-empty-greeting">{t('chat-empty-greeting')}</p>
-  <button
-    bind:this={poemButton}
-    hidden={!display.showPoem}
-    disabled={display.pending || transitioning}
-    type="button"
-    class="chat-empty-poem"
-    data-zaibar-copy-ignore="true"
-    title={label}
-    aria-label={label}
-    onclick={() => next(true)}
-  >
-    <span bind:this={poemText} class="chat-empty-poem-text">
-      {#if poem?.text}
-        {#each lines.segments as part}
-          <span class="chat-empty-poem-segment">{part}</span><br hidden />
-        {/each}
-        <span class="chat-empty-poem-segment"
-          >{lines.body}<span class="chat-empty-poem-ending"
-            >{lines.tail}<img
-              src={cursor}
-              alt=""
-              aria-hidden="true"
-              class="chat-empty-cursor"
-              class:chat-empty-cursor--overlap-punctuation={lines.punctuation}
-              style="width:0.7em;height:auto"
-            /></span
-          ></span
-        >
-      {/if}
-    </span>
-  </button>
-  <div bind:this={sourceRow} hidden={!display.showPoem || !poem?.attribution} class="chat-empty-source">
-    <span bind:this={sourceText} hidden={!!poem?.sourceUrl}>{poem?.attribution}</span>
-    <a
-      bind:this={sourceLink}
+<div bind:this={root} class="chat-empty-state" hidden>
+  <div bind:this={content} class="chat-empty-content">
+    <p hidden={display.showPoem} class="chat-empty-greeting">{t('chat-empty-greeting')}</p>
+    <button
+      bind:this={poemButton}
+      hidden={!display.showPoem}
+      disabled={display.pending || transitioning}
+      type="button"
+      class="chat-empty-poem"
       data-zaibar-copy-ignore="true"
-      hidden={!poem?.sourceUrl}
-      href={poem?.sourceUrl}
-      title={t('chat-empty-open-source')}
-      onclick={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (poem?.sourceUrl) launch(poem.sourceUrl);
-      }}>{poem?.attribution}</a
+      title={label}
+      aria-label={label}
+      onclick={() => next(true)}
     >
+      <span bind:this={poemText} class="chat-empty-poem-text">
+        {#if poem?.text}
+          {#each lines.segments as part}
+            <span class="chat-empty-poem-segment">{part}</span><br hidden />
+          {/each}
+          <span class="chat-empty-poem-segment"
+            >{lines.body}<span class="chat-empty-poem-ending"
+              >{lines.tail}<img
+                src={cursor}
+                alt=""
+                aria-hidden="true"
+                class="chat-empty-cursor"
+                class:chat-empty-cursor--overlap-punctuation={lines.punctuation}
+                style="width:0.7em;height:auto"
+              /></span
+            ></span
+          >
+        {/if}
+      </span>
+    </button>
+    <div bind:this={sourceRow} hidden={!display.showPoem || !poem?.attribution} class="chat-empty-source">
+      <span bind:this={sourceText} hidden={!!poem?.sourceUrl}>{poem?.attribution}</span>
+      <a
+        bind:this={sourceLink}
+        data-zaibar-copy-ignore="true"
+        hidden={!poem?.sourceUrl}
+        href={poem?.sourceUrl}
+        title={t('chat-empty-open-source')}
+        onclick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (poem?.sourceUrl) launch(poem.sourceUrl);
+        }}>{poem?.attribution}</a
+      >
+    </div>
   </div>
 </div>

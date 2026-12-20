@@ -104,13 +104,7 @@
   }
 </script>
 
-<div
-  bind:this={header}
-  class={sidebar ? 'zaibar-sidepane-header' : 'zaibar-window-header'}
-  style={sidebar
-    ? 'display:flex;align-items:center;gap:6px;padding:4px 6px 4px 0;border-bottom:1px solid var(--color-border,#d9dfe3);user-select:none;'
-    : undefined}
-></div>
+<div bind:this={header} class={sidebar ? 'zaibar-sidepane-header' : 'zaibar-window-header'}></div>
 <div
   bind:this={deck}
   id={sidebar ? 'zaibar-sidepane-deck' : undefined}
@@ -153,3 +147,22 @@
   style:display={mode === 'chat' ? 'block' : 'none'}
   style:pointer-events={switching ? 'none' : undefined}
 ></div>
+
+<style>
+  .zaibar-sidepane-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 6px 4px 0;
+    border-bottom: 1px solid var(--color-border, #d9dfe3);
+    user-select: none;
+  }
+  .zaibar-window-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 34px;
+    border-bottom: 1px solid rgba(127, 127, 127, 0.25);
+    padding-bottom: 5px;
+  }
+</style>

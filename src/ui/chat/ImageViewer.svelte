@@ -53,7 +53,7 @@
     type="button"
     aria-label={t(previous ? 'chat-image-previous' : 'chat-image-next')}
     id={overlay ? undefined : previous ? 'prev-btn' : 'next-btn'}
-    class={overlay ? 'zaibar-image-viewer-button' : 'nav-btn'}
+    class={[overlay ? 'zaibar-image-viewer-button' : 'nav-btn', !overlay && (previous ? 'nav-prev' : 'nav-next')]}
     style={overlay
       ? 'position:absolute;top:50%;transform:translateY(-50%);width:44px;height:44px;align-items:center;justify-content:center;cursor:pointer;z-index:1;transition:background 0.2s;' +
         (previous ? 'left' : 'right') +
@@ -101,3 +101,103 @@
     {@render arrow(false)}
   </div>
 {/if}
+
+<style>
+  #toolbar {
+    background: #111827;
+    border-bottom: 1px solid #374151;
+    padding: 8px 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  #toolbar button {
+    padding: 6px 14px;
+    border: 1px solid #4b5563;
+    border-radius: 6px;
+    font-size: 13px;
+    cursor: pointer;
+    transition: all 0.2s;
+    background: #1f2937;
+    color: #d1d5db;
+  }
+
+  #toolbar button:hover {
+    background: #374151;
+    color: #f9fafb;
+  }
+
+  #close-btn {
+    margin-left: auto;
+  }
+
+  #counter {
+    color: #9ca3af;
+    font-size: 13px;
+    margin: 0 12px;
+  }
+
+  #image-container {
+    flex: 1;
+    overflow: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    position: relative;
+  }
+
+  #captured-image {
+    max-width: 100%;
+    max-height: 100%;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+    border-radius: 4px;
+  }
+
+  .nav-btn {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 44px;
+    height: 44px;
+    border: none;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.12);
+    color: white;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 10;
+    transition: background 0.2s;
+  }
+
+  .nav-btn:hover {
+    background: rgba(255, 255, 255, 0.25);
+  }
+
+  .nav-btn svg {
+    width: 22px;
+    height: 22px;
+    stroke: white;
+    stroke-width: 2;
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .nav-prev {
+    left: 16px;
+  }
+
+  .nav-next {
+    right: 16px;
+  }
+
+  #info {
+    color: #9ca3af;
+    font-size: 12px;
+    margin-left: 8px;
+  }
+</style>

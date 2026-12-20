@@ -1,11 +1,16 @@
 <script lang="ts">
+  import EmptyState from './EmptyState.svelte';
   import TurnNavigator from './TurnNavigator.svelte';
   import type { SessionPageProps } from './contract';
-  const { sidebar, t, turnLabel, translationLabel }: SessionPageProps = $props();
+  const { sidebar, t, turnLabel, translationLabel, empty }: SessionPageProps = $props();
   let shell = $state<HTMLElement>();
   let messageContainer = $state<HTMLElement>();
+  let emptyView = $state<EmptyState>();
   export function elements() {
     return { shell: shell!, messageContainer: messageContainer! };
+  }
+  export function refreshEmpty() {
+    emptyView?.refresh();
   }
 </script>
 
@@ -17,5 +22,8 @@
   ></div>
   {#if shell && messageContainer}
     <TurnNavigator {shell} {messageContainer} {t} {turnLabel} {translationLabel} />
+    {#if empty}
+      <EmptyState bind:this={emptyView} {t} container={messageContainer} {...empty} />
+    {/if}
   {/if}
 </div>

@@ -305,25 +305,12 @@ describe('Svelte chat views in isolated Zotero', function () {
     const id = 'svelte-chat-' + Date.now();
     const page = workspace.select(id);
     const scope = sidebar ? page.querySelector('#ai-bar-chat-root')!.attachShadow({ mode: 'open' }) : page;
-    const sessionPage = ui.sessionPage(scope, { sidebar, t: getString, turnLabel: String, translationLabel: String });
-    const messages = sessionPage.messageContainer;
-    registerChatSkinRoot(root);
-    const release = watchChatMessages(messages);
-    const session = addon.chatManager.getOrCreateSession({ sessionId: id, kind: 'translation' });
-    const oldMap = addon.data.sidePaneBodyMap;
-    addon.data.sidePaneBodyMap ??= new Map();
-    addon.data.sidePaneBodyMap.set(id, page);
-    let api: InputAreaAPI | undefined;
-    try {
-      assert.strictEqual(ui, getChatUI(doc));
-      if (!sidebar) assert.notStrictEqual(ui, getChatUI(main.document));
-      assert.isUndefined((win as any).__zaibarChatUI);
-      const empty = doc.createElement('div');
-      scope.append(empty);
-      const feed = doc.createElement('div');
-      const greeting = ui.mountEmpty(empty, {
-        t: getString,
-        container: feed,
+    const sessionPage = ui.sessionPage(scope, {
+      sidebar,
+      t: getString,
+      turnLabel: String,
+      translationLabel: String,
+      empty: {
         cursor: chatContentUrl + 'icons/favicon.svg',
         next() {},
         launch() {},
@@ -336,18 +323,32 @@ describe('Svelte chat views in isolated Zotero', function () {
           revision: 1,
           poem: { text: '明月松间照，清泉石上流。', attribution: '王维' },
         }),
-      });
-      greeting.refresh();
+      },
+    });
+    const messages = sessionPage.messageContainer;
+    registerChatSkinRoot(root);
+    const release = watchChatMessages(messages);
+    const session = addon.chatManager.getOrCreateSession({ sessionId: id, kind: 'translation' });
+    const oldMap = addon.data.sidePaneBodyMap;
+    addon.data.sidePaneBodyMap ??= new Map();
+    addon.data.sidePaneBodyMap.set(id, page);
+    let api: InputAreaAPI | undefined;
+    try {
+      assert.strictEqual(ui, getChatUI(doc));
+      if (!sidebar) assert.notStrictEqual(ui, getChatUI(main.document));
+      assert.isUndefined((win as any).__zaibarChatUI);
+      const empty = sessionPage.shell.querySelector<HTMLElement>('.chat-empty-state')!;
+      assert.isOk(empty, 'EmptyState renders inside ChatSessionPage shell');
+      sessionPage.refreshEmpty();
       assert.lengthOf(empty.querySelectorAll('.chat-empty-poem-segment'), 2);
       assert.equal(empty.querySelector('.chat-empty-poem-ending')?.textContent, '上流。');
-      feed.appendChild(doc.createElement('div'));
+      const probe = doc.createElement('div');
+      messages.appendChild(probe);
       await wait();
       assert.isTrue(empty.hidden);
-      feed.replaceChildren();
+      probe.remove();
       await wait();
       assert.isFalse(empty.hidden);
-      greeting.destroy();
-      empty.remove();
       const input = InputArea(doc, id, { sessionKind: 'translation', resolveMessageContainer: () => messages });
       const inputTarget = sidebar ? workspace.inputHost.attachShadow({ mode: 'open' }) : workspace.inputHost;
       inputTarget.append(input);

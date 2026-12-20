@@ -83,7 +83,6 @@
 </script>
 
 <div class="zaibar-history-panel">
-  <link rel="stylesheet" href={contentUrl + 'scripts/chat.css'} />
   <div class="toolbar">
     <button
       class="icon"
