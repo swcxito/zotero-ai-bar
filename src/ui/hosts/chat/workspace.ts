@@ -95,7 +95,6 @@ export function mountChatWorkspace(root: HTMLElement, host: ChatWorkspaceHost, l
       });
       const { shell, messageContainer } = view;
       registerChatSkinRoot(shell);
-      if (sidebar) registerChatSkinRoot(messageContainer);
       applyChatFontSize(messageContainer);
       const releaseSelection = registerChatSelectionCopyContainer(messageContainer);
       const releaseMessages = registerChatMessageList(messageContainer, view);

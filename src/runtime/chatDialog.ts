@@ -1,34 +1,9 @@
-import { chatContentUrl, getChatUI } from './chatRuntime';
+import { getChatUI } from './chatRuntime';
 import type { ModalAction, ModalDialogProps } from '../ui/chat/contract';
-import { registerChatSkinRoot } from '../utils/chatSkin';
+import { ensureSkinStyles, registerChatSkinRoot } from '../utils/chatSkin';
 import { getString } from '../utils/locale';
 
 const activeDialogs = new Set<() => void>();
-
-function ensureDialogStyles(doc: Document) {
-  const parent = doc.head ?? doc.documentElement;
-  if (!parent) return;
-  const existing = new Set(Array.from(doc.querySelectorAll('link[rel="stylesheet"]')).map((link) => link.getAttribute('href')));
-  const chatCssHref = chatContentUrl + 'scripts/ui.css';
-  const skinCssHref = chatContentUrl + 'styles/skins.css';
-  const skinLink = Array.from(doc.querySelectorAll('link[rel="stylesheet"]')).find((link) => link.getAttribute('href') === skinCssHref);
-
-  if (!existing.has(chatCssHref)) {
-    const link = doc.createElementNS('http://www.w3.org/1999/xhtml', 'link') as HTMLLinkElement;
-    link.rel = 'stylesheet';
-    link.type = 'text/css';
-    link.href = chatCssHref;
-    if (skinLink?.parentNode) skinLink.parentNode.insertBefore(link, skinLink);
-    else parent.appendChild(link);
-  }
-  if (!existing.has(skinCssHref)) {
-    const link = doc.createElementNS('http://www.w3.org/1999/xhtml', 'link') as HTMLLinkElement;
-    link.rel = 'stylesheet';
-    link.type = 'text/css';
-    link.href = skinCssHref;
-    parent.appendChild(link);
-  }
-}
 
 function mountModal<T>(
   doc: Document,
@@ -39,7 +14,7 @@ function mountModal<T>(
   const targetParent = doc.body ?? doc.documentElement;
   if (!targetParent) return Promise.resolve(undefined);
 
-  ensureDialogStyles(doc);
+  ensureSkinStyles(doc);
   return new Promise<T | undefined>((resolvePromise) => {
     const host = doc.createElementNS('http://www.w3.org/1999/xhtml', 'div') as HTMLElement;
     host.className = 'zaibar-modal-host';

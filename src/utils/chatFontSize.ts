@@ -22,20 +22,15 @@ export function getChatAuxiliaryFontSizeValue(index: unknown = getPref('chat.fon
 
 export function applyChatFontSize(messageContainer: HTMLElement): void {
   messageContainer.style.setProperty('--zaibar-chat-font-size', getChatFontSizeValue());
+  messageContainer.style.setProperty('--zaibar-chat-aux-font-size', getChatAuxiliaryFontSizeValue());
 }
 
 export function applyChatAuxiliaryFontSize(root: HTMLElement): void {
-  const fontSize = getChatAuxiliaryFontSizeValue();
-  const selector = '.selection-hint-text, .chat-reference-card, .chat-reference-toggle';
-  const elements = root.matches(selector) ? [root, ...root.querySelectorAll<HTMLElement>(selector)] : root.querySelectorAll<HTMLElement>(selector);
-  for (const element of elements) {
-    element.style.fontSize = fontSize;
-  }
+  root.style.setProperty('--zaibar-chat-aux-font-size', getChatAuxiliaryFontSizeValue());
 }
 
 export function applyChatInputFontSize(inputArea: HTMLElement): void {
-  const textarea = inputArea.querySelector('textarea') as HTMLTextAreaElement | null;
-  if (textarea) textarea.style.fontSize = getChatFontSizeValue();
+  inputArea.style.setProperty('--zaibar-chat-font-size', getChatFontSizeValue());
   applyChatAuxiliaryFontSize(inputArea);
 }
 
@@ -52,7 +47,6 @@ export function refreshChatFontSize(): void {
 
   for (const container of containers) {
     applyChatFontSize(container);
-    applyChatAuxiliaryFontSize(container);
   }
   for (const inputArea of addon.data.sharedInputAreas ?? []) applyChatInputFontSize(inputArea);
 }

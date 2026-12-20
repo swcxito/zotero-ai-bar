@@ -21,7 +21,7 @@ import { windowServices } from '../../../runtime/windowServices';
 import { getReaderByTabId } from '../../../modules/tabObserver';
 import { getPref } from '../../../utils/prefs';
 import { openCapturePreview } from '../../../modules/capture';
-import { registerChatSkinRoot } from '../../../utils/chatSkin';
+import { ensureSkinStyles, registerChatSkinRoot } from '../../../utils/chatSkin';
 
 export const MAX_IMAGES = 9;
 
@@ -31,6 +31,7 @@ export function createImageViewer(
   parent: HTMLElement | ShadowRoot,
   ownerDoc: Document
 ): { overlay: HTMLElement; close: () => void } {
+  if (!('host' in parent)) ensureSkinStyles(ownerDoc);
   const overlay = ownerDoc.createElement('div');
   registerChatSkinRoot(overlay);
   parent.appendChild(overlay);

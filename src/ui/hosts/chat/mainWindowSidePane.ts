@@ -209,8 +209,9 @@ export function registerMainWindowSidePane(win: _ZoteroTypes.MainWindow): void {
 
   const createXUL = (tag: string) => (doc as any).createXULElement(tag) as XULElement;
 
-  // Splitter stylesheet (auto-removed with the pane on unregister).
-  // Workspace header, tabs, and action button styles live in Header.svelte & ChatWorkspace.svelte.
+  // Splitter geometry stylesheet (auto-removed with the pane on unregister).
+  // Hover/dragging visuals live in `styles/skins.css`; workspace header, tabs,
+  // and action button styles live in Header.svelte & ChatWorkspace.svelte.
   const styleEl = doc.createElement('style');
   styleEl.textContent = `
 #${SPLITTER_ID} {
@@ -220,11 +221,6 @@ export function registerMainWindowSidePane(win: _ZoteroTypes.MainWindow): void {
   flex: 0 0 5px;
   cursor: col-resize;
   background: transparent;
-  transition: background-color 120ms ease;
-}
-#${SPLITTER_ID}:hover,
-#${SPLITTER_ID}[data-dragging="true"] {
-  background: var(--color-accent-blue, rgba(60, 130, 220, .55));
 }
 `;
 

@@ -251,12 +251,16 @@ describe('Selected library papers in real Zotero', function () {
       addon.chatManager.sendChatRequest = async (request) => {
         prompt = request.userPrompt;
       };
-      // Keep a synthetic selection live while exercising the actual reader realm.
+      // Keep a synthetic selection live while exercising the actual reader realm,
+      // including an Xray-waived `doc` matching Zotero's `event.detail.wrappedJSObject`
+      // customEvent bridge (where `doc.nodePrincipal` is undefined unless unwaived).
+      const waivedDoc = Components.utils.waiveXrays(doc);
+      assert.isUndefined((waivedDoc as any).nodePrincipal);
       const position = { pageIndex: 0 };
       const source = { itemID: attachment.id, tabID: opened.tabID, _internalReader: { _type: 'pdf', getSelectionPosition: () => position } };
       addon.data._readerPopupHandler!({
         reader: source,
-        doc,
+        doc: waivedDoc,
         params: { annotation: { text: 'Selected library', position } },
         append: (fragment: Node) => target.append(fragment),
       } as any);
@@ -276,6 +280,33 @@ describe('Selected library papers in real Zotero', function () {
       await Zotero.Promise.delay(60);
       assert.equal(prompt, 'Explain this');
       assert.isTrue(field.disabled);
+
+      // Also dispatch through Zotero's real `customEvent` bridge (which unwraps
+      // `event.detail.wrappedJSObject` and clones `append` args back into the iframe).
+      const bridgeTarget = doc.createElement('div');
+      doc.body.append(bridgeTarget);
+      const internalReader = (opened as any)._internalReader;
+      const originalPosition = internalReader?.getSelectionPosition;
+      if (internalReader) internalReader.getSelectionPosition = () => position;
+      try {
+        const detail = Components.utils.cloneInto(
+          {
+            type: 'renderTextSelectionPopup',
+            doc,
+            params: { annotation: { text: 'Bridge selection', position } },
+            append: (...nodes: Node[]) => bridgeTarget.append(...nodes),
+          },
+          win,
+          { wrapReflectors: true, cloneFunctions: true }
+        );
+        win.dispatchEvent(new win.CustomEvent('customEvent', { detail }));
+        const bridgeBar = bridgeTarget.querySelector<HTMLElement>('.ai-bar-container');
+        assert.exists(bridgeBar, 'Real reader customEvent bridge must mount the selection popup');
+        assert.isNotNull(bridgeBar!.querySelector('.ai-send-btn'));
+      } finally {
+        if (internalReader) internalReader.getSelectionPosition = originalPosition;
+        bridgeTarget.remove();
+      }
     } finally {
       addon.chatManager.sendChatRequest = send;
       addon.data.selection = original;

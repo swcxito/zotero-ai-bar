@@ -1,4 +1,4 @@
-import { isUsableNode } from '../../../utils/domLife';
+import { isUsableNode, unwaiveXrays } from '../../../utils/domLife';
 /*
  * SPDX-License-Identifier: AGPL-3.0-only
  * readerBarPopup.ts
@@ -19,7 +19,7 @@ import { isUsableNode } from '../../../utils/domLife';
 
 import { metadataItem } from '../../../utils/attachments';
 import { config } from '../../../../package.json';
-import { registerChatSkinRoot } from '../../../utils/chatSkin';
+import { ensureHostStyleSheets, registerChatSkinRoot, removeHostStyleSheets } from '../../../utils/chatSkin';
 import { getSelectionContext } from '../../../utils/selectionContext';
 import { getString } from '../../../utils/locale';
 import { getPref } from '../../../utils/prefs';
@@ -120,14 +120,7 @@ export function getReaderSourceLabel(reader?: _ZoteroTypes.ReaderInstance<'pdf' 
  * CSS cannot be loaded if we inject it directly in reader popup.
  **/
 export function registerAIBarStyleSheet(win: _ZoteroTypes.MainWindow) {
-  const doc = win.document;
-  for (const path of ['zoteroAIBar.css', 'scripts/ui.css', 'styles/skins.css']) {
-    const link = doc.createElementNS('http://www.w3.org/1999/xhtml', 'link') as HTMLLinkElement;
-    link.type = 'text/css';
-    link.rel = 'stylesheet';
-    link.href = `chrome://${addon.data.config.addonRef}/content/${path}`;
-    doc.documentElement?.appendChild(link);
-  }
+  ensureHostStyleSheets(win.document, ['zoteroAIBar.css', 'scripts/ui.css', 'styles/skins.css']);
 }
 
 /**
@@ -136,13 +129,11 @@ export function registerAIBarStyleSheet(win: _ZoteroTypes.MainWindow) {
  * 不会注册到浏览器字体表。
  */
 export function registerKaTeXFontSheet(win: _ZoteroTypes.MainWindow) {
-  const doc = win.document;
-  if (doc.querySelector(`link[href*="katex.min.css"]`)) return;
-  const link = doc.createElementNS('http://www.w3.org/1999/xhtml', 'link') as HTMLLinkElement;
-  link.type = 'text/css';
-  link.rel = 'stylesheet';
-  link.href = `chrome://${addon.data.config.addonRef}/content/styles/katex.min.css`;
-  doc.documentElement?.appendChild(link);
+  ensureHostStyleSheets(win.document, ['styles/katex.min.css']);
+}
+
+export function unregisterAIBarStyleSheets(win: Window) {
+  removeHostStyleSheets(win.document);
 }
 
 // entry point for reader popup
@@ -171,8 +162,9 @@ export function registerReaderInitializer() {
     addon.data.selection.currentReader = reader;
     if (reader._internalReader._type === 'pdf') {
       const readerKey = reader as object;
+      const safeDoc = unwaiveXrays(doc) as Document;
       selectionPopupWatchers.get(readerKey)?.();
-      const fragment = renderAIBar(doc, reader);
+      const fragment = renderAIBar(safeDoc, reader);
       // Grab the container BEFORE `append(fragment)` — appending a
       // DocumentFragment moves its children and leaves the fragment empty,
       // so querying the fragment afterwards would find nothing. The element
@@ -194,7 +186,7 @@ export function registerReaderInitializer() {
       // with an otherwise valid MutationObserverInit.
       if (container) {
         const popupContainer = container;
-        const ownerDoc = doc;
+        const ownerDoc = safeDoc;
         const view = ownerDoc.defaultView;
         const annotation = params.annotation;
         const isSelectionStillOpen = (): boolean | undefined => {
@@ -333,18 +325,9 @@ async function sendStructuredTranslation(
   });
 }
 
-function renderAIBar(doc: Document, reader: _ZoteroTypes.ReaderInstance<'pdf' | 'epub' | 'snapshot'>): DocumentFragment {
-  // ── Insert styles ────────────────
-  for (const path of ['zoteroAIBar.css', 'scripts/ui.css', 'styles/skins.css']) {
-    const href = `chrome://${addon.data.config.addonRef}/content/${path}`;
-    if (!doc.querySelector(`link[href="${href}"]`)) {
-      const link = doc.createElementNS('http://www.w3.org/1999/xhtml', 'link') as HTMLLinkElement;
-      link.type = 'text/css';
-      link.rel = 'stylesheet';
-      link.href = href;
-      doc.head?.appendChild(link);
-    }
-  }
+function renderAIBar(rawDoc: Document, reader: _ZoteroTypes.ReaderInstance<'pdf' | 'epub' | 'snapshot'>): DocumentFragment {
+  const doc = unwaiveXrays(rawDoc);
+  ensureHostStyleSheets(doc, ['zoteroAIBar.css', 'scripts/ui.css', 'styles/skins.css']);
 
   async function handleAction(input: string) {
     if (!input) return;

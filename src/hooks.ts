@@ -6,6 +6,7 @@ import {
   registerAIBarStyleSheet,
   registerKaTeXFontSheet,
   registerReaderInitializer,
+  unregisterAIBarStyleSheets,
   unregisterReaderInitializer,
 } from './ui/hosts/chat/readerBarPopup';
 import { closeModelDialogsForShutdown, onModelDialogLoad } from './ui/hosts/modelDialog';
@@ -177,6 +178,7 @@ async function onMainWindowUnload(win: Window): Promise<void> {
   await closeModelDialogsForShutdown(false);
   ztoolkit.unregisterAll();
   unregisterMainWindowSidePane(win);
+  unregisterAIBarStyleSheets(win);
   addon.data.dialog?.window?.close();
   clearDeadChatWindowRef();
 }
@@ -200,6 +202,7 @@ async function onShutdown(): Promise<void> {
   cancelCaptureMode();
   unregisterReaderInitializer();
   unregisterMainWindowSidePane();
+  for (const win of Zotero.getMainWindows()) unregisterAIBarStyleSheets(win);
   addon.data.dialog?.window?.close();
   if (isWindowAlive(addon.chatManager.chatWindow)) {
     await closeChatWindowForHostSwitch();

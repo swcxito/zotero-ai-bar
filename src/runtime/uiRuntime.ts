@@ -1,5 +1,6 @@
 import type { BrowserUI } from '../ui/contract';
 import { config } from '../../package.json';
+import { unwaiveXrays } from '../utils/domLife';
 
 export const uiContentUrl = `chrome://${config.addonRef}/content/`;
 
@@ -8,14 +9,23 @@ export const uiContentUrl = `chrome://${config.addonRef}/content/`;
 const runtimes = new WeakMap<Document, BrowserUI>();
 
 export function getBrowserUI(doc: Document): BrowserUI {
-  const cached = runtimes.get(doc);
+  const safeDoc = unwaiveXrays(doc);
+  const cached = runtimes.get(safeDoc);
   if (cached) return cached;
-  const win = doc.defaultView as (Window & { __zaibarUI?: BrowserUI }) | null;
+  const win = unwaiveXrays(safeDoc.defaultView) as (Window & { __zaibarUI?: BrowserUI }) | null;
   if (!win) throw new Error('Missing UI window');
   // A resource:// reader is a separate Gecko document group. Use an isolated
   // realm with the reader's document, without exposing callbacks on the page.
+  // Zotero's reader customEvent bridge unwraps `event.detail.wrappedJSObject`,
+  // which transitively waives Xrays on `doc` and hides `[ChromeOnly]` getters
+  // like `nodePrincipal` unless Xray vision is restored first.
+  const principal =
+    safeDoc.nodePrincipal ??
+    (typeof Components !== 'undefined' && typeof Components.utils?.getObjectPrincipal === 'function'
+      ? Components.utils.getObjectPrincipal(safeDoc)
+      : undefined);
   let scope = win;
-  if (!doc.nodePrincipal.isSystemPrincipal) {
+  if (!principal?.isSystemPrincipal) {
     scope = Components.utils.Sandbox(Services.scriptSecurityManager.getSystemPrincipal(), {
       sandboxName: 'Zotero AI Bar reader UI',
       sandboxPrototype: Zotero.getMainWindow(),
@@ -43,7 +53,7 @@ export function getBrowserUI(doc: Document): BrowserUI {
     Services.scriptloader.loadSubScript(uiContentUrl + 'scripts/ui.js', scope);
     const runtime = scope.__zaibarUI;
     if (!runtime) throw new Error('Missing UI entry point');
-    runtimes.set(doc, runtime);
+    runtimes.set(safeDoc, runtime);
     return runtime;
   } finally {
     delete scope.__zaibarUI;

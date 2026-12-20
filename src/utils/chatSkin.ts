@@ -1,4 +1,5 @@
 import { config } from '../../package.json';
+import { unwaiveXrays } from './domLife';
 import { getPref } from './prefs';
 
 export const CHAT_SKINS = ['rose', 'aurora', 'neumorphism', 'moss', 'paper', 'ink', 'amber', 'tactical', 'bw', 'contrast'] as const;
@@ -20,16 +21,66 @@ export function getChatSkin(): ChatSkin {
   return normalizeChatSkin(getPref('chat.skin'));
 }
 
-// Document-level overlays live outside the chat shadow root.
-export function ensureSkinStyles(doc: Document) {
-  const skinHref = `chrome://${config.addonRef}/content/styles/skins.css`;
-  if (doc.head && !Array.from(doc.querySelectorAll('link[rel="stylesheet"]')).some((link) => link.getAttribute('href') === skinHref)) {
-    const skinStyles = doc.createElementNS('http://www.w3.org/1999/xhtml', 'link') as HTMLLinkElement;
-    skinStyles.rel = 'stylesheet';
-    skinStyles.type = 'text/css';
-    skinStyles.href = skinHref;
-    doc.head.appendChild(skinStyles);
+const MANAGED_LINK_ATTR = 'data-zaibar-managed';
+
+function contentHref(path: string): string {
+  return `chrome://${config.addonRef}/content/${path}`;
+}
+
+/**
+ * Ensure plugin stylesheets are attached to `doc` in the exact order given,
+ * deduplicating by `href` and tagging newly injected `<link>` nodes so they
+ * can be removed cleanly on window unload or plugin shutdown.
+ */
+export function ensureHostStyleSheets(rawDoc: Document, paths: readonly string[]): void {
+  const doc = unwaiveXrays(rawDoc);
+  const parent = doc.head ?? doc.documentElement;
+  if (!parent) return;
+
+  const existingByHref = new Map<string, HTMLLinkElement>();
+  for (const link of Array.from(doc.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'))) {
+    const href = link.getAttribute('href');
+    if (href && !existingByHref.has(href)) existingByHref.set(href, link);
   }
+
+  const hrefs = paths.map(contentHref);
+  for (let i = 0; i < hrefs.length; i++) {
+    const href = hrefs[i];
+    if (existingByHref.has(href)) continue;
+
+    const link = doc.createElementNS('http://www.w3.org/1999/xhtml', 'link') as HTMLLinkElement;
+    link.rel = 'stylesheet';
+    link.type = 'text/css';
+    link.href = href;
+    link.setAttribute(MANAGED_LINK_ATTR, 'true');
+
+    // Preserve relative cascade order: if a later sheet (e.g. `styles/skins.css`)
+    // is already present in the document, insert earlier sheets right before it.
+    let anchor: HTMLLinkElement | undefined;
+    for (let j = i + 1; j < hrefs.length; j++) {
+      const candidate = existingByHref.get(hrefs[j]);
+      if (candidate?.parentNode) {
+        anchor = candidate;
+        break;
+      }
+    }
+    if (anchor?.parentNode) anchor.parentNode.insertBefore(link, anchor);
+    else parent.appendChild(link);
+    existingByHref.set(href, link);
+  }
+}
+
+export function removeHostStyleSheets(rawDoc: Document): void {
+  const doc = unwaiveXrays(rawDoc);
+  for (const link of Array.from(doc.querySelectorAll(`link[${MANAGED_LINK_ATTR}="true"]`))) {
+    link.remove();
+  }
+}
+
+// Document-level overlays live outside the chat shadow root and need both
+// Svelte component styles (`scripts/ui.css`) and skin overrides (`styles/skins.css`).
+export function ensureSkinStyles(doc: Document): void {
+  ensureHostStyleSheets(doc, ['scripts/ui.css', 'styles/skins.css']);
 }
 
 /** Mark only plugin-owned DOM. The stylesheet never changes Zotero chrome. */
