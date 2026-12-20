@@ -1,14 +1,14 @@
 import { openCapturePreview } from '../../src/modules/capture';
-import { createImageViewer } from '../../src/components/imagePreview';
-import { mountChatHeader, refreshChatHeader, disposeChatHeader } from '../../src/components/chatHeader';
+import { createImageViewer } from '../../src/modules/chat/imagePreview';
+import { mountChatHeader, refreshChatHeader, disposeChatHeader } from '../../src/modules/chat/chatHeader';
 import { assert } from 'chai';
 import { config } from '../../package.json';
-import { getChatUI, chatContentUrl } from '../../src/components/chatRuntime';
-import { watchChatMessages } from '../../src/components/chatBox';
-import { InputArea, type InputAreaAPI } from '../../src/components/inputArea';
-import { mountChatHistoryPanel } from '../../src/components/chatHistoryPanel';
+import { getChatUI, chatContentUrl } from '../../src/runtime/chatRuntime';
+import { disposeChatMessage, watchChatMessages } from '../../src/modules/chat/messages';
+import { InputArea, type InputAreaAPI } from '../../src/modules/chat/inputArea';
+import { mountChatHistoryPanel } from '../../src/modules/chat/chatHistoryPanel';
 import { Session } from '../../src/modules/chatManager';
-import { onLLMStreamStartV2, onLLMStreamUpdateV2, onLLMStreamEndV2 } from '../../src/modules/chatUI';
+import { createSkinPreview, onLLMStreamStartV2, onLLMStreamUpdateV2, onLLMStreamEndV2 } from '../../src/modules/chatUI';
 import { getString } from '../../src/utils/locale';
 import { registerChatSkinRoot } from '../../src/utils/chatSkin';
 
@@ -19,6 +19,27 @@ describe('Svelte chat views in isolated Zotero', function () {
     assert.include(PathUtils.profileDir.replace(/\\/g, '/'), '/.scaffold/test/profile');
     (globalThis as any).addon = (Zotero as any).ZAIBar;
     (globalThis as any).ztoolkit = addon.data.ztoolkit;
+  });
+
+  it('uses live message actions and collapsible tool cards in the skin preview', async function () {
+    const doc = Zotero.getMainWindow().document;
+    const preview = createSkinPreview(doc);
+    doc.documentElement.appendChild(preview);
+    try {
+      assert.lengthOf(preview.querySelectorAll('[data-chat-role=user]'), 2);
+      const assistant = preview.querySelector('[data-chat-role=assistant]')!;
+      assert.exists(assistant.querySelector('.chat-actions:not(.hidden)'));
+      const toggle = preview.querySelector<HTMLButtonElement>('.tool-call-header')!;
+      assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+      toggle.click();
+      assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+      for (let i = 0; i < 100 && !assistant.querySelector('h1'); i++) await wait();
+      assert.include(assistant.querySelector('h1')?.textContent, '长距离依赖');
+    } finally {
+      disposeChatMessage(preview);
+      preview.remove();
+    }
+    assert.isNull(preview.querySelector('.tool-call-box'));
   });
 
   it('keeps the same header controls when a stream blocks switching windows', function () {
@@ -247,10 +268,32 @@ describe('Svelte chat views in isolated Zotero', function () {
       assert.isUndefined((win as any).__zaibarChatUI);
       const empty = doc.createElement('div');
       scope.append(empty);
-      const greeting = ui.mountEmpty(empty, { t: getString, cursor: chatContentUrl + 'icons/favicon.svg', next() {}, launch() {} });
-      greeting.update({ text: '明月松间照，清泉石上流。', attribution: '王维' });
+      const feed = doc.createElement('div');
+      const greeting = ui.mountEmpty(empty, {
+        t: getString,
+        container: feed,
+        cursor: chatContentUrl + 'icons/favicon.svg',
+        next() {},
+        launch() {},
+        read: () => ({
+          key: id,
+          hasTurns: false,
+          showPoem: true,
+          pending: false,
+          clicked: false,
+          revision: 1,
+          poem: { text: '明月松间照，清泉石上流。', attribution: '王维' },
+        }),
+      });
+      greeting.refresh();
       assert.lengthOf(empty.querySelectorAll('.chat-empty-poem-segment'), 2);
       assert.equal(empty.querySelector('.chat-empty-poem-ending')?.textContent, '上流。');
+      feed.appendChild(doc.createElement('div'));
+      await wait();
+      assert.isTrue(empty.hidden);
+      feed.replaceChildren();
+      await wait();
+      assert.isFalse(empty.hidden);
       greeting.destroy();
       empty.remove();
       const input = InputArea(doc, id, { sessionKind: 'translation', resolveMessageContainer: () => messages });

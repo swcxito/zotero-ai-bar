@@ -1,8 +1,8 @@
-import { getChatUI, chatContentUrl } from './chatRuntime';
-import type { ChatUI, Poem } from '../ui/chat/contract';
-import { getString } from '../utils/locale';
-import { getPref, setPref } from '../utils/prefs';
-import type { Session } from '../modules/chatManager';
+import { getChatUI, chatContentUrl } from '../../runtime/chatRuntime';
+import type { Poem } from '../../ui/chat/contract';
+import { getString } from '../../utils/locale';
+import { getPref, setPref } from '../../utils/prefs';
+import type { Session } from '../chatManager';
 
 interface PoemState {
   poem?: Poem;
@@ -22,7 +22,12 @@ class PoemApiError extends Error {
 }
 
 const poems = new Map<string, PoemState>();
-const views = new Set<ChatEmptyState>();
+interface EmptySession {
+  key: string;
+  session?: Session;
+  refresh: () => void;
+}
+const views = new Set<EmptySession>();
 const MAX_CACHED_CONVERSATIONS = 64;
 const MAX_TODAY_REQUESTS = 5;
 const REQUEST_GAP_MS = 650;
@@ -149,7 +154,7 @@ async function loadHitokotoPoem(): Promise<Poem> {
 
 function notifyViews(key: string): void {
   for (const view of views) {
-    if (view.key === key) view.render();
+    if (view.key === key) view.refresh();
   }
 }
 
@@ -198,99 +203,54 @@ function requestPoem(key: string, clicked: boolean, kind: Session['kind']): void
   notifyViews(key);
 }
 
-class ChatEmptyState {
-  readonly keyForContainer: HTMLElement;
-  key = '';
-  private session?: Session;
-  private readonly root: HTMLDivElement;
-  private readonly view: ReturnType<ChatUI['mountEmpty']>;
-  private readonly observer?: MutationObserver;
-  private seenRevision = 0;
-  private switched = false;
-
-  constructor(doc: Document, container: HTMLElement, shell: HTMLElement) {
-    this.keyForContainer = container;
-    this.root = doc.createElement('div');
-    this.root.className = 'chat-empty-state';
-    this.root.hidden = true;
-    this.view = getChatUI(doc).mountEmpty(this.root, {
-      t: getString,
-      cursor: chatContentUrl + 'icons/favicon.svg',
-      launch: (url) => Zotero.launchURL(url),
-      next: () => {
-        if (this.session && this.shouldShowPoem()) requestPoem(this.key, true, this.session.kind);
-      },
-    });
-    shell.appendChild(this.root);
-    this.observer = new doc.defaultView!.MutationObserver(() => this.updateVisibility());
-    this.observer.observe(container, { childList: true });
-    views.add(this);
-  }
-
-  setSession(session: Session): void {
-    const nextKey = session.conversationId || session.id;
-    this.switched ||= this.key !== nextKey;
-    const revision = poems.get(nextKey)?.revision ?? 0;
-    if (this.key !== nextKey || revision < this.seenRevision) this.seenRevision = revision;
-    this.session = session;
-    this.key = nextKey;
-    this.updateVisibility();
-  }
-
-  private shouldShowPoem(): boolean {
-    return !!this.session && isChineseLocale() && getPref('chat.showPoem') === true;
-  }
-
-  private updateVisibility(): void {
-    const session = this.session;
-    const visible = !!session && session.id !== '__skin-preview__' && !session.persistedTurns.length && !this.keyForContainer.childNodes.length;
-    this.root.hidden = !visible;
-    if (!visible) {
-      this.view.update(undefined, { showPoem: false, pending: false, animate: false, bounce: false, reset: true });
-      return;
-    }
-    this.render();
-    if (session && this.shouldShowPoem()) requestPoem(this.key, false, session.kind);
-  }
-
-  render() {
-    if (this.root.hidden) return;
-    const showPoem = this.shouldShowPoem();
-    const state = showPoem ? getPoemState(this.key) : undefined;
-    const animate = !!state && state.revision > this.seenRevision;
-    if (state) this.seenRevision = state.revision;
-    this.view.update(state?.poem, { showPoem, pending: !!state?.pending, animate, bounce: !!state?.lastRequestClicked, reset: this.switched });
-    this.switched = false;
-  }
-
-  dispose(): void {
-    this.observer?.disconnect();
-    views.delete(this);
-    this.view.destroy();
-    this.root.remove();
-  }
-}
-
-const mounted = new WeakMap<HTMLElement, ChatEmptyState>();
+const mounted = new WeakMap<HTMLElement, EmptySession>();
 
 export function mountChatEmptyState(doc: Document, container: HTMLElement, shell: HTMLElement): () => void {
-  const view = new ChatEmptyState(doc, container, shell);
-  mounted.set(container, view);
+  const root = doc.createElement('div');
+  const binding: EmptySession = { key: '', refresh: () => view.refresh() };
+  const showPoem = () => isChineseLocale() && getPref('chat.showPoem') === true;
+  const view = getChatUI(doc).mountEmpty(root, {
+    t: getString,
+    container,
+    cursor: chatContentUrl + 'icons/favicon.svg',
+    launch: (url) => Zotero.launchURL(url),
+    read() {
+      const { session, key } = binding;
+      if (!session || session.id === '__skin-preview__') return;
+      const state = poems.get(key);
+      return {
+        key,
+        hasTurns: !!session.persistedTurns.length,
+        showPoem: showPoem(),
+        poem: state?.poem,
+        pending: !!state?.pending,
+        revision: state?.revision ?? 0,
+        clicked: !!state?.lastRequestClicked,
+      };
+    },
+    next(manual) {
+      if (binding.session && showPoem()) requestPoem(binding.key, manual, binding.session.kind);
+    },
+  });
+  shell.appendChild(root);
+  views.add(binding);
+  mounted.set(container, binding);
   return () => {
+    views.delete(binding);
     mounted.delete(container);
-    view.dispose();
+    view.destroy();
+    root.remove();
   };
 }
-
-export function syncChatEmptyState(session: Session, container: HTMLElement): void {
-  mounted.get(container)?.setSession(session);
+export function syncChatEmptyState(session: Session, container: HTMLElement) {
+  const binding = mounted.get(container);
+  if (!binding) return;
+  binding.key = session.conversationId || session.id;
+  binding.session = session;
+  binding.refresh();
 }
-
-/** Reset the empty view and discard any cached poem for the cleared conversation. */
-export function resetChatEmptyState(session: Session): void {
+export function resetChatEmptyState(session: Session) {
   const key = session.conversationId || session.id;
   poems.delete(key);
-  for (const view of views) {
-    if (view.key === key) view.setSession(session);
-  }
+  notifyViews(key);
 }

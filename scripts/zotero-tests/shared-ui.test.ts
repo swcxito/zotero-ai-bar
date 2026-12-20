@@ -1,14 +1,13 @@
 import { assert } from 'chai';
-import { InputArea, type InputAreaAPI } from '../../src/components/inputArea';
+import { InputArea, type InputAreaAPI } from '../../src/modules/chat/inputArea';
 import { contextTokenInfo } from '../../src/utils/tokenUsage';
 import { getString } from '../../src/utils/locale';
-import { mountChatHeader, updateChatHeaderActions, disposeChatHeader } from '../../src/components/chatHeader';
-import { registerModelInfoAnchor, refreshAllModelInfoAnchors, unregisterModelInfoAnchors } from '../../src/components/modelInfo';
+import { mountChatHeader, updateChatHeaderActions, disposeChatHeader } from '../../src/modules/chat/chatHeader';
+import { registerModelInfoAnchor, refreshAllModelInfoAnchors, unregisterModelInfoAnchors } from '../../src/modules/chat/modelSelection';
 import { renderMarkdown } from '../../src/utils/markdown';
 import { openCitation } from '../../src/modules/citationAction';
 import { attachMarkdownHandlers } from '../../src/modules/chatUI';
-import { bindMenu, disposeMenusWithin } from '../../src/components/menuController';
-import { openDropdownMenu } from '../../src/components/dropdownMenu';
+import { mountTestMenu } from '../dropdown-fixture';
 import { createChatHistoryController } from '../../src/modules/chatViewController';
 import type { Session } from '../../src/modules/chatManager';
 import { htmlToMarkdown } from '../../src/utils/chatSelectionCopy';
@@ -18,7 +17,7 @@ describe('shared UI behavior in isolated Zotero', function () {
   let shell: HTMLElement;
   let anchor: HTMLElement;
   let menu: HTMLElement | undefined;
-  let controller: ReturnType<typeof bindMenu>;
+  let controller: ReturnType<typeof mountTestMenu> | undefined;
   const wait = (milliseconds: number) => Zotero.Promise.delay(milliseconds);
 
   before(function () {
@@ -35,27 +34,30 @@ describe('shared UI behavior in isolated Zotero', function () {
   });
 
   afterEach(function () {
-    controller?.dispose();
+    controller?.destroy();
+    controller = undefined;
     shell.remove();
   });
   async function waitForClose() {
     const deadline = Date.now() + 1500;
     while (menu?.isConnected && Date.now() < deadline) await wait(20);
   }
-  function build() {
-    menu = doc.createElement('div');
-    shell.appendChild(menu);
-    return menu;
+  function setupMenu(hover = true, target = shell) {
+    anchor.remove();
+    controller = mountTestMenu(target, hover);
+    anchor = controller.anchor;
+    return controller;
   }
   function enter() {
     anchor.dispatchEvent(new doc.defaultView!.MouseEvent('mouseenter'));
+    menu = controller?.menu() ?? undefined;
   }
   function leave() {
     anchor.dispatchEvent(new doc.defaultView!.MouseEvent('mouseleave'));
   }
 
   it('opens hover menus immediately and restores a menu re-entered during its fade', async function () {
-    controller = bindMenu(anchor, build, 'hover');
+    setupMenu();
     enter();
     assert.isTrue(menu?.isConnected);
     leave();
@@ -75,7 +77,7 @@ describe('shared UI behavior in isolated Zotero', function () {
   });
 
   it('does not restart the leave timer as the pointer continues moving outside', async function () {
-    controller = bindMenu(anchor, build, 'hover');
+    setupMenu();
     enter();
     leave();
     await wait(150);
@@ -85,6 +87,7 @@ describe('shared UI behavior in isolated Zotero', function () {
   });
 
   it('keeps model menus click-only and releases all document subscriptions on disposal', function () {
+    const clickMenu = setupMenu(false);
     const add = doc.addEventListener;
     const remove = doc.removeEventListener;
     const handlers = new Set<EventListenerOrEventListenerObject>();
@@ -97,13 +100,14 @@ describe('shared UI behavior in isolated Zotero', function () {
       remove.call(doc, type, listener, options);
     };
     try {
-      controller = bindMenu(anchor, build, 'click');
       enter();
       assert.isUndefined(menu);
       anchor.dispatchEvent(new doc.defaultView!.MouseEvent('click', { bubbles: true, composed: true }));
+      menu = clickMenu.menu()!;
       assert.isTrue(menu?.isConnected);
       assert.equal(handlers.size, 2);
-      controller.dispose();
+      clickMenu.destroy();
+      controller = undefined;
       assert.equal(handlers.size, 0);
       assert.isFalse(menu?.isConnected);
     } finally {
@@ -113,7 +117,7 @@ describe('shared UI behavior in isolated Zotero', function () {
   });
 
   it('keeps hover bindings when a child document unloads', function () {
-    controller = bindMenu(anchor, build, 'hover');
+    setupMenu();
     const child = doc.createElementNS('http://www.w3.org/1999/xhtml', 'iframe') as HTMLIFrameElement;
     shell.appendChild(child);
     child.contentDocument!.dispatchEvent(new doc.defaultView!.Event('unload'));
@@ -133,7 +137,6 @@ describe('shared UI behavior in isolated Zotero', function () {
     registerModelInfoAnchor(anchor);
     unregisterModelInfoAnchors(dead);
     assert.isTrue(addon.data.modelInfoAnchors.has(anchor));
-    disposeMenusWithin(dead);
     unregisterModelInfoAnchors(shell);
   });
 
@@ -264,16 +267,9 @@ describe('shared UI behavior in isolated Zotero', function () {
 
   it('recognizes clicks within a Shadow DOM menu and closes on outside clicks', function () {
     const shadow = shell.attachShadow({ mode: 'open' });
-    shadow.appendChild(anchor);
-    controller = bindMenu(
-      anchor,
-      () => {
-        menu = doc.createElement('div');
-        shadow.appendChild(menu);
-        return menu;
-      },
-      'hover'
-    );
+    const target = doc.createElement('div');
+    shadow.appendChild(target);
+    setupMenu(true, target);
     enter();
     menu!.dispatchEvent(new doc.defaultView!.MouseEvent('click', { bubbles: true, composed: true }));
     assert.isTrue(menu?.isConnected);
@@ -281,19 +277,15 @@ describe('shared UI behavior in isolated Zotero', function () {
     assert.isFalse(menu?.isConnected);
   });
 
-  it('anchors drop-up choices two pixels above a bottom-aligned composer button', function () {
-    shell.style.cssText = 'position:fixed;left:30px;bottom:20px;width:260px;display:flex;flex-direction:column';
+  it('anchors drop-up choices two pixels above a bottom-aligned composer button', async function () {
+    shell.style.cssText = 'position:fixed;left:120px;bottom:20px;width:260px;display:flex;flex-direction:column';
     const composer = doc.createElement('div');
     composer.style.cssText = 'position:relative;display:flex;flex-direction:column';
-    anchor.style.cssText = 'display:block;height:28px;width:40px';
     shell.appendChild(composer);
-    composer.appendChild(anchor);
-    const originalAnchor = anchor.getBoundingClientRect();
     for (const align of ['center', 'left'] as const) {
-      const popup = openDropdownMenu({
+      const fixture = mountTestMenu(composer, false, {
         menuId: 'geometry-fixture',
-        anchor,
-        container: composer,
+
         dropUp: true,
         align,
         presentation: { menu: 'thinking-effort-dropdown', title: 'title', item: 'item', minWidth: '104px' },
@@ -307,13 +299,24 @@ describe('shared UI behavior in isolated Zotero', function () {
           },
         ],
       });
+      const { anchor } = fixture;
+      anchor.style.cssText = 'display:block;height:28px;width:40px';
+      const originalAnchor = anchor.getBoundingClientRect();
+      fixture.open();
+      const popup = fixture.menu()!;
+      await wait(240);
       const menuRect = popup.getBoundingClientRect(),
         buttonRect = anchor.getBoundingClientRect();
       assert.closeTo(buttonRect.top, originalAnchor.top, 0.5, 'inserting a menu must not move its button');
       assert.closeTo(menuRect.bottom, buttonRect.top - 2, 0.5, 'menu must not be displaced by its own height');
-      if (align === 'center') assert.closeTo(menuRect.left + menuRect.width / 2, buttonRect.left + buttonRect.width / 2, 0.5);
-      else assert.closeTo(menuRect.left, buttonRect.left, 0.5);
-      popup.remove();
+      if (align === 'center') {
+        assert.closeTo(menuRect.left + menuRect.width / 2, buttonRect.left + buttonRect.width / 2, 0.5);
+        shell.style.left = '30px';
+        await wait(100);
+        assert.closeTo(popup.getBoundingClientRect().left, 8, 0.5, 'keep a viewport gutter when centering would clip the menu');
+        shell.style.left = '120px';
+      } else assert.closeTo(menuRect.left, buttonRect.left, 0.5);
+      fixture.destroy();
     }
   });
 
@@ -466,6 +469,49 @@ describe('shared UI behavior in isolated Zotero', function () {
     }
   });
 
+  it('groups enabled models and refreshes both selectors after the host changes the active model', function () {
+    const original = addon.data.userProviderConfigV2;
+    const config = {
+      active: { providerId: 'one', modelId: 'a' },
+      addedProviders: { one: { name: 'First provider' }, two: { name: 'Second provider' } },
+      addedModels: [
+        { providerId: 'one', id: 'a', name: 'First model', family: 'gpt' },
+        { providerId: 'one', id: 'b', name: 'Disabled model', family: 'gpt', enabled: false },
+        { providerId: 'two', id: 'c', name: 'Third model', family: 'gpt' },
+      ],
+    };
+    const wrappers: HTMLElement[] = [];
+    const ids = ['selector-first', 'selector-second'];
+    try {
+      addon.data.userProviderConfigV2 = config as any;
+      for (const id of ids) {
+        const wrapper = InputArea(doc, id);
+        wrappers.push(wrapper);
+        shell.appendChild(wrapper);
+      }
+      const triggers = wrappers.map((wrapper) => wrapper.querySelector<HTMLButtonElement>('.model-info-container')!);
+      triggers[0].click();
+      const labels = (selector: string) =>
+        Array.from(shell.querySelectorAll(selector), (node) => node.getAttribute('aria-label') ?? node.textContent?.trim());
+      assert.deepEqual(labels('.model-dropdown-group-title'), ['First provider', 'Second provider']);
+      assert.deepEqual(labels('.model-dropdown-group-list button'), ['First model', 'Third model']);
+      assert.deepEqual(labels('.model-dropdown-item.selected'), ['First model']);
+      assert.deepEqual(labels('.model-dropdown-group-list button > span:last-child'), ['First model', 'Third model']);
+      config.active = { providerId: 'two', modelId: 'c' };
+      refreshAllModelInfoAnchors();
+      assert.isNull(shell.querySelector('.model-dropdown-menu'));
+      assert.deepEqual(labels('.model-info-label-text'), ['Third model', 'Third model']);
+      triggers[1].click();
+      assert.deepEqual(labels('.model-dropdown-item.selected'), ['Third model']);
+    } finally {
+      for (const wrapper of wrappers) (wrapper as any)._inputAreaAPI.dispose();
+      for (const id of ids) addon.chatManager.sessionsMap.delete(id);
+      addon.data.userProviderConfigV2 = original;
+      refreshAllModelInfoAnchors();
+    }
+    assert.isNull(shell.querySelector('.model-dropdown-menu'));
+  });
+
   it('opens fixed workspace mode menus for inspection while keeping their choices disabled', function () {
     const ids = [`fixed-menu-${Date.now()}`, `article-menu-${Date.now()}`];
     const shadow = shell.attachShadow({ mode: 'open' });
@@ -487,6 +533,20 @@ describe('shared UI behavior in isolated Zotero', function () {
       popup = shadow.querySelector('.chat-mode-dropdown')!;
       assert.isNotNull(popup);
       assert.lengthOf(popup.querySelectorAll('button:enabled'), 3, 'article modes remain selectable');
+      popup.querySelectorAll<HTMLButtonElement>('button')[1].click();
+      assert.equal(addon.chatManager.sessionsMap.get(ids[1])?.chatMode, 'full-text');
+      assert.equal(button.getAttribute('aria-expanded'), 'false');
+      button.click();
+      const effort = wrapper.querySelector<HTMLButtonElement>('.input-thinking-btn')!;
+      effort.click();
+      assert.isNull(shadow.querySelector('.chat-mode-dropdown'));
+      const options = shadow.querySelectorAll<HTMLButtonElement>('.thinking-effort-dropdown-item');
+      assert.isAbove(options.length, 1);
+      effort.dispatchEvent(new doc.defaultView!.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, composed: true }));
+      assert.strictEqual(shadow.activeElement, options[0]);
+      options[1].click();
+      assert.equal(effort.textContent?.trim(), options[1].textContent?.trim());
+      assert.isNull(shadow.querySelector('.thinking-effort-dropdown'));
     } finally {
       api.dispose();
       for (const id of ids) addon.chatManager.sessionsMap.delete(id);
@@ -495,26 +555,18 @@ describe('shared UI behavior in isolated Zotero', function () {
 
   it('uses XML-safe shared option controls and respects disabled options', function () {
     let selected = 0;
-    controller = bindMenu(
-      anchor,
-      () => {
-        menu = openDropdownMenu({
-          menuId: 'shared-menu-fixture',
-          anchor,
-          container: shell,
-          groups: [
-            {
-              items: [
-                { id: 'disabled', label: 'Disabled', disabled: true, onClick: () => selected++ },
-                { id: 'enabled', label: 'Enabled', onClick: () => selected++ },
-              ],
-            },
+    controller = mountTestMenu(shell, true, {
+      menuId: 'shared-menu-fixture',
+      groups: [
+        {
+          items: [
+            { id: 'disabled', label: 'Disabled', disabled: true, onClick: () => selected++ },
+            { id: 'enabled', label: 'Enabled', onClick: () => selected++ },
           ],
-        });
-        return menu;
-      },
-      'hover'
-    );
+        },
+      ],
+    });
+    anchor = controller.anchor;
     enter();
     const buttons = menu!.querySelectorAll('button');
     assert.lengthOf(buttons, 2);
@@ -526,7 +578,7 @@ describe('shared UI behavior in isolated Zotero', function () {
     assert.equal(selected, 1);
     assert.isFalse(menu!.isConnected);
     controller.open();
-    assert.isTrue(menu!.isConnected);
+    assert.isTrue(controller.menu()!.isConnected);
   });
 
   it('settles interrupted history animations without leaving input disabled', async function () {

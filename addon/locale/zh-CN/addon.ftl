@@ -79,6 +79,7 @@ model-dialog-search-models = 搜索模型、或输入模型ID后回车...
 model-dialog-custom-provider = 自定义提供商
 model-dialog-browse-model = 浏览并选择模型
 model-dialog-delete-model = 删除模型
+no-models-available = 暂无可用模型
 model-dialog-add-model = 添加模型
 model-dialog-connect-chatgpt = 连接 ChatGPT
 model-dialog-chatgpt-connected = 已连接

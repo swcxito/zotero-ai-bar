@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Readable } from 'svelte/store';
-  import type { HeaderData } from './contract';
+  import type { HeaderData, WorkspaceKind } from './contract';
   import { untrack, onDestroy } from 'svelte';
   import { syncChatTabHighlight, disposeChatTabHighlight } from '../../utils/chatTabHighlight';
   const { data }: { data: Readable<HeaderData> } = $props();
@@ -9,9 +9,21 @@
   const actionClass = sidebar ? 'zaibar-sidepane-btn' : 'zaibar-window-clear';
   const switchTitle = $derived(t($data.blocked ? 'chat-host-switch-busy' : sidebar ? 'chat-host-switch-to-window' : 'chat-host-switch-to-sidebar'));
   const newTitle = $derived(t($data.supportsHistory ? 'history-new-chat' : 'sidepane-clear-tooltip'));
+  const entries = $derived.by(() => {
+    const { hasArticle, translationVisible } = $data;
+    const kinds: WorkspaceKind[] = [];
+    if (hasArticle || !sidebar) kinds.push('article');
+    if (hasArticle && translationVisible) kinds.push('translation');
+    kinds.push('global-agent');
+    return kinds.map((kind) => ({
+      kind,
+      disabled: kind === 'article' && !hasArticle,
+      label: t(kind === 'article' && !hasArticle ? 'workspace-no-article' : `workspace-${kind}`),
+    }));
+  });
   let tabs: HTMLElement;
   $effect(() => {
-    if ($data.tabs.length) syncChatTabHighlight(tabs);
+    if (entries.length) syncChatTabHighlight(tabs);
   });
   onDestroy(() => disposeChatTabHighlight(tabs));
 </script>
@@ -25,7 +37,7 @@
 {/snippet}
 
 <div bind:this={tabs} class={tabClass + 's'}>
-  {#each $data.tabs as tab (tab.kind)}
+  {#each entries as tab (tab.kind)}
     <button
       type="button"
       class={tabClass}

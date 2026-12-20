@@ -3,9 +3,8 @@ import { renderMarkdown } from '../../src/utils/markdown';
 import { renderPersistedTranscript } from '../../src/modules/chatUI';
 import { Session } from '../../src/modules/chatManager';
 import { grepInTextPaginated } from '../../src/utils/textSearch';
-import { openDropdownMenu, closeDropdownMenu } from '../../src/components/dropdownMenu';
-import { bindMenu } from '../../src/components/menuController';
-import { createChatTurnNavigator } from '../../src/components/chatTurnNavigator';
+import { mountTestMenu } from '../dropdown-fixture';
+import { createChatTurnNavigator } from '../../src/modules/chat/chatTurnNavigator';
 
 describe('review regressions in isolated Zotero', function () {
   let doc: Document;
@@ -94,13 +93,8 @@ describe('review regressions in isolated Zotero', function () {
 
   it('flips a menu at the top edge and follows its moved anchor', async function () {
     host.style.cssText = 'position:fixed;left:30px;top:4px;width:260px;height:300px;z-index:99999';
-    const anchor = doc.createElement('button');
-    anchor.style.cssText = 'width:40px;height:28px';
-    host.appendChild(anchor);
-    const menu = openDropdownMenu({
+    const fixture = mountTestMenu(host, false, {
       menuId: 'review-geometry',
-      anchor,
-      container: host,
       dropUp: true,
       presentation: { menu: 'review-menu', title: 'title', item: 'item', minWidth: '104px' },
       groups: [
@@ -112,6 +106,10 @@ describe('review regressions in isolated Zotero', function () {
         },
       ],
     });
+    const { anchor } = fixture;
+    anchor.style.cssText = 'width:40px;height:28px';
+    fixture.open();
+    const menu = fixture.menu()!;
     menu.style.cssText += ';width:150px;height:80px';
     try {
       await wait();
@@ -120,29 +118,20 @@ describe('review regressions in isolated Zotero', function () {
       await wait();
       assert.closeTo(menu.getBoundingClientRect().bottom, anchor.getBoundingClientRect().top - 2, 1);
     } finally {
-      closeDropdownMenu(doc, 'review-geometry');
+      fixture.destroy();
     }
   });
 
   it('closes click menus with Escape and returns focus to the anchor', function () {
-    const anchor = doc.createElement('button');
-    host.appendChild(anchor);
-    const controller = bindMenu(
-      anchor,
-      () => {
-        const menu = doc.createElement('div');
-        host.appendChild(menu);
-        return menu;
-      },
-      'click'
-    );
+    const controller = mountTestMenu(host);
+    const { anchor } = controller;
     try {
       controller.open();
       doc.dispatchEvent(new doc.defaultView!.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       assert.lengthOf(host.children, 1);
       assert.strictEqual(doc.activeElement, anchor);
     } finally {
-      controller.dispose();
+      controller.destroy();
     }
   });
 

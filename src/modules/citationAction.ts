@@ -18,7 +18,7 @@
 
 import { itemAttachments, metadataItem } from '../utils/attachments';
 import { getString } from '../utils/locale';
-import { promptForAttachment } from '../components/attachmentPicker';
+import { promptForAttachment } from '../runtime/attachmentPicker';
 /**
  * Resolve a citation marker target and open it in Zotero's reader.
  *

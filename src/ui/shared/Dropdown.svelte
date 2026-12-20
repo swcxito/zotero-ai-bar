@@ -2,36 +2,39 @@
   import { onMount } from 'svelte';
   import { autoUpdate, computePosition, flip, offset, shift, size } from '@floating-ui/dom';
   import type { DropdownData } from './contract';
-  const { groups, menuId, anchor, dropUp, align, detached, presentation, emptyText, footer, icon, close }: DropdownData = $props();
+  const {
+    visible,
+    enter,
+    leave,
+    groups,
+    menuId,
+    anchor,
+    dropUp,
+    align,
+    presentation,
+    emptyText,
+    footer,
+    icon,
+    close,
+  }: DropdownData & { visible: boolean; enter: () => void; leave: () => void } = $props();
   let dropdown: HTMLElement;
   export function element() {
     return dropdown;
   }
   function draw(target: HTMLElement, markup: string) {
-    icon(target, markup, false);
+    icon?.(target, markup, false);
   }
   function drawModel(target: HTMLElement, markup: string) {
-    icon(target, markup, true);
+    icon?.(target, markup, true);
   }
   onMount(() => {
     const doc = anchor.ownerDocument;
-    const container = dropdown.parentElement!;
+    const container = dropdown.offsetParent ?? dropdown.parentElement!;
     const containerRect = container.getBoundingClientRect();
     const anchorRect = anchor.getBoundingClientRect();
-    if (dropUp) {
-      // Pop above the button, right-aligned with it (sidebar model selector).
-      dropdown.style.bottom = `${containerRect.bottom - anchorRect.top + 2}px`;
-      dropdown.style.top = 'auto';
-      dropdown.style.right = `${containerRect.right - anchorRect.right}px`;
-      dropdown.style.left = 'auto';
-    } else {
-      dropdown.style.top = `${anchorRect.bottom - containerRect.top + 2}px`;
-      dropdown.style.bottom = 'auto';
-      dropdown.style.left = `${anchorRect.left - containerRect.left}px`;
-      dropdown.style.right = 'auto';
-    }
-    dropdown.style.zIndex = '10001';
-
+    // Set the initial vertical offset synchronously. Floating UI then handles viewport collisions.
+    dropdown.style.bottom = dropUp ? containerRect.bottom - anchorRect.top + 2 + 'px' : 'auto';
+    dropdown.style.top = dropUp ? 'auto' : anchorRect.bottom - containerRect.top + 2 + 'px';
     const horizontal = align ?? (dropUp ? 'right' : 'left');
     dropdown.style.left =
       horizontal === 'right' ? 'auto' : `${anchorRect.left - containerRect.left + (horizontal === 'center' ? anchorRect.width / 2 : 0)}px`;
@@ -75,7 +78,7 @@
     const update = () => {
       if (!anchor.isConnected || !dropdown.isConnected) {
         queueMicrotask(() => {
-          if (!disposed) detached(dropdown);
+          if (!disposed) close();
         });
         return;
       }
@@ -107,18 +110,28 @@
 
 <!-- Keep the menu out of normal flow before measuring a bottom-aligned composer. -->
 <div
+  role="menu"
+  tabindex="-1"
   bind:this={dropdown}
   id={menuId}
   class={presentation?.menu ?? 'model-dropdown-menu'}
-  style="position:absolute;z-index:10001"
+  onmouseenter={enter}
+  onmouseleave={leave}
+  style="position:absolute;z-index:10001;transition:opacity 150ms ease-out,transform 150ms ease-out;transform-origin:bottom"
+  style:opacity={visible ? 1 : 0}
+  style:transform={visible ? 'scale(1)' : 'scale(0.95)'}
   style:min-width={presentation?.minWidth}
 >
-  {#each groups as group}
+  {#each groups.filter((group) => group.items.length) as group}
     {#if group.title}<div class={presentation?.title ?? 'model-dropdown-group-title'}>{group.title}</div>{/if}
     <div class={presentation?.list ?? 'model-dropdown-group-list'}>
       {#each group.items as item}
         <button
           type="button"
+          role={item.selected === undefined ? 'menuitem' : 'menuitemradio'}
+          aria-checked={item.selected}
+          aria-label={item.label}
+          tabindex="-1"
           disabled={item.disabled}
           data-zaibar-copy-ignore="true"
           class={[presentation?.item ?? 'model-dropdown-item', item.selected && (presentation ? 'is-selected' : 'selected')]}
@@ -136,9 +149,9 @@
             }
           }}
         >
-          {#if item.modelIcon}<span class="model-dropdown-icon-holder" use:drawModel={item.modelIcon}></span>
-          {:else if item.iconMarkup}<span class="dropdown-item-icon-text" use:draw={item.iconMarkup}></span>
-          {:else if item.iconText}<span class="dropdown-item-icon-text">{item.iconText}</span>{/if}<span>{item.label}</span>
+          {#if item.modelIcon}<span class="model-dropdown-icon-holder" aria-hidden="true" use:drawModel={item.modelIcon}></span>
+          {:else if item.iconMarkup}<span class="dropdown-item-icon-text" aria-hidden="true" use:draw={item.iconMarkup}></span>
+          {:else if item.iconText}<span class="dropdown-item-icon-text" aria-hidden="true">{item.iconText}</span>{/if}<span>{item.label}</span>
         </button>
       {/each}
     </div>
@@ -149,6 +162,8 @@
     <div class="model-dropdown-add-footer">
       <button
         type="button"
+        role="menuitem"
+        tabindex="-1"
         class="model-dropdown-item model-dropdown-add-button"
         onclick={(e) => {
           e.stopPropagation();
@@ -156,7 +171,7 @@
           footer?.action();
         }}
       >
-        <span class="dropdown-item-icon-text">+</span><span>{footer.label}</span></button
+        <span class="dropdown-item-icon-text" aria-hidden="true">+</span><span>{footer.label}</span></button
       >
     </div>
   {/if}

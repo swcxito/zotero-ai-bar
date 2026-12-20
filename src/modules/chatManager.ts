@@ -65,8 +65,8 @@ import {
   type PersistedConversation,
   type PersistedTurn,
 } from './chatHistoryStore';
-import { createUserMessageBubble } from '../components/userBubble';
-import { disposeChatTurnNavigatorHost } from '../components/chatTurnNavigator';
+import { createUserMessageBubble } from './chat/messages';
+import { disposeChatTurnNavigatorHost } from './chat/chatTurnNavigator';
 import { calculateContextBudget, createCheckpointMessage, type ContextCheckpoint } from './contextCompaction';
 import { buildDocumentSnapshot, createDocumentFingerprint } from '../utils/documentSnapshot';
 import { waitForSelectionContext } from '../utils/selectionContext';
@@ -1143,7 +1143,7 @@ export class ChatManager {
       // the cacheable system prefix, and each historical turn carries its own
       // selection so multi-round context stays aligned.
       // Note: the displayed user bubble is built from the raw prompt text
-      // (see inputArea.ts / userBubble.ts), so this block never reaches the
+      // (see inputArea.ts / messages.ts), so this block never reaches the
       // UI or the copy button.
       const contextLeft = selectionContext?.[0] || '';
       const contextRight = selectionContext?.[2] || '';

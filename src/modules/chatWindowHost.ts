@@ -1,18 +1,17 @@
 import { sessionMessageContainer } from '../utils/chatSessionDOM';
 import { createChatHistoryController, workspaceSession, workspaceInputContext } from './chatViewController';
-import { InputArea, type InputAreaAPI } from '../components/inputArea';
-import { watchChatMessages } from '../components/chatBox';
-import { createChatTurnNavigator, disposeChatTurnNavigatorHost, setChatTurnNavigatorHost } from '../components/chatTurnNavigator';
-import { mountChatEmptyState, syncChatEmptyState } from '../components/chatEmptyState';
+import { InputArea, type InputAreaAPI } from './chat/inputArea';
+import { watchChatMessages } from './chat/messages';
+import { createChatTurnNavigator, disposeChatTurnNavigatorHost, setChatTurnNavigatorHost } from './chat/chatTurnNavigator';
+import { mountChatEmptyState, syncChatEmptyState } from './chat/chatEmptyState';
 import { renderMarkdown } from '../utils/markdown';
 
 import { installChatSelectionCopyHandler, registerChatSelectionCopyContainer, uninstallChatSelectionCopyHandler } from '../utils/chatSelectionCopy';
 import { SHARED_CHAT_DRAFT_ID } from '../utils/chatDraft';
-import { attachMarkdownHandlers, renderPersistedTranscript } from './chatUI';
+import { attachMarkdownHandlers, renderPersistedTranscript, createSkinPreview } from './chatUI';
 import { applyChatFontSize } from '../utils/chatFontSize';
 import { registerChatSkinRoot } from '../utils/chatSkin';
-import { updateChatHeaderActions, disposeChatHeader, mountChatHeader, refreshChatHeader } from '../components/chatHeader';
-import { createSkinPreview } from '../components/skinPreview';
+import { updateChatHeaderActions, disposeChatHeader, mountChatHeader, refreshChatHeader } from './chat/chatHeader';
 import type { Session } from './chatManager';
 import { GLOBAL_AGENT_SESSION_ID, getSessionId, getWorkspaceSnapshot, subscribeChatWorkspace } from './chatWorkspace';
 

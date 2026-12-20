@@ -16,8 +16,8 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
-import { getChatUI } from '../components/chatRuntime';
-import { windowServices } from '../components/windowServices';
+import { getChatUI } from '../runtime/chatRuntime';
+import { windowServices } from '../runtime/windowServices';
 import { resolveAttachment } from '../utils/attachments';
 import { config } from '../../package.json';
 import { registerChatSkinRoot } from '../utils/chatSkin';

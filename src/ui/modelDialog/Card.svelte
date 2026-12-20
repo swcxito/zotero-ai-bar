@@ -1,5 +1,6 @@
 <script lang="ts">
   import { flushSync, untrack } from 'svelte';
+  import PlanBadge from './PlanBadge.svelte';
   import RuntimeSettings from './RuntimeSettings.svelte';
   import ModelList from './ModelList.svelte';
   import IconButton from '../shared/IconButton.svelte';
@@ -41,12 +42,7 @@
               {#if details.email || details.plan}
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
                   {#if details.email}<span class="break-all">{details.email}</span>{/if}
-                  {#if details.plan}<span
-                      class={[
-                        'box-border inline-flex h-4 shrink-0 items-center rounded-full border px-2 text-xs font-medium leading-none',
-                        details.colors,
-                      ]}>{details.plan}</span
-                    >{/if}
+                  {#if details.plan}<PlanBadge provider={card.key} plan={details.plan} {t} />{/if}
                 </div>
               {/if}
               <div class="break-words text-xs text-zinc-500 dark:text-zinc-400">{details.runtime}</div>

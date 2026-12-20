@@ -20,7 +20,7 @@ import { config } from '../../package.json';
 import { registerChatSkinRoot } from '../utils/chatSkin';
 import { getString } from '../utils/locale';
 import { getPref } from '../utils/prefs';
-import { createSubscriptionRuntimeSettings } from '../components/subscriptionRuntimeSettings';
+import { createSubscriptionRuntimeSettings } from '../runtime/subscriptionRuntimeSettings';
 import {
   getModelsDevLogoUrl,
   resolveProviderIcon,
@@ -41,8 +41,8 @@ import { createClaudeCodeSettings, claudeCodeHeadDetails } from './claudeCode/se
 import { CLAUDE_CODE_PROVIDER_ID } from './claudeCode/protocol';
 import { createAgySettings, agyHeadDetails } from './agy/settings';
 import { AGY_PROVIDER_ID } from './agy/protocol';
-import { windowServices } from '../components/windowServices';
-import { codexHeaderDetails } from '../components/codexCardHeader';
+import { windowServices } from '../runtime/windowServices';
+import { maskAccountEmail } from '../utils/maskAccountEmail';
 import { isWindowAlive } from '../utils/window';
 import { ModelDialogLifecycle, type ManagedModelDialog } from '../utils/modelDialogLifecycle';
 import type { SubscriptionConnectKey } from '../utils/subscriptionConnectState';
@@ -365,7 +365,12 @@ class ModelDialog implements ManagedModelDialog<Window> {
   }
 
   private codexHeadDetails(accountKey?: string): AccountDetails {
-    if (accountKey) return codexHeaderDetails(accountKey, codexRuntime.account?.planType, codexRuntime.info?.version || 'Codex');
+    if (accountKey)
+      return {
+        email: maskAccountEmail(accountKey),
+        plan: codexRuntime.account?.planType || 'unknown',
+        runtime: codexRuntime.info?.version || 'Codex',
+      };
     return { message: getString('codex-status-not-logged-in') };
   }
 

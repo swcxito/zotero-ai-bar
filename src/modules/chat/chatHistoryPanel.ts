@@ -1,22 +1,12 @@
-import type { HistoryState } from '../ui/chat/contract';
-import { getChatUI, chatContentUrl } from './chatRuntime';
-import type { Session } from '../modules/chatManager';
-import type { PersistedConversation } from '../modules/chatHistoryStore';
-import { getString } from '../utils/locale';
+import type { HistoryState } from '../../ui/chat/contract';
+import { getChatUI, chatContentUrl } from '../../runtime/chatRuntime';
+import type { Session } from '../chatManager';
+import { getString } from '../../utils/locale';
 
 export interface ChatHistoryPanelOptions {
   onActivate: (conversationId: string) => void | Promise<void>;
   onCurrentDeleted: () => void | Promise<void>;
   onClose: () => void;
-}
-
-function previewText(conversation: PersistedConversation): string {
-  const turn = conversation.turns.at(-1);
-  return (turn?.userText || turn?.assistantMarkdown || '')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/[`*_>#~-]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
 }
 
 export function mountChatHistoryPanel(host: HTMLElement, session: Session, options: ChatHistoryPanelOptions): () => void {
@@ -25,18 +15,29 @@ export function mountChatHistoryPanel(host: HTMLElement, session: Session, optio
   const read = (): HistoryState => ({
     busy: !!session.pending.abortController,
     currentId: session.conversationId,
-    items: manager.listConversations(session).map((item) => ({
-      id: item.id,
-      title: item.title,
-      favorite: item.favorite,
-      lastMessageAt: item.lastMessageAt,
-      preview: previewText(item),
-    })),
+    items: manager.listConversations(session).map((item) => {
+      const last = item.turns.at(-1);
+      return {
+        id: item.id,
+        title: item.title,
+        favorite: item.favorite,
+        lastMessageAt: item.lastMessageAt,
+        preview: last?.userText || last?.assistantMarkdown || '',
+      };
+    }),
   });
+  let disposed = false;
   const view = mountHistory(host, {
     contentUrl: chatContentUrl,
     t: getString,
     initial: read(),
+    subscribe(update) {
+      return manager.subscribeHistory(() => {
+        if (disposed) return;
+        if (!host.isConnected) dispose();
+        else update(read());
+      });
+    },
     close: options.onClose,
     activate(id) {
       if (manager.activateConversation(session, id)) void options.onActivate(id);
@@ -52,16 +53,9 @@ export function mountChatHistoryPanel(host: HTMLElement, session: Session, optio
       if (manager.deleteConversation(session, id) && current) void options.onCurrentDeleted();
     },
   });
-  let disposed = false;
-  const unsubscribe = manager.subscribeHistory(() => {
-    if (disposed) return;
-    if (!host.isConnected) dispose();
-    else view.update(read());
-  });
   function dispose() {
     if (disposed) return;
     disposed = true;
-    unsubscribe();
     view.destroy();
   }
   return dispose;

@@ -9,7 +9,7 @@ import {
   getMarkerHitIndex,
   pairChatTurnRoles,
   shouldUseCompactNavigator,
-} from '../src/components/chatTurnNavigator';
+} from '../src/utils/turnNavigation';
 
 describe('chatTurnNavigator', function () {
   it('uses the wider visibility threshold', function () {

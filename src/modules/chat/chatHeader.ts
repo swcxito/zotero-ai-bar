@@ -1,13 +1,7 @@
-import { getChatUI, chatContentUrl } from './chatRuntime';
-import { windowServices } from './windowServices';
-import {
-  getWorkspaceSnapshot,
-  hideTranslationWorkspace,
-  selectWorkspaceKind,
-  type ChatWorkspaceHost,
-  type ChatSessionKind,
-} from '../modules/chatWorkspace';
-import type { HeaderData } from '../ui/chat/contract';
+import { getChatUI, chatContentUrl } from '../../runtime/chatRuntime';
+import { windowServices } from '../../runtime/windowServices';
+import { getWorkspaceSnapshot, hideTranslationWorkspace, selectWorkspaceKind, type ChatWorkspaceHost } from '../chatWorkspace';
+import type { HeaderData } from '../../ui/chat/contract';
 
 const headers = new WeakMap<
   HTMLElement,
@@ -31,20 +25,14 @@ export function mountChatHeader(
   const read = (): HeaderData => {
     const snapshot = getWorkspaceSnapshot(host);
     const source = snapshot.sourceTabId;
-    const kinds: ChatSessionKind[] = source || !sidebar ? ['article'] : [];
-    if (source && snapshot.translationVisible) kinds.push('translation');
-    kinds.push('global-agent');
     return {
       ...windowServices,
       sidebar,
       contentUrl: chatContentUrl,
       supportsHistory,
       actionsDisabled,
-      tabs: kinds.map((kind) => ({
-        kind,
-        disabled: kind === 'article' && !source,
-        label: windowServices.t(kind === 'article' && !source ? 'workspace-no-article' : `workspace-${kind}`),
-      })),
+      hasArticle: !!source,
+      translationVisible: snapshot.translationVisible,
       preview: typeof __env__ !== 'undefined' && __env__ !== 'production',
       active: actions.previewVisible() ? 'preview' : snapshot.activeKind,
       blocked: Array.from(addon.chatManager.sessionsMap.values()).some(
@@ -61,7 +49,7 @@ export function mountChatHeader(
       newChat: actions.newChat,
       history: actions.history,
       async switchHost() {
-        const { switchChatHost } = await import('../modules/chatHostController');
+        const { switchChatHost } = await import('../chatHostController');
         await switchChatHost(sidebar ? 'window' : 'sidebar');
       },
     };

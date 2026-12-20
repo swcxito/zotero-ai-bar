@@ -19,29 +19,35 @@
 import type { ModelMessage } from 'ai';
 import { sessionElement } from '../utils/chatSessionDOM';
 import { metadataItem, creatorNames } from '../utils/attachments';
-import { getChatUI, ownChatView, releaseChatView } from '../components/chatRuntime';
+import { windowServices } from '../runtime/windowServices';
+import { getChatUI, ownChatView, releaseChatView } from '../runtime/chatRuntime';
 import type { ToolDetails, TranslationData } from '../ui/chat/contract';
 import type { View } from '../ui/shared/contract';
-import { ChatBox, finishChatMessage } from '../components/chatBox';
-import { ToolCallBox, updateToolCallBox } from '../components/toolCallBox';
-import { createToolActivity } from '../components/toolActivity';
+import {
+  ChatBox,
+  finishChatMessage,
+  captureAssistantPreviewSnapshot,
+  createUserMessageBubble,
+  createToolActivity,
+  ToolCallBox,
+  updateToolCallBox,
+} from './chat/messages';
 import { renderMarkdown, type MarkdownRenderContext } from '../utils/markdown';
 import { createStreamRenderer } from '../utils/streamRenderer';
 import { updateMarkdownContent } from '../utils/markdownContent';
 import type { Session, TokenUsage } from './chatManager';
 import { isContextOverflowError } from './contextCompaction';
-import { IconView } from '../components/iconView';
-import { Icons } from '../components/common';
+import { IconView } from '../utils/iconView';
+import { Icons } from '../utils/icons';
 import { getString } from '../utils/locale';
-import { showChatImages } from '../components/imagePreview';
+import { showChatImages } from './chat/imagePreview';
 import { buildErrorMessage } from './llm';
 import { getActiveModelContextLimit, saveV2Config } from '../utils/providers';
 import { contextTokenInfo, normalizeUsage } from '../utils/tokenUsage';
 import { openCitation } from './citationAction';
 import { getItemFullTextByPage } from '../utils/zoteroItemAccess';
 import { normalizePartOfSpeech, type TranslationResult } from '../utils/translation';
-import { createUserMessageBubble } from '../components/userBubble';
-import { captureAssistantPreviewSnapshot, setChatTranslationPreview } from '../components/chatTurnNavigator';
+import { setChatTranslationPreview } from './chat/chatTurnNavigator';
 import type { AskUserPayload } from '../utils/agentSchemas';
 import { readToolAnswer, stripToolAnswerMarker } from '../utils/toolAnswer';
 
@@ -1205,7 +1211,6 @@ export function onReasoningStartV2(session: Session) {
   const box = ToolCallBox({
     doc,
     toolName: 'thinking',
-    icon: Icons.Brain,
     summary,
     details: { kind: 'reasoning', text: '' },
     isExpanded: true,
@@ -1627,4 +1632,28 @@ export function onAgentAskUser(session: Session, payload: AskUserPayload) {
   if (signal?.aborted) return cancel();
   signal?.addEventListener('abort', cancel, { once: true });
   maybeAutoScroll(session);
+}
+
+/** Use the same Markdown and native handlers as real messages in the development preview. */
+export function createSkinPreview(doc: Document) {
+  const root = doc.createElement('div');
+  const { mountSkinPreview } = getChatUI(doc);
+  if (!mountSkinPreview) return root;
+  const destroy = mountSkinPreview(root, {
+    ...windowServices,
+    markdown(target, text) {
+      void renderMarkdown(text).then((html) => {
+        if (!target.isConnected) return;
+        target.innerHTML = html;
+        attachMarkdownHandlers(target);
+      });
+    },
+    copy(text) {
+      if (!text) return false;
+      new ztoolkit.Clipboard().addText(text, 'text/plain').copy();
+      return true;
+    },
+  });
+  ownChatView(root, destroy);
+  return root;
 }

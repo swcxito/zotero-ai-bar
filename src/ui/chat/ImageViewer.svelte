@@ -16,6 +16,15 @@
     close
   );
   onMount(() => {
+    const previous = overlay?.ownerDocument.activeElement;
+    if (overlay) {
+      overlay.style.cssText =
+        'position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.72);cursor:pointer;user-select:none;';
+      overlay.tabIndex = -1;
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-label', t('chat-image-preview'));
+      overlay.focus();
+    }
     const target = overlay ?? document;
     const key = (e: Event) => flushSync(() => navigation.key((e as KeyboardEvent).key));
     const background = (e: MouseEvent) => {
@@ -26,6 +35,7 @@
     return () => {
       target.removeEventListener('keydown', key);
       overlay?.removeEventListener('click', background);
+      if (previous?.isConnected && overlay?.ownerDocument.activeElement === overlay) (previous as HTMLElement).focus?.();
     };
   });
   async function copy() {

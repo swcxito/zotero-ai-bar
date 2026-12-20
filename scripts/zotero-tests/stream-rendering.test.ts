@@ -1,6 +1,6 @@
 import { assert } from 'chai';
-import { InputArea } from '../../src/components/inputArea';
-import { ChatBox, disposeChatMessage } from '../../src/components/chatBox';
+import { InputArea } from '../../src/modules/chat/inputArea';
+import { ChatBox, disposeChatMessage, createToolActivity } from '../../src/modules/chat/messages';
 import { normalizeTranslationResultCandidate } from '../../src/utils/translation';
 import { Session } from '../../src/modules/chatManager';
 import {
@@ -21,7 +21,6 @@ import {
 } from '../../src/modules/chatUI';
 import { contextTokenInfo } from '../../src/utils/tokenUsage';
 import { TOOL_FINAL_ANSWER_MARKER } from '../../src/utils/toolAnswer';
-import { createToolActivity } from '../../src/components/toolActivity';
 import { getString } from '../../src/utils/locale';
 import { renderMarkdown, type MarkdownRenderContext } from '../../src/utils/markdown';
 import { updateMarkdownContent } from '../../src/utils/markdownContent';

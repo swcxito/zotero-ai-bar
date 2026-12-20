@@ -6,6 +6,7 @@
   let status = $state('');
   let collapsedByUser = false;
   onMount(() => {
+    target.className = 'chat-tool-activity my-2';
     target.toggleAttribute('data-open', true);
   });
   export function content() {

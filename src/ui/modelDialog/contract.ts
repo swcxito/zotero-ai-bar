@@ -68,7 +68,6 @@ export interface AccountDetails {
   message?: string;
   email?: string;
   plan?: string;
-  colors?: string[];
   runtime?: string;
 }
 export interface RuntimeSettings {

@@ -1,6 +1,6 @@
 /*
  * SPDX-License-Identifier: AGPL-3.0-only
- * chatBox.ts
+ * messages.ts
  *
  * This file is part of Zotero AI Bar.
  * Zotero AI Bar - A handy AI assistant integration for Zotero
@@ -16,10 +16,12 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
-import { getChatUI, releaseChatView } from './chatRuntime';
-import { windowServices } from './windowServices';
-import type { MessageProps, MessageView, ReplyUsage } from '../ui/chat/contract';
-import { renderedElementToPlainText } from '../utils/chatSelectionCopy';
+import { getChatUI, releaseChatView, ownChatView } from '../../runtime/chatRuntime';
+import { windowServices } from '../../runtime/windowServices';
+import { applyChatAuxiliaryFontSize } from '../../utils/chatFontSize';
+import { getString } from '../../utils/locale';
+import type { ChatUI, MessageProps, MessageView, ReplyUsage, ToolDetails } from '../../ui/chat/contract';
+import { renderedElementToPlainText } from '../../utils/chatSelectionCopy';
 
 export interface ChatBoxProps {
   doc: Document;
@@ -40,8 +42,12 @@ export interface ChatBoxProps {
 function getAnswerText(messageEl: Element | null | undefined): string {
   if (!messageEl) return '';
   const clone = messageEl.cloneNode(true) as HTMLElement;
-  clone.querySelectorAll('.chat-tool-activity, .tool-call-box, .chat-source-label').forEach((el) => el.remove());
+  clone.querySelectorAll('.chat-tool-activity, .tool-call-box, .chat-source-label, .chat-actions').forEach((el) => el.remove());
   return renderedElementToPlainText(clone);
+}
+
+export function captureAssistantPreviewSnapshot(assistant: HTMLElement) {
+  assistant.dataset.chatPreviewText = getAnswerText(assistant.querySelector('.chat-message')).replace(/\s+/g, ' ').trim();
 }
 
 const messages = new WeakMap<Node, MessageView>();
@@ -78,13 +84,6 @@ export function watchChatMessages(container: HTMLElement) {
 
 export function ChatBox({ doc, isUser = false, onRegenerate, message, source, response }: ChatBoxProps): HTMLElement {
   const box = doc.createElement('div');
-  box.className = 'flex min-w-0 flex-col duration-300 animate-in fade-in slide-in-from-bottom-3';
-  if (isUser) {
-    box.classList.add('items-end', 'min-w-[160px]', 'justify-end', 'self-end');
-    if (message) box.classList.add('max-w-[95%]', 'sm:max-w-[85%]');
-    else box.classList.add('w-full');
-  } else box.classList.add('items-start', 'w-full');
-  box.dataset.chatRole = isUser ? 'user' : 'assistant';
   const view = getChatUI(doc).mountMessage(box, {
     ...windowServices,
     ...message,
@@ -101,6 +100,56 @@ export function ChatBox({ doc, isUser = false, onRegenerate, message, source, re
       return true;
     },
   });
+  if (message?.reference) applyChatAuxiliaryFontSize(box);
   messages.set(box, view);
   return box;
+}
+
+export function createUserMessageBubble(
+  doc: Document,
+  text: string,
+  imageUrls: string[],
+  openImageViewer: (images: string[], index: number) => void,
+  referenceText?: string
+): HTMLElement {
+  return ChatBox({
+    doc,
+    isUser: true,
+    message: {
+      text,
+      images: imageUrls,
+      reference: referenceText?.trim() ? referenceText : undefined,
+      openImage: (index) => openImageViewer(imageUrls, index),
+    },
+  });
+}
+
+export interface ToolCallBoxProps {
+  doc: Document;
+  toolName: string;
+  summary: string;
+  details: ToolDetails;
+  isExpanded?: boolean;
+}
+
+const cards = new WeakMap<HTMLElement, ReturnType<ChatUI['tool']>>();
+export function ToolCallBox({ doc, toolName, summary, details, isExpanded = false }: ToolCallBoxProps): HTMLElement {
+  const box = doc.createElement('div');
+  const view = getChatUI(doc).tool(box, { ...windowServices, name: toolName, summary, details: details ?? '', expanded: isExpanded });
+  cards.set(box, view);
+  ownChatView(box, () => {
+    cards.delete(box);
+    view.destroy();
+  });
+  return box;
+}
+export function updateToolCallBox(box: HTMLElement, summary: string, details?: ToolDetails, expanded?: boolean) {
+  cards.get(box)?.update(summary, details, expanded);
+}
+
+export function createToolActivity(doc: Document) {
+  const root = doc.createElement('div');
+  const { destroy, ...controls } = getChatUI(doc).activity(root, getString('chat-tool-activity'));
+  ownChatView(root, destroy);
+  return { root, ...controls };
 }

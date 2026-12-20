@@ -15,7 +15,27 @@
     type MarkerGroupMaskBounds,
   } from '../../utils/turnNavigation';
   import type { NavigatorProps } from './contract';
-  const { shell, messageContainer, label, turnLabel, userPreview, assistantPreview }: NavigatorProps = $props();
+  const { shell, messageContainer, t, turnLabel, translationLabel }: NavigatorProps = $props();
+  function collapseWhitespace(value: string): string {
+    return value.replace(/\s+/g, ' ').trim();
+  }
+
+  function userPreview(turn: ChatTurnNodes): string {
+    const translation = turn.assistant?.dataset.chatTranslationPreview;
+    if (translation?.trim()) {
+      return translationLabel(collapseWhitespace(translation));
+    }
+    const preview = turn.user?.dataset.chatPreviewText;
+    if (preview?.trim()) return collapseWhitespace(preview);
+    return t('chat-turn-navigator-empty-user');
+  }
+
+  function assistantPreview(turn: ChatTurnNodes): string {
+    const preview = turn.assistant?.dataset.chatPreviewText;
+    if (preview === undefined) return t('chat-turn-navigator-generating');
+    return collapseWhitespace(preview) || t('chat-turn-navigator-empty-assistant');
+  }
+
   const doc = untrack(() => shell.ownerDocument);
   let rail: HTMLElement;
   let preview: HTMLElement;
@@ -191,6 +211,7 @@
   };
 
   onMount(() => {
+    shell.classList.add('chat-turn-navigator-shell');
     messageContainer.addEventListener('scroll', scheduleRefresh, { passive: true });
 
     const MutationObserverCtor = view?.MutationObserver;
@@ -232,7 +253,7 @@
 <nav
   bind:this={rail}
   class="chat-turn-navigator"
-  aria-label={label}
+  aria-label={t('chat-turn-navigator-label')}
   tabindex="0"
   data-expanded={String(hoveredIndex !== null)}
   style:--chat-turn-navigator-mask-top={maskBounds ? maskBounds.top + 'px' : undefined}

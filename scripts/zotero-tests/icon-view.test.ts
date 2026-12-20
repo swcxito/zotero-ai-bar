@@ -1,7 +1,7 @@
 import { assert } from 'chai';
-import { Icons, ModelIcons } from '../../src/components/common';
-import { IconView } from '../../src/components/iconView';
-import { createImageViewer } from '../../src/components/imagePreview';
+import { Icons, ModelIcons } from '../../src/utils/icons';
+import { IconView } from '../../src/utils/iconView';
+import { createImageViewer } from '../../src/modules/chat/imagePreview';
 
 describe('SVG icons in native Zotero XHTML', function () {
   const svgNamespace = 'http://www.w3.org/2000/svg';

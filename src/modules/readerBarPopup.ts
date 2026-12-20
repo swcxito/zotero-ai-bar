@@ -18,18 +18,17 @@ import { isUsableNode } from '../utils/domLife';
  */
 
 import { metadataItem } from '../utils/attachments';
-import { bindMenu, disposeMenusWithin } from '../components/menuController';
 import { config } from '../../package.json';
 import { registerChatSkinRoot } from '../utils/chatSkin';
 import { getSelectionContext } from '../utils/selectionContext';
 import { getString } from '../utils/locale';
 import { getPref } from '../utils/prefs';
 import { aiBarCommands } from '../utils/prompts';
-import { getChatUI, ownChatView, releaseChatView } from '../components/chatRuntime';
-import { modelSelector, unregisterModelInfoAnchors } from '../components/modelInfo';
-import { openDropdownMenu, type DropdownMenuItem } from '../components/dropdownMenu';
-import { Icons } from '../components/common';
-import { IconView } from '../components/iconView';
+import { getChatUI, ownChatView, releaseChatView } from '../runtime/chatRuntime';
+import { modelSelector, unregisterModelInfoAnchors } from './chat/modelSelection';
+import type { DropdownMenuItem } from '../ui/shared/contract';
+import { Icons } from '../utils/icons';
+import { IconView } from '../utils/iconView';
 import { refreshSelectionHints } from './selectionHint';
 import { getArticleSessionId } from './chatWorkspace';
 
@@ -232,7 +231,6 @@ export function registerReaderInitializer() {
             if (timer !== undefined && view) view.clearInterval(timer);
             view?.removeEventListener('pagehide', onDocumentUnload);
           }
-          disposeMenusWithin(popupContainer);
           unregisterModelInfoAnchors(popupContainer);
           if (isUsableNode(popupContainer)) releaseChatView(popupContainer);
         }
@@ -460,24 +458,8 @@ function renderAIBar(doc: Document, reader: _ZoteroTypes.ReaderInstance<'pdf' | 
     draw(target, iconMarkup, sizeRem) {
       ztoolkit.UI.appendElement(IconView({ iconMarkup, sizeRem }), target);
     },
-    attachMenu(anchor) {
-      const menuId = 'expand-' + crypto.randomUUID();
-      const menu = bindMenu(
-        anchor,
-        () => openDropdownMenu({ menuId, anchor, container: anchor.parentElement!, groups: [{ items: expandMenuItems }] }),
-        'hover',
-        () => !anchor.disabled && !container.classList.contains('has-input')
-      );
-      const open = () => menu.open();
-      anchor.addEventListener('click', open);
-      return {
-        close: menu.close,
-        destroy() {
-          anchor.removeEventListener('click', open);
-          menu.dispose();
-        },
-      };
-    },
+    menuId: 'expand-' + crypto.randomUUID(),
+    menuItems: expandMenuItems,
   });
   function adjustPopupPosition() {
     if (!container) return;

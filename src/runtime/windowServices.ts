@@ -1,8 +1,8 @@
 import type { WindowServices } from '../ui/shared/contract';
 import { getString } from '../utils/locale';
 import { getModelIconPath } from '../utils/modelAnalyzer';
-import { Icons, ModelIcons } from './common';
-import { IconView } from './iconView';
+import { Icons, ModelIcons } from '../utils/icons';
+import { IconView } from '../utils/iconView';
 
 const iconSizes: Record<string, number> = { CloseCircle: 0.875, Close: 1.125, Brain: 0.875, Quote: 0.75, Send: 1.25, Stop: 1.25 };
 

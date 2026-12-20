@@ -79,6 +79,7 @@ model-dialog-search-models = Search models, or type model ID and press Enter...
 model-dialog-custom-provider = Custom Provider
 model-dialog-browse-model = Browse & Select Model
 model-dialog-delete-model = Delete Model
+no-models-available = No models available
 model-dialog-add-model = Add Model
 model-dialog-connect-chatgpt = Connect ChatGPT
 model-dialog-chatgpt-connected = Connected

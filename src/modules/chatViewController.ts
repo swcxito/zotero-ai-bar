@@ -1,7 +1,7 @@
 import { sessionMessageContainer } from '../utils/chatSessionDOM';
-import { mountChatHistoryPanel } from '../components/chatHistoryPanel';
-import { resetChatEmptyState } from '../components/chatEmptyState';
-import type { InputAreaContext } from '../components/inputArea';
+import { mountChatHistoryPanel } from './chat/chatHistoryPanel';
+import { resetChatEmptyState } from './chat/chatEmptyState';
+import type { InputAreaContext } from './chat/inputArea';
 import type { Session } from './chatManager';
 import { getSessionId, getWorkspaceSnapshot, type ChatWorkspaceHost } from './chatWorkspace';
 import { getReaderSourceLabel } from './readerBarPopup';

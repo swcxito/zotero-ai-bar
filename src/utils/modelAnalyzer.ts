@@ -1,4 +1,4 @@
-import { ModelIcons } from '../components/common';
+import { ModelIcons } from './icons';
 
 /**
  * Extracts model family, type, and version from a model ID string based on common naming conventions.

@@ -16,32 +16,27 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
-import { bindMenu, disposeMenusWithin } from './menuController';
-import { openDropdownMenu } from './dropdownMenu';
-import { Icons } from './common';
-import { IconView } from './iconView';
-import { imageDraft, showChatImages } from './imagePreview';
-import { MODEL_CHANGE_EVENT, modelSelector } from './modelInfo';
-import { getString } from '../utils/locale';
-import { codexEfforts } from '../modules/codex/settings';
-import { claudeCodeEfforts } from '../modules/claudeCode/settings';
-import { CLAUDE_CODE_PROVIDER_ID, claudeEffort } from '../modules/claudeCode/protocol';
-import { agyEfforts } from '../modules/agy/settings';
-import { AGY_PROVIDER_ID, agyEffort } from '../modules/agy/protocol';
-import type { ChatSessionKind } from '../modules/chatWorkspace';
+import { imageDraft, showChatImages, MAX_IMAGES } from './imagePreview';
+import { modelSelector } from './modelSelection';
+import { getString } from '../../utils/locale';
+import { codexEfforts } from '../codex/settings';
+import { claudeCodeEfforts } from '../claudeCode/settings';
+import { CLAUDE_CODE_PROVIDER_ID, claudeEffort } from '../claudeCode/protocol';
+import { agyEfforts } from '../agy/settings';
+import { AGY_PROVIDER_ID, agyEffort } from '../agy/protocol';
+import type { ChatSessionKind } from '../chatWorkspace';
 
-import { startCaptureMode } from '../modules/capture';
-import { getReaderByTabId } from '../modules/tabObserver';
-import { getChatUI } from './chatRuntime';
-import { windowServices } from './windowServices';
-import { checkModelSupportsImage, getActiveModelContextLimit, promptModelImageUnsupported } from '../utils/providers';
-import { contextTokenInfo, type ContextTokenInfo } from '../utils/tokenUsage';
-import { disposeChatMessage } from './chatBox';
-import { createUserMessageBubble } from './userBubble';
-import { readChatTextDraft, writeChatTextDraft } from '../utils/chatDraft';
-import { applyChatInputFontSize } from '../utils/chatFontSize';
-import { getCurrentSelectionSnapshot } from '../modules/selectionHint';
-import { snapshotGlobalReaderContext } from '../utils/globalReaderContext';
+import { startCaptureMode } from '../capture';
+import { getReaderByTabId } from '../tabObserver';
+import { getChatUI } from '../../runtime/chatRuntime';
+import { windowServices } from '../../runtime/windowServices';
+import { checkModelSupportsImage, getActiveModelContextLimit, promptModelImageUnsupported } from '../../utils/providers';
+import { contextTokenInfo, type ContextTokenInfo } from '../../utils/tokenUsage';
+import { disposeChatMessage, createUserMessageBubble } from './messages';
+import { readChatTextDraft, writeChatTextDraft } from '../../utils/chatDraft';
+import { applyChatInputFontSize } from '../../utils/chatFontSize';
+import { getCurrentSelectionSnapshot } from '../selectionHint';
+import { snapshotGlobalReaderContext } from '../../utils/globalReaderContext';
 
 export interface InputAreaContext {
   sessionId: string;
@@ -97,8 +92,6 @@ export function InputArea(
   let disposed = false;
   // ── outer wrapper (contains hint bar + input-row + disclaimer) ───────────
   const wrapper = doc.createElement('div');
-  wrapper.classList.add('input-area-wrapper', 'max-w-3xl', 'w-full', 'mx-auto', 'mt-2', 'flex', 'flex-col', 'relative');
-  wrapper.dataset.modelDropdownContainer = 'true';
   wrapper.dataset.sessionId = activeSectionId;
 
   // ── image preview strip ─────────────────────────────────────────────────
@@ -107,7 +100,6 @@ export function InputArea(
     draftId,
     (images) => {
       composer.setImages(images);
-      updateScreenshotBtnState();
     },
     () => captureSourceTabId
   );
@@ -119,24 +111,7 @@ export function InputArea(
     itemId: sourceTabId ? getReaderByTabId(sourceTabId)?.itemID : undefined,
   });
 
-  const chatModeOrder: Array<'normal' | 'full-text' | 'agent'> = ['normal', 'full-text', 'agent'];
-  const chatModeIconMap: Record<string, string> = {
-    normal: Icons.MessageSquare,
-    'full-text': Icons.FileText,
-    agent: `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6V2H8"/><path d="M15 11v2"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="M20 16a2 2 0 0 1-2 2H8.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 4 20.286V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/><path d="M9 11v2"/></svg>`,
-  };
-  const chatModeLabel = (mode: string) => getString(`chat-mode-${mode}` as any);
-
   const effortOrder: Array<'none' | 'low' | 'medium' | 'high' | 'xhigh'> = ['none', 'low', 'medium', 'high', 'xhigh'];
-  const effortLabelMap: Record<string, string> = {
-    none: getString('thinking-effort-none'),
-    low: getString('thinking-effort-low'),
-    medium: getString('thinking-effort-medium'),
-    high: getString('thinking-effort-high'),
-    xhigh: getString('thinking-effort-xhigh'),
-    max: getString('thinking-effort-max'),
-  };
-
   // Subscription runtimes report their own levels per model (Codex, Claude Code);
   // API models use the generic list. Claude Code mirrors its backend exactly: a
   // level the model does not report is not sent, so the CLI default applies.
@@ -176,51 +151,38 @@ export function InputArea(
     addImage: preview.addImage,
     model: modelSelector,
     usageLine: (usage) => getString('token-usage-used', { args: { usage } }),
-    modeIcon(target, mode) {
-      ztoolkit.UI.appendElement(IconView({ iconMarkup: chatModeIconMap[mode], sizeRem: 0.875 }), target);
+    root: wrapper,
+    maxImages: MAX_IMAGES,
+    selectMode(mode) {
+      session.chatMode = mode;
+      return session.effectiveChatMode;
+    },
+    selectEffort(effort) {
+      const state = effortState();
+      if (state.efforts.includes(effort)) state.set(effort);
+    },
+    modelChanged() {
+      syncContext();
+      syncContextRing();
     },
   });
-  const { chatModeBtn, thinkingBtn } = composer.controls;
-  const modelInfoBtn = wrapper.querySelector<HTMLElement>('.model-info-container')!;
   applyChatInputFontSize(wrapper);
 
-  function updateChatModeBtnAppearance() {
-    const mode = session.effectiveChatMode;
-    composer.setMode(mode, chatModeLabel(mode), chatModeAdjustable);
-  }
-
-  function updateThinkingBtnAppearance() {
+  function syncContext() {
     const { efforts, current } = effortState();
-    composer.setEffort(current ? effortLabelMap[current] || current : getString('thinking-effort-default'), efforts.length > 0);
+    composer.setContext({
+      mode: session.effectiveChatMode,
+      adjustable: chatModeAdjustable,
+      effort: current,
+      efforts,
+      captureVisible: allowScreenshot,
+      captureAvailable: !!captureSourceTabId,
+      allowSelection: allowSelectionHint,
+      selectionTab: sourceTabId,
+    });
   }
-
-  function updateSelectionHint(text?: string, selectedTabId?: string) {
-    if (disposed) return;
-    const hint = allowSelectionHint && selectedTabId === sourceTabId ? text?.replace(/\s+/g, ' ').trim() || '' : '';
-    wrapper.dataset.selectionHintVisible = String(!!hint);
-    composer.setHint(hint);
-  }
-
-  function updateScreenshotBtnState() {
-    composer.setCapture(allowScreenshot, !!captureSourceTabId, preview.isFull());
-  }
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // Helper: scroll message container to bottom
-  // ─────────────────────────────────────────────────────────────────────────
-  function scrollToBottom() {
-    const resolved = opts?.resolveMessageContainer?.(activeSectionId);
-    if (resolved) {
-      resolved.scrollTo({ top: resolved.scrollHeight, behavior: 'smooth' });
-      return;
-    }
-    const rootNode = wrapper.getRootNode() as any;
-    const container: HTMLElement | null = rootNode.host
-      ? ((rootNode as ShadowRoot).querySelector('.message-container') as HTMLElement | null)
-      : ((wrapper.parentElement?.querySelector('.message-container') as HTMLElement | null) ?? null);
-    if (container) {
-      container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
-    }
+  function updateSelectionHint(text?: string, tab?: string) {
+    if (!disposed) composer.setHint(text, tab);
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -250,10 +212,10 @@ export function InputArea(
     };
 
     // Get message container — sidebar (shadow DOM) or window (regular DOM)
-    const rootNode = wrapper.getRootNode() as any;
+    const rootNode = wrapper.getRootNode();
     const messageContainer: HTMLElement | null =
       opts?.resolveMessageContainer?.(requestContext.sessionId) ??
-      (rootNode.host
+      ('host' in rootNode
         ? ((rootNode as ShadowRoot).querySelector('.message-container') as HTMLElement | null)
         : ((wrapper.parentElement?.querySelector('.message-container') as HTMLElement | null) ?? null));
     if (!messageContainer) return;
@@ -265,12 +227,10 @@ export function InputArea(
       // user chose "send text only" — clear images and proceed
       addon.data.inputImages.delete(draftId);
       preview.render();
-      updateScreenshotBtnState();
       imageUrls.length = 0;
     } else if (imageUrls.length > 0) {
       addon.data.inputImages.delete(draftId);
       preview.render();
-      updateScreenshotBtnState();
     }
 
     const userBubble = createUserMessageBubble(doc, text, imageUrls, openBubbleImageViewer, selectionSnapshot.text);
@@ -281,7 +241,7 @@ export function InputArea(
     } finally {
       if (!userBubble.isConnected) disposeChatMessage(userBubble);
     }
-    scrollToBottom();
+    messageContainer.scrollTo({ top: messageContainer.scrollHeight, behavior: 'smooth' });
 
     composer.clearDraft();
 
@@ -307,93 +267,10 @@ export function InputArea(
   // Event wiring
   // ─────────────────────────────────────────────────────────────────────────
 
-  function buildChoiceMenu(
-    button: HTMLElement,
-    className: string,
-    titleText: string,
-    items: Array<{ label: string; selected: boolean; disabled?: boolean; icon?: string; select: () => void }>
-  ) {
-    return openDropdownMenu({
-      menuId: className,
-      anchor: button,
-      container: wrapper,
-      dropUp: true,
-      align: button === thinkingBtn ? 'right' : 'left',
-      presentation: {
-        menu: `${className} rounded-lg pb-[3px] text-xs`,
-        title: `${className}-title pt-2 px-2.5 pb-2 text-[10px] font-semibold uppercase select-none`,
-        item: `${className}-item flex items-center gap-2 py-2 px-2.5 cursor-pointer whitespace-nowrap text-left w-full`,
-        list: 'flex flex-col',
-        minWidth: button === thinkingBtn ? '104px' : '96px',
-      },
-      groups: [
-        {
-          title: titleText,
-          items: items.map((entry, index) => ({
-            id: String(index),
-            label: entry.label,
-            selected: entry.selected,
-            disabled: entry.disabled,
-            iconMarkup: entry.icon,
-            onClick: entry.select,
-          })),
-        },
-      ],
-    });
-  }
-
-  const thinkingMenu = bindMenu(
-    thinkingBtn,
-    () => {
-      const state = effortState();
-      return buildChoiceMenu(
-        thinkingBtn,
-        'thinking-effort-dropdown',
-        getString('thinking-effort-title'),
-        state.efforts.map((effort) => ({
-          label: effortLabelMap[effort] || effort,
-          selected: state.current === effort,
-          select: () => {
-            state.set(effort);
-            updateThinkingBtnAppearance();
-          },
-        }))
-      );
-    },
-    'click'
-  );
-  const modeMenu = bindMenu(
-    chatModeBtn,
-    () =>
-      buildChoiceMenu(
-        chatModeBtn,
-        'chat-mode-dropdown',
-        getString(chatModeAdjustable ? 'chat-mode-title' : 'chat-mode-fixed'),
-        chatModeOrder.map((mode) => ({
-          label: chatModeLabel(mode),
-          icon: chatModeIconMap[mode],
-          selected: session.effectiveChatMode === mode,
-          disabled: !chatModeAdjustable,
-          select: () => {
-            session.chatMode = mode;
-            updateChatModeBtnAppearance();
-          },
-        }))
-      ),
-    'click'
-  );
-  const removeThinkingDropdown = () => thinkingMenu.close();
-  const removeChatModeDropdown = () => modeMenu.close();
   function syncContextRing() {
     const contextLimit = getActiveModelContextLimit();
     composer.setTokens(contextTokenInfo(session.lastUsage, contextLimit), contextLimit);
   }
-
-  modelInfoBtn.addEventListener(MODEL_CHANGE_EVENT, () => {
-    thinkingMenu.close();
-    updateThinkingBtnAppearance();
-    syncContextRing();
-  });
 
   function capture() {
     if (preview.isFull()) return;
@@ -406,7 +283,6 @@ export function InputArea(
       startCaptureMode(reader as _ZoteroTypes.ReaderInstance<'pdf'>, (imageData: string) => {
         if (disposed) return;
         preview.addImage(imageData);
-        updateScreenshotBtnState();
       });
     }
   }
@@ -422,7 +298,6 @@ export function InputArea(
       if (disposed) return;
       disposed = true;
       streamingBySession.clear();
-      disposeMenusWithin(wrapper);
       preview.destroy();
       composer.destroy();
       addon.data.sharedInputAreas.delete(wrapper);
@@ -444,11 +319,7 @@ export function InputArea(
         sourceTabId,
         itemId: sourceTabId ? getReaderByTabId(sourceTabId)?.itemID : undefined,
       });
-      removeThinkingDropdown();
-      removeChatModeDropdown();
-      updateChatModeBtnAppearance();
-      updateThinkingBtnAppearance();
-      updateScreenshotBtnState();
+      syncContext();
       updateSelectionHint(addon.data.selection.text, (addon.data.selection.currentReader as any)?.tabID);
       syncContextRing();
       renderSendState(streamingBySession.get(activeSectionId) ?? !!session.pending.userMessage);

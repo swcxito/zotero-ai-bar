@@ -16,7 +16,7 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 import { FluentMessageId } from '../../typings/i10n';
-import { Icons } from '../components/common';
+import { Icons } from './icons';
 import { TOOL_FINAL_ANSWER_MARKER } from './toolAnswer';
 
 export const SYSTEM_PROMPT_PREFIX = `# Role

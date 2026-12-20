@@ -1,5 +1,5 @@
 import { config } from '../../package.json';
-import { windowServices } from '../components/windowServices';
+import { windowServices } from '../runtime/windowServices';
 import type { MountPromptEditor } from '../ui/promptEditor/contract';
 import { setPref } from '../utils/prefs';
 import { registerChatSkinRoot } from '../utils/chatSkin';

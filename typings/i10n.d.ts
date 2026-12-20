@@ -185,6 +185,7 @@ export type FluentMessageId =
   | 'model-dialog-search-models'
   | 'model-dialog-search-providers'
   | 'model-dialog-title'
+  | 'no-models-available'
   | 'pref-advanced'
   | 'pref-attachment-read-strategy'
   | 'pref-attachment-read-strategy-manual'

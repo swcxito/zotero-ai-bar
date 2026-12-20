@@ -2,8 +2,8 @@ import type { AccountDetails, SubscriptionState } from '../../ui/modelDialog/con
 import { saveV2Config, type AddedModel } from '../../utils/providers';
 import { getPref, setPref } from '../../utils/prefs';
 import { getString } from '../../utils/locale';
-import { createSubscriptionRuntimeSettings } from '../../components/subscriptionRuntimeSettings';
-import { maskAccountEmail } from '../../components/codexCardHeader';
+import { createSubscriptionRuntimeSettings } from '../../runtime/subscriptionRuntimeSettings';
+import { maskAccountEmail } from '../../utils/maskAccountEmail';
 import { AGY_PROVIDER_ID, agyModelFamily, redactAgyError, type AgyModel } from './protocol';
 import { checkAgy, stopAgy } from './runtime';
 
@@ -101,15 +101,6 @@ export async function disconnectAgy(): Promise<void> {
   await saveV2Config(v2);
 }
 
-function tierBadgeColors(plan: string): string[] {
-  const lower = plan.toLowerCase();
-  if (lower.includes('ultra') || lower.includes('enterprise')) return ['border-rose-500', 'text-rose-700', 'dark:text-rose-300'];
-  if (lower.includes('pro')) return ['border-purple-500', 'text-purple-700', 'dark:text-purple-300'];
-  if (lower.includes('business') || lower.includes('team')) return ['border-emerald-500', 'text-emerald-700', 'dark:text-emerald-300'];
-  if (lower.includes('plus')) return ['border-blue-500', 'text-blue-700', 'dark:text-blue-300'];
-  return ['border-zinc-400', 'text-zinc-600', 'dark:text-zinc-300'];
-}
-
 export function agyHeadDetails(connected: boolean): AccountDetails {
   if (!connected) return { message: getString('subscription-agy-not-logged-in') };
   const version = lastAgyInfo.version || getPref('agy.modelsVersion')?.trim();
@@ -117,7 +108,6 @@ export function agyHeadDetails(connected: boolean): AccountDetails {
   return {
     email: email ? maskAccountEmail(email) : undefined,
     plan,
-    colors: plan ? tierBadgeColors(plan) : undefined,
     runtime: version ? `agy ${version}` : 'Antigravity CLI',
   };
 }

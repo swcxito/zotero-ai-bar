@@ -58,7 +58,8 @@ export default defineConfig({
       },
       {
         entryPoints: {
-          chat: 'src/ui/chat/index.ts',
+          // Keep compiled preview templates out of each production window.
+          chat: process.env.NODE_ENV === 'production' ? 'src/ui/chat/index.ts' : 'src/ui/chat/development.ts',
           modelDialog: 'src/ui/modelDialog/index.ts',
           promptEditor: 'src/ui/promptEditor/index.ts',
         },
@@ -69,7 +70,7 @@ export default defineConfig({
         format: 'iife',
         target: 'firefox115',
         minify: process.env.NODE_ENV === 'production',
-        define: { 'process.env.NODE_ENV': '"production"' },
+        define: { 'process.env.NODE_ENV': '"production"', __env__: JSON.stringify(process.env.NODE_ENV ?? 'development') },
         plugins: [sveltePlugin],
       },
       // CSS bundle with Tailwind

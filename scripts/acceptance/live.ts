@@ -9,7 +9,7 @@ import { htmlToMarkdown, htmlToPlainText, selectionToHtml } from '../../src/util
 import { getModelMetadata } from '../../src/utils/providers';
 import { installWebGlobals } from '../../src/utils/installWebGlobals';
 import { createImageNavigation } from '../../src/utils/imageNavigation';
-import { createImageViewer } from '../../src/components/imagePreview';
+import { createImageViewer } from '../../src/modules/chat/imagePreview';
 import { nativeLiteratureRequest, searchCrossrefPapers } from '../../src/modules/literatureTools';
 import { createDocumentFingerprint } from '../../src/utils/documentSnapshot';
 import { contextFingerprint } from '../../src/modules/codex/policy';

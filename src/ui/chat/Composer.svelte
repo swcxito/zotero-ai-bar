@@ -1,35 +1,72 @@
 <script lang="ts">
   import { untrack, onMount } from 'svelte';
+  import PromptInput from './PromptInput.svelte';
   import ContextRing from './ContextRing.svelte';
   import type { ContextTokenInfo } from '../../utils/tokenCount';
   import ImageStrip from './ImageStrip.svelte';
   import ModelSelector from './ModelSelector.svelte';
-  import type { ComposerControls, ComposerProps } from './contract';
+  import ChoiceSelector from './ChoiceSelector.svelte';
+  import type { ComposerContext, ChatMode, ComposerProps } from './contract';
 
-  const { t, icon, modeIcon, preview, model, usageLine, initialDraft, saveDraft, send, stop, capture, addImage }: ComposerProps = $props();
-  let textarea: HTMLTextAreaElement;
-  let chatModeBtn: HTMLButtonElement;
-  let thinkingBtn: HTMLButtonElement;
+  const {
+    t,
+    icon,
+    root,
+    selectMode,
+    selectEffort,
+    modelChanged,
+    maxImages,
+    preview,
+    model,
+    usageLine,
+    initialDraft,
+    saveDraft,
+    send,
+    stop,
+    capture,
+    addImage,
+  }: ComposerProps = $props();
+  let modeMenu: ReturnType<typeof ChoiceSelector<ChatMode>>;
+  let effortMenu: ReturnType<typeof ChoiceSelector<string>>;
   let hint = $state('');
   let showHint = $state(false);
-  let captureVisible = $state(false);
-  let captureEnabled = $state(false);
-  let imagesFull = $state(false);
   let images = $state.raw<string[]>([]);
-  let mode = $state('normal');
-  let modeLabel = $state('');
-  let adjustable = $state(true);
-  let effort = $state('');
-  let hasEffort = $state(false);
+  let context = $state.raw<ComposerContext>({
+    mode: 'normal',
+    adjustable: true,
+    captureVisible: false,
+    captureAvailable: false,
+    efforts: [],
+    allowSelection: false,
+  });
+  const imagesFull = $derived(images.length >= maxImages);
+  const captureVisible = $derived(context.captureVisible);
+  const captureEnabled = $derived(captureVisible && context.captureAvailable && !imagesFull);
+  const modes = ['normal', 'full-text', 'agent'] as const;
+  const modeLabel = (mode?: ChatMode) => t(`chat-mode-${mode ?? 'normal'}`);
+  const modeGlyph = (mode?: ChatMode) => (mode === 'agent' ? 'Agent' : mode === 'full-text' ? 'FileText' : 'MessageSquare');
+  function effortLabel(key?: string) {
+    if (!key) return t('thinking-effort-default');
+    switch (key) {
+      case 'low':
+      case 'medium':
+      case 'high':
+      case 'xhigh':
+      case 'max':
+      case 'none':
+        return t(`thinking-effort-${key}`);
+      default:
+        return key;
+    }
+  }
   let streaming = $state(false);
   let draft = $state(untrack(() => initialDraft));
   const enabled = $derived(streaming || !!draft.trim() || images.length > 0);
   const readers = new Set<FileReader>();
   onMount(() => {
-    // The composer is mounted before its parent joins the document.
-    const frame = window.requestAnimationFrame(resize);
+    root.className = 'input-area-wrapper max-w-3xl w-full mx-auto mt-2 flex flex-col relative';
+    root.dataset.modelDropdownContainer = 'true';
     return () => {
-      window.cancelAnimationFrame(frame);
       saveDraft(draft);
       for (const reader of readers) {
         reader.onload = reader.onloadend = null;
@@ -38,15 +75,6 @@
       readers.clear();
     };
   });
-  function resize() {
-    textarea.style.height = 'auto';
-    if (textarea.isConnected && textarea.scrollHeight > 0) textarea.style.height = Math.min(textarea.scrollHeight, 112) + 'px';
-  }
-  function input() {
-    draft = textarea.value;
-    saveDraft(draft);
-    resize();
-  }
   function paste(event: ClipboardEvent) {
     if (imagesFull || !event.clipboardData) return;
     for (const item of Array.from(event.clipboardData.items)) {
@@ -64,23 +92,13 @@
       break;
     }
   }
-  function keydown(event: KeyboardEvent) {
-    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
-    event.preventDefault();
-    if (enabled && !streaming) send(draft.trim());
-  }
   export function clearDraft() {
     draft = '';
     saveDraft('');
-    textarea.style.height = 'auto';
   }
 
   export function setImages(next: string[]) {
     images = next;
-  }
-
-  export function controls(): ComposerControls {
-    return { chatModeBtn, thinkingBtn };
   }
 
   let tokens = $state.raw<ContextTokenInfo>({ text: '', title: '' });
@@ -89,24 +107,17 @@
     tokens = info;
     limit = contextLimit;
   }
-  export function setHint(text: string) {
+  export function setHint(selection?: string, tab?: string) {
+    const text = context.allowSelection && tab === context.selectionTab ? selection?.replace(/\s+/g, ' ').trim() || '' : '';
+    root.dataset.selectionHintVisible = String(!!text);
     // Retain the previous text until the hint has slid under the input card.
     if (text) hint = text;
     showHint = !!text;
   }
-  export function setCapture(visible: boolean, available: boolean, full: boolean) {
-    captureVisible = visible;
-    captureEnabled = visible && available && !full;
-    imagesFull = full;
-  }
-  export function setMode(key: string, label: string, canChange: boolean) {
-    mode = key;
-    modeLabel = label;
-    adjustable = canChange;
-  }
-  export function setEffort(label: string, visible: boolean) {
-    effort = label;
-    hasEffort = visible;
+  export function setContext(next: ComposerContext) {
+    modeMenu.close();
+    effortMenu.close();
+    context = next;
   }
   export function setStreaming(active: boolean) {
     streaming = active;
@@ -151,19 +162,21 @@
       class="input-screenshot-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-rose-500 dark:text-neutral-500 dark:hover:bg-neutral-800"
       use:icon={'Screenshot'}
     ></button>
-    <!-- Zotero checks contenteditable before processing reader shortcuts. -->
-    <textarea
-      bind:this={textarea}
+    <PromptInput
       value={draft}
-      oninput={input}
+      change={(value) => {
+        draft = value;
+        saveDraft(value);
+      }}
+      submit={(value) => {
+        if (!streaming && (value || images.length)) send(value);
+      }}
+      maxHeight={112}
       onpaste={paste}
-      onkeydown={keydown}
-      rows="1"
-      contenteditable="true"
       placeholder={t('reader-bar-ask-placeholder')}
       style="max-height:7rem"
       class="min-w-0 flex-1 resize-none overflow-y-auto border-none bg-transparent px-1 py-1 text-sm leading-6 text-slate-900 outline-none placeholder:text-slate-400 dark:text-white dark:placeholder:text-neutral-600"
-    ></textarea>
+    />
     <button
       type="button"
       onclick={() => (streaming ? stop() : send(draft.trim()))}
@@ -183,30 +196,36 @@
   </div>
 </div>
 <div class="input-status-row mt-1 flex min-w-0 select-none items-center gap-0.5 px-1">
-  <button
-    type="button"
-    bind:this={chatModeBtn}
-    aria-haspopup="menu"
-    title={t(adjustable ? 'input-chat-mode-tooltip' : 'chat-mode-fixed')}
-    class={[
-      'input-chat-mode-btn input-status-btn relative flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs transition-colors',
-      mode === 'normal' ? 'text-slate-500 dark:text-neutral-400' : 'text-rose-500 dark:text-rose-400',
-    ]}
-  >
-    {#key mode}<span class="inline-flex" use:modeIcon={mode}></span>{/key}
-    <span>{modeLabel}</span>
-  </button>
+  <ChoiceSelector
+    bind:this={modeMenu}
+    kind="chat-mode"
+    {icon}
+    values={modes}
+    value={context.mode}
+    adjustable={context.adjustable}
+    title={t(context.adjustable ? 'chat-mode-title' : 'chat-mode-fixed')}
+    tooltip={t(context.adjustable ? 'input-chat-mode-tooltip' : 'chat-mode-fixed')}
+    label={modeLabel}
+    glyph={modeGlyph}
+    select={(mode) => (context = { ...context, mode: selectMode(mode) })}
+  />
   <div class="min-w-0 flex-1"></div>
   <ContextRing {tokens} {limit} {t} {usageLine} />
-  <ModelSelector bridge={model} label />
-  <button
-    type="button"
-    bind:this={thinkingBtn}
-    style:display={hasEffort ? '' : 'none'}
-    title={t('input-thinking-tooltip') + ': ' + effort}
-    class="input-thinking-btn input-status-btn relative flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-slate-500 transition-colors dark:text-neutral-400"
-  >
-    <span class="inline-flex" aria-hidden="true" use:icon={'Brain'}></span><span>{effort}</span>
-  </button>
+  <ModelSelector {t} bridge={model} label changed={modelChanged} />
+  <ChoiceSelector
+    bind:this={effortMenu}
+    kind="thinking-effort"
+    {icon}
+    values={context.efforts}
+    value={context.effort}
+    title={t('thinking-effort-title')}
+    tooltip={t('input-thinking-tooltip') + ': ' + effortLabel(context.effort)}
+    label={effortLabel}
+    glyph={() => 'Brain'}
+    select={(effort) => {
+      selectEffort(effort);
+      context = { ...context, effort };
+    }}
+  />
 </div>
 <div class="input-disclaimer select-none text-center text-[11px] leading-4 text-slate-400 dark:text-neutral-500">{t('input-ai-disclaimer')}</div>

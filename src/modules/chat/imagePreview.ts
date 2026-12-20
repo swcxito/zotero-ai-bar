@@ -16,14 +16,14 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
-import { getChatUI } from './chatRuntime';
-import { windowServices } from './windowServices';
-import { getReaderByTabId } from '../modules/tabObserver';
-import { getPref } from '../utils/prefs';
-import { openCapturePreview } from '../modules/capture';
-import { registerChatSkinRoot } from '../utils/chatSkin';
+import { getChatUI } from '../../runtime/chatRuntime';
+import { windowServices } from '../../runtime/windowServices';
+import { getReaderByTabId } from '../tabObserver';
+import { getPref } from '../../utils/prefs';
+import { openCapturePreview } from '../capture';
+import { registerChatSkinRoot } from '../../utils/chatSkin';
 
-const MAX_IMAGES = 9;
+export const MAX_IMAGES = 9;
 
 export function createImageViewer(
   images: string[],
@@ -33,17 +33,18 @@ export function createImageViewer(
 ): { overlay: HTMLElement; close: () => void } {
   const overlay = ownerDoc.createElement('div');
   registerChatSkinRoot(overlay);
-  overlay.style.cssText =
-    'position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.72);cursor:pointer;user-select:none;';
-  overlay.tabIndex = -1;
-
+  parent.appendChild(overlay);
   const close = () => {
     view.destroy();
     overlay.remove();
   };
-  const view = getChatUI(ownerDoc).viewer(overlay, { images: [...images], startIndex, overlay, close, t: windowServices.t });
-  parent.appendChild(overlay);
-  overlay.focus();
+  let view: { destroy: () => void };
+  try {
+    view = getChatUI(ownerDoc).viewer(overlay, { images: [...images], startIndex, overlay, close, t: windowServices.t });
+  } catch (error) {
+    overlay.remove();
+    throw error;
+  }
 
   return { overlay, close };
 }

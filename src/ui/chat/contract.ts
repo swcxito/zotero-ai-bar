@@ -1,6 +1,5 @@
-import type { ChatTurnNodes } from '../../utils/turnNavigation';
 import type { ContextTokenInfo } from '../../utils/tokenCount';
-import type { Render, WindowServices } from '../shared/contract';
+import type { Render, WindowServices, DropdownData, DropdownMenuItem, MenuOptions } from '../shared/contract';
 
 export interface HistoryItem {
   id: string;
@@ -18,6 +17,7 @@ export interface HistoryState {
 
 export interface HistoryProps extends Pick<WindowServices, 't'> {
   initial: HistoryState;
+  subscribe: (update: (state: HistoryState) => void) => () => void;
   contentUrl: string;
   close: () => void;
   activate: (id: string) => void;
@@ -30,35 +30,39 @@ export type MountHistory = (
   target: HTMLElement,
   props: HistoryProps
 ) => {
-  update: (state: HistoryState) => void;
   destroy: () => void;
 };
 
 export interface NavigatorProps {
   shell: HTMLElement;
   messageContainer: HTMLElement;
-  label: string;
+  t: WindowServices['t'];
+  translationLabel: (text: string) => string;
   turnLabel: (index: number) => string;
-  userPreview: (turn: ChatTurnNodes) => string;
-  assistantPreview: (turn: ChatTurnNodes) => string;
 }
 export interface ChatUI {
-  mountSkinPreview: (target: HTMLElement, messages: HTMLElement[]) => () => void;
+  mountSkinPreview?: (target: HTMLElement, props: PreviewProps) => () => void;
   mountNavigator: (target: HTMLElement, props: NavigatorProps) => { refresh: () => void; destroy: () => void };
   mountToolbar: (target: HTMLElement, props: ReaderToolbarProps) => { disable: () => void; destroy: () => void };
   viewer: Render<ImageViewerData>;
 
-  dropdown: (target: HTMLElement, props: DropdownData) => { element: HTMLElement; destroy: () => void };
+  mountMenu?: (
+    target: HTMLElement,
+    props: { label: string; hover: boolean; options: () => MenuOptions }
+  ) => { open: () => void; destroy: () => void };
 
   header: Render<HeaderData>;
 
-  tool: Render<ToolData>;
+  tool: (
+    target: HTMLElement,
+    data: ToolData
+  ) => { update: (summary: string, details?: ToolDetails, expanded?: boolean) => void; destroy: () => void };
   activity: (target: HTMLElement, title: string) => ActivityView;
   ask: Render<AskData>;
   translation: Render<TranslationData>;
 
   mountHistory: MountHistory;
-  mountEmpty: (target: HTMLElement, props: EmptyProps) => { update: (poem?: Poem, options?: EmptyDisplay) => void; destroy: () => void };
+  mountEmpty: (target: HTMLElement, props: EmptyProps) => { refresh: () => void; destroy: () => void };
   mountMessage: (target: HTMLElement, props: MessageProps) => MessageView;
   mountComposer: (target: HTMLElement, props: ComposerProps) => ComposerView;
 }
@@ -73,6 +77,10 @@ export interface MessageView {
   destroy: () => void;
 }
 
+export interface PreviewProps extends WindowServices {
+  markdown: (target: HTMLElement, text: string) => void;
+  copy: (text: string) => boolean;
+}
 export interface MessageProps extends WindowServices {
   user: boolean;
   source?: string;
@@ -95,20 +103,27 @@ export interface ComposerProps extends WindowServices {
   preview: Pick<ImageStripData, 'remove' | 'open'>;
   usageLine: (usage: string) => string;
   model: ModelSelectorBridge;
-  modeIcon: (target: HTMLElement, mode: string) => void;
+  root: HTMLElement;
+  maxImages: number;
+  selectMode: (mode: ChatMode) => ChatMode;
+  selectEffort: (effort: string) => void;
+  modelChanged: () => void;
 }
 
-export interface ComposerControls {
-  chatModeBtn: HTMLButtonElement;
-  thinkingBtn: HTMLButtonElement;
+export type ChatMode = 'normal' | 'full-text' | 'agent';
+export interface ComposerContext {
+  mode: ChatMode;
+  adjustable: boolean;
+  captureVisible: boolean;
+  captureAvailable: boolean;
+  allowSelection: boolean;
+  selectionTab?: string;
+  effort?: string;
+  efforts: string[];
 }
-
 export interface ComposerView {
-  controls: ComposerControls;
-  setHint: (text: string) => void;
-  setCapture: (visible: boolean, available: boolean, full: boolean) => void;
-  setMode: (key: string, label: string, adjustable: boolean) => void;
-  setEffort: (label: string, visible: boolean) => void;
+  setHint: (text?: string, tab?: string) => void;
+  setContext: (context: ComposerContext) => void;
   setImages: (images: string[]) => void;
   setTokens: (info: ContextTokenInfo, limit?: number) => void;
   setStreaming: (active: boolean) => void;
@@ -132,7 +147,9 @@ export interface EmptyDisplay {
 
 export interface EmptyProps extends Pick<WindowServices, 't'> {
   cursor: string;
-  next: () => void;
+  container: HTMLElement;
+  read: () => { key: string; hasTurns: boolean; showPoem: boolean; poem?: Poem; pending: boolean; revision: number; clicked: boolean } | undefined;
+  next: (manual: boolean) => void;
   launch: (url: string) => void;
 }
 
@@ -164,7 +181,6 @@ export interface ToolData extends WindowServices {
   summary: string;
   details: ToolDetails;
   expanded: boolean;
-  drawIcon: (target: HTMLElement) => void;
 }
 export interface ActivityView {
   destroy: () => void;
@@ -188,7 +204,8 @@ export interface TranslationData {
 export type WorkspaceKind = 'article' | 'translation' | 'global-agent';
 export interface HeaderData extends WindowServices {
   sidebar: boolean;
-  tabs: { kind: WorkspaceKind; label: string; disabled: boolean }[];
+  hasArticle: boolean;
+  translationVisible: boolean;
   active: WorkspaceKind | 'preview';
   preview: boolean;
   blocked: boolean;
@@ -202,35 +219,6 @@ export interface HeaderData extends WindowServices {
   actionsDisabled: boolean;
 }
 
-export interface DropdownMenuItem {
-  id: string;
-  label: string;
-  selected?: boolean;
-  disabled?: boolean;
-  iconText?: string;
-  iconMarkup?: string;
-  modelIcon?: string;
-  onClick?: () => void;
-}
-
-export interface DropdownMenuGroup {
-  title?: string;
-  items: DropdownMenuItem[];
-}
-
-export interface DropdownData {
-  menuId: string;
-  anchor: HTMLElement;
-  align?: 'left' | 'center' | 'right';
-  dropUp?: boolean;
-  detached: (element: HTMLElement) => void;
-  groups: DropdownMenuGroup[];
-  emptyText?: string;
-  presentation?: { menu: string; title: string; item: string; list?: string; minWidth?: string };
-  footer?: { label: string; action: () => void };
-  icon: (target: HTMLElement, markup: string, model: boolean) => void;
-  close: () => void;
-}
 export interface ImageStripData extends WindowServices {
   images: string[];
   remove: (index: number) => void;
@@ -244,9 +232,13 @@ export interface ImageViewerData extends Pick<WindowServices, 't'> {
 }
 
 export interface ModelSelectorBridge {
-  read: () => { name: string; icon: string; version: string; type: string };
-  bind: (anchor: HTMLElement, dropUp: boolean, refresh: () => void) => () => void;
+  read: () => { name: string; icon: string; version: string; variants: string[]; types: string[] };
+  list: () => { providerId: string; provider: string; id: string; name: string; selected: boolean; icon: string }[];
+  select: (provider: string, id: string) => void;
+  add: () => void;
+  subscribe: (anchor: HTMLElement, refresh: () => void) => () => void;
   draw: (target: HTMLElement, markup: string, label: boolean) => void;
+  menuIcon: NonNullable<DropdownData['icon']>;
 }
 export interface ReaderToolbarProps extends Pick<WindowServices, 't'> {
   container: HTMLElement;
@@ -255,6 +247,7 @@ export interface ReaderToolbarProps extends Pick<WindowServices, 't'> {
   draw: (target: HTMLElement, markup: string, size: number) => void;
   expandIcon: string;
   sendIcon: string;
-  attachMenu: (button: HTMLButtonElement) => { close: () => void; destroy: () => void };
+  menuId: string;
+  menuItems: DropdownMenuItem[];
   send: (input: string) => void;
 }

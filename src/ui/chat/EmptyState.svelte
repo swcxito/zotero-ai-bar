@@ -1,7 +1,7 @@
 <script lang="ts">
   import { flushSync, onMount } from 'svelte';
   import type { EmptyProps, EmptyDisplay, Poem } from './contract';
-  const { t, cursor, next, launch, root }: EmptyProps & { root: HTMLElement } = $props();
+  const { t, cursor, next, launch, root, container, read }: EmptyProps & { root: HTMLElement } = $props();
   const breaks = new Set(['，', ',', '。', '.', '？', '?']);
   const endings = new Set([...breaks, '！', '!', '；', ';', '…']);
   let poem = $state.raw<Poem>();
@@ -49,18 +49,40 @@
   let transitioning = $state(false);
   let display = $state.raw<EmptyDisplay>({ showPoem: false, pending: false, animate: false, bounce: false, reset: false });
   let latest: Poem | undefined;
+  let key: string | undefined;
+  let revision = 0;
+  export function refresh() {
+    const snapshot = read();
+    root.hidden = !snapshot || snapshot.hasTurns || !!container.childNodes.length;
+    if (root.hidden || !snapshot) {
+      key = undefined;
+      update(undefined, { showPoem: false, pending: false, animate: false, bounce: false, reset: true });
+      return;
+    }
+    const reset = key !== snapshot.key || snapshot.revision < revision;
+    const animate = !reset && snapshot.revision > revision;
+    key = snapshot.key;
+    revision = snapshot.revision;
+    update(snapshot.poem, { showPoem: snapshot.showPoem, pending: snapshot.pending, animate, bounce: snapshot.clicked, reset });
+    if (snapshot.showPoem && !snapshot.pending && !snapshot.poem) next(false);
+  }
   onMount(() => {
+    root.className = 'chat-empty-state';
+    root.hidden = true;
+    const messages = new MutationObserver(refresh);
+    messages.observe(container, { childList: true });
     const observer = new ResizeObserver(() => fitLayout(true));
     observer.observe(root);
     return () => {
+      messages.disconnect();
       observer.disconnect();
       stopTransition();
     };
   });
-  export function update(value?: Poem, options?: EmptyDisplay) {
+  function update(value: Poem | undefined, options: EmptyDisplay) {
     latest = value;
     flushSync(() => {
-      display = options ?? { showPoem: !!value, pending: false, animate: false, bounce: false, reset: false };
+      display = options;
       if (display.reset || !display.showPoem) stopTransition();
     });
     showCurrent();
@@ -373,7 +395,7 @@
     data-zaibar-copy-ignore="true"
     title={label}
     aria-label={label}
-    onclick={next}
+    onclick={() => next(true)}
   >
     <span bind:this={poemText} class="chat-empty-poem-text">
       {#if poem?.text}

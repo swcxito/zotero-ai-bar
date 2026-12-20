@@ -19,7 +19,7 @@ import { attachmentSource, getItem, AttachmentSelectionError } from '../utils/at
 import { getPref } from '../utils/prefs';
 import { getString } from '../utils/locale';
 import { sessionMessageContainer } from '../utils/chatSessionDOM';
-import { promptForAttachment } from '../components/attachmentPicker';
+import { promptForAttachment } from '../runtime/attachmentPicker';
 import {
   askUserSchema,
   grepSchema,

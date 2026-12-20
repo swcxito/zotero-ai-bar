@@ -3,7 +3,7 @@
   import { fly } from 'svelte/transition';
   import type { HistoryItem, HistoryProps, HistoryState } from './contract';
 
-  const { initial, contentUrl, t, close, activate, rename, toggleFavorite, remove }: HistoryProps = $props();
+  const { initial, subscribe, contentUrl, t, close, activate, rename, toggleFavorite, remove }: HistoryProps = $props();
   const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short' });
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   let history = $state.raw(untrack(() => initial));
@@ -16,7 +16,15 @@
   let confirmation: HTMLButtonElement | undefined;
   let width = $state(72);
 
-  export function update(next: HistoryState) {
+  onMount(() => subscribe(update));
+  function previewText(raw: string) {
+    return raw
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/[`*_>#~-]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  function update(next: HistoryState) {
     pending = undefined;
     confirmation = undefined;
     if (next.busy || !next.items.some((item) => item.id === editing)) editing = undefined;
@@ -93,6 +101,7 @@
   {#key favorites}
     <div class="list" in:fly={{ y: 4, duration: reduced.matches ? 0 : 140 }}>
       {#each items as item (item.id)}
+        {@const preview = previewText(item.preview)}
         {@const confirming = pending === item.id}
         {@const starLabel = t(item.favorite ? 'history-unfavorite' : 'history-favorite')}
         {@const deleteLabel = t(confirming ? 'history-delete-confirm' : 'history-delete')}
@@ -132,7 +141,7 @@
           {:else}
             <button type="button" class="open" disabled={history.busy} onclick={() => activate(item.id)}>
               <span>{item.title || t('history-default-title')}</span>
-              <small>{date.format(item.lastMessageAt)}{item.preview ? ' · ' + item.preview : ''}</small>
+              <small>{date.format(item.lastMessageAt)}{preview ? ' · ' + preview : ''}</small>
             </button>
           {/if}
           <button

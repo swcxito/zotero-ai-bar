@@ -1,22 +1,19 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
+  import PromptInput from './PromptInput.svelte';
+  import MenuTrigger from '../shared/MenuTrigger.svelte';
+  import { onDestroy } from 'svelte';
   import type { ReaderToolbarProps } from './contract';
   import { showRipple } from '../shared/ripple';
   import ModelSelector from './ModelSelector.svelte';
 
-  const { container, t, model, commands, expandIcon, sendIcon, attachMenu, draw, send }: ReaderToolbarProps = $props();
+  const { container, t, model, commands, expandIcon, sendIcon, menuId, menuItems, draw, send }: ReaderToolbarProps = $props();
   let disabled = $state(false);
   let text = $state('');
   let shield: HTMLElement | undefined;
   let timer: number | undefined;
-  let expand: HTMLButtonElement;
-  let input: HTMLTextAreaElement;
+
   const doc = $derived(container.ownerDocument);
-  let menu: ReturnType<ReaderToolbarProps['attachMenu']>;
-  onMount(() => {
-    menu = attachMenu(expand);
-    return menu.destroy;
-  });
+  let menu: ReturnType<typeof MenuTrigger>;
   function focus() {
     menu.close();
     // Zotero 8 uses this marker to keep Backspace from dismissing the selection.
@@ -29,14 +26,11 @@
   function blur() {
     shield?.remove();
     shield = undefined;
-    if (!text) input.style.height = 'auto';
   }
-  function resize() {
+  function change(value: string) {
     menu.close();
-    text = input.value;
+    text = value;
     container.classList.toggle('has-input', !!text);
-    input.style.height = 'auto';
-    input.style.height = Math.min(input.scrollHeight, 100) + 'px';
   }
   function icon(target: HTMLElement, markup: string) {
     draw(target, markup, 1);
@@ -54,7 +48,7 @@
   });
 </script>
 
-<ModelSelector bridge={model} {disabled} />
+<ModelSelector {t} bridge={model} {disabled} />
 {#each commands as command}
   <button
     type="button"
@@ -69,37 +63,34 @@
   </button>
 {/each}
 <div class="expand-container">
-  <button
-    type="button"
+  <MenuTrigger
     class="ai-btn expand-trigger-btn"
-    bind:this={expand}
+    bind:this={menu}
+    hover
+    enabled={!text}
+    options={() => ({ menuId, groups: [{ items: menuItems }], icon })}
     {disabled}
     aria-haspopup="menu"
-    onclick={(e) => showRipple(e, e.currentTarget)}
+    onclick={(e) => {
+      showRipple(e, e.currentTarget);
+      menu.open();
+    }}
   >
     <span style="display:contents" use:icon={expandIcon}></span><span class="btn-label">{t('reader-bar-expand')}</span>
-  </button>
+  </MenuTrigger>
 </div>
 <div class="input-group">
-  <!-- Zotero's reader shortcut handler recognizes contenteditable but skips native textareas. -->
-  <textarea
-    bind:this={input}
-    rows="1"
-    contenteditable="true"
+  <PromptInput
+    value={text}
+    {change}
+    submit={send}
+    maxHeight={100}
     {disabled}
     placeholder={t('reader-bar-ask-placeholder')}
-    aria-label={t('reader-bar-ask-placeholder')}
     onfocus={focus}
     onblur={blur}
-    oninput={resize}
-    onkeydown={(e) => {
-      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
-        e.preventDefault();
-        send(input.value.trim());
-      }
-    }}
-  ></textarea>
-  <button type="button" class="ai-send-btn" {disabled} aria-label={t('reader-bar-ask-placeholder')} onclick={() => send(input.value.trim())}
+  />
+  <button type="button" class="ai-send-btn" {disabled} aria-label={t('reader-bar-ask-placeholder')} onclick={() => send(text.trim())}
     ><span style="display:contents" use:sendGlyph></span></button
   >
 </div>
