@@ -175,7 +175,7 @@ describe('shared UI behavior in isolated Zotero', function () {
     const shadow = shell.attachShadow({ mode: 'open' });
     const link = doc.createElement('link');
     link.rel = 'stylesheet';
-    link.href = 'chrome://zaibar/content/zoteroAIBar.css';
+    link.href = 'chrome://zaibar/content/scripts/ui.css';
     const loaded = new Promise<void>((resolve, reject) => {
       link.onload = () => resolve();
       link.onerror = () => reject(new Error('Ripple stylesheet failed to load'));

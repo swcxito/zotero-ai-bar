@@ -120,7 +120,7 @@ export function getReaderSourceLabel(reader?: _ZoteroTypes.ReaderInstance<'pdf' 
  * CSS cannot be loaded if we inject it directly in reader popup.
  **/
 export function registerAIBarStyleSheet(win: _ZoteroTypes.MainWindow) {
-  ensureHostStyleSheets(win.document, ['zoteroAIBar.css', 'scripts/ui.css', 'styles/skins.css']);
+  ensureHostStyleSheets(win.document, ['scripts/ui.css', 'styles/skins.css']);
 }
 
 /**
@@ -327,7 +327,7 @@ async function sendStructuredTranslation(
 
 function renderAIBar(rawDoc: Document, reader: _ZoteroTypes.ReaderInstance<'pdf' | 'epub' | 'snapshot'>): DocumentFragment {
   const doc = unwaiveXrays(rawDoc);
-  ensureHostStyleSheets(doc, ['zoteroAIBar.css', 'scripts/ui.css', 'styles/skins.css']);
+  ensureHostStyleSheets(doc, ['scripts/ui.css', 'styles/skins.css']);
 
   async function handleAction(input: string) {
     if (!input) return;

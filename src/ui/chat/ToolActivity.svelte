@@ -76,3 +76,51 @@
     {@render inner()}
   </div>
 {/if}
+
+<style>
+  .chat-tool-activity-toggle::before {
+    content: '';
+    display: inline-block;
+    margin-inline-end: 0.4rem;
+    border-block: 0.22rem solid transparent;
+    border-inline-start: 0.32rem solid currentColor;
+    transition: transform 180ms ease;
+  }
+
+  .chat-tool-activity-panel {
+    display: grid;
+    grid-template-rows: 0fr;
+    visibility: hidden;
+    transition:
+      grid-template-rows 180ms ease,
+      visibility 0s 180ms;
+  }
+
+  .chat-tool-activity-content {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .chat-tool-activity-status:empty,
+  :global(.chat-tool-activity[data-open]) .chat-tool-activity-status,
+  :global(.chat-tool-activity[data-user-collapsed] ~ .chat-tool-pending-text) {
+    display: none;
+  }
+
+  :global(.chat-tool-activity[data-open]) .chat-tool-activity-toggle::before {
+    transform: rotate(90deg);
+  }
+
+  :global(.chat-tool-activity[data-open]) .chat-tool-activity-panel {
+    grid-template-rows: 1fr;
+    visibility: visible;
+    transition-delay: 0s;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .chat-tool-activity-toggle::before,
+    .chat-tool-activity-panel {
+      transition: none;
+    }
+  }
+</style>

@@ -410,7 +410,6 @@
                 aria-hidden="true"
                 class="chat-empty-cursor"
                 class:chat-empty-cursor--overlap-punctuation={lines.punctuation}
-                style="width:0.7em;height:auto"
               /></span
             ></span
           >
@@ -434,3 +433,362 @@
     </div>
   </div>
 </div>
+
+<style>
+  .chat-empty-state {
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+    padding: 1.5rem;
+    pointer-events: none;
+  }
+
+  .chat-empty-state[hidden],
+  .chat-empty-state [hidden] {
+    display: none !important;
+  }
+
+  .chat-empty-content {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.05rem;
+    width: fit-content;
+    max-width: min(100%, 44rem);
+    min-width: 0;
+    justify-self: center;
+    text-align: center;
+    color: var(--za-text, #1e293b);
+    font-family: var(--za-font, inherit);
+    transition:
+      width 260ms cubic-bezier(0.2, 0.65, 0.25, 1),
+      height 260ms cubic-bezier(0.2, 0.65, 0.25, 1);
+  }
+
+  .chat-empty-greeting {
+    margin: 0;
+    font-family: var(--za-title-font, inherit);
+    font-size: clamp(1.15rem, 2vw, 1.55rem);
+    line-height: 1.7;
+  }
+
+  .chat-empty-poem {
+    position: relative;
+    display: inline-block;
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+    flex-shrink: 0;
+    padding: 0.1rem 0.55rem;
+    border: 0;
+    border-radius: var(--za-small-radius, 8px);
+    background: transparent;
+    color: inherit;
+    font-family: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'SimSun', Georgia, serif;
+    font-size: clamp(1.6rem, 2.8vw, 2.3rem);
+    font-weight: 650;
+    line-height: 1.45;
+    text-align: center;
+    cursor: default;
+    pointer-events: auto;
+    user-select: none;
+    overflow-wrap: anywhere;
+    transition:
+      color 180ms ease,
+      background-color 180ms ease,
+      transform 180ms ease;
+  }
+
+  .chat-empty-poem-text {
+    position: relative;
+    font-family: 'Noto Serif SC', 'Source Han Serif SC', 'SimSun', 'Songti SC', serif;
+  }
+
+  .chat-empty-poem-segment {
+    display: inline-block;
+    white-space: nowrap;
+    transform-origin: top left;
+  }
+
+  .chat-empty-poem:global(.chat-empty-poem--single-line) {
+    white-space: nowrap;
+  }
+
+  .chat-empty-poem:global(.chat-empty-poem--punctuation-break) {
+    white-space: nowrap;
+  }
+
+  .chat-empty-poem:global(.chat-empty-poem--punctuation-wrap) {
+    white-space: normal;
+  }
+
+  .chat-empty-poem:global(.chat-empty-poem--punctuation-wrap) .chat-empty-poem-segment {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .chat-empty-poem-ending {
+    display: inline-block;
+    white-space: nowrap;
+  }
+
+  .chat-empty-poem::before,
+  .chat-empty-poem::after {
+    position: absolute;
+    border-top: 2px solid var(--za-accent, #e11d48);
+    border-left: 2px solid var(--za-accent, #e11d48);
+    border-top-left-radius: var(--za-poem-corner-radius, 0);
+    pointer-events: none;
+    content: '';
+    transform-origin: center;
+    transition:
+      border-color 180ms ease,
+      opacity 180ms ease,
+      filter 180ms ease;
+  }
+
+  .chat-empty-poem::before {
+    top: -0.25rem;
+    left: -0.25rem;
+    width: 1rem;
+    height: 1rem;
+    opacity: 0.8;
+  }
+
+  .chat-empty-poem::after {
+    top: var(--za-poem-inner-top, 0.08rem);
+    left: var(--za-poem-inner-left, 0.08rem);
+    width: var(--za-poem-inner-size, 0.62rem);
+    height: var(--za-poem-inner-size, 0.62rem);
+    border-top: var(--za-poem-inner-stroke, 2px solid var(--za-accent, #e11d48));
+    border-left: var(--za-poem-inner-stroke, 2px solid var(--za-accent, #e11d48));
+    border-right: 0;
+    border-bottom: 0;
+    border-radius: var(--za-poem-inner-radius, 0);
+    background: var(--za-poem-inner-fill, transparent);
+    opacity: 0.55;
+    will-change: opacity;
+    animation: chat-empty-corner-breathe 4.3s ease-in-out infinite;
+  }
+
+  .chat-empty-poem:hover {
+    color: var(--za-accent, #e11d48);
+    transform: translateY(-2px);
+  }
+
+  .chat-empty-poem:hover::before {
+    opacity: 1;
+  }
+
+  .chat-empty-poem:hover::after {
+    filter: brightness(1.2);
+  }
+
+  .chat-empty-poem:global([data-corner-bounce='true'])::before {
+    animation: chat-empty-corner-bounce 620ms both;
+  }
+
+  .chat-empty-poem:global([data-corner-bounce='true'])::after {
+    animation:
+      chat-empty-corner-bounce 620ms both,
+      chat-empty-corner-breathe 4.3s ease-in-out infinite;
+  }
+
+  .chat-empty-poem:disabled {
+    cursor: default;
+  }
+
+  .chat-empty-poem:focus-visible,
+  .chat-empty-source a:focus-visible {
+    outline: 2px solid var(--za-accent, #e11d48);
+    outline-offset: 3px;
+  }
+
+  .chat-empty-cursor {
+    display: inline-block;
+    width: 0.7em;
+    height: auto;
+    margin-left: 0.18em;
+    vertical-align: text-bottom;
+    opacity: 0.9;
+    animation:
+      chat-empty-cursor-breathe 4.3s ease-in-out infinite,
+      chat-empty-cursor-double-blink 6.37s linear infinite;
+  }
+
+  .chat-empty-cursor--overlap-punctuation {
+    position: relative;
+    left: -0.15em;
+    margin-left: -0.7em;
+  }
+
+  .chat-empty-source {
+    color: var(--za-muted, #475569);
+    font-size: 0.85rem;
+    flex-shrink: 0;
+    line-height: 1.5;
+    padding-inline: 0.55rem;
+    text-align: left;
+    overflow-wrap: anywhere;
+    user-select: none;
+  }
+
+  .chat-empty-source:global(.chat-empty-source--author-break) {
+    white-space: pre-line;
+  }
+
+  .chat-empty-state:global([data-poem-transition='exit']) .chat-empty-poem-text,
+  .chat-empty-state:global([data-poem-transition='morph']) .chat-empty-poem-text {
+    opacity: 0;
+    filter: blur(5px);
+  }
+
+  .chat-empty-state:global([data-poem-transition='exit']) .chat-empty-source,
+  .chat-empty-state:global([data-poem-transition='morph']) .chat-empty-source {
+    opacity: 0;
+    filter: blur(4px);
+  }
+
+  .chat-empty-state:global([data-poem-transition='exit']) .chat-empty-source {
+    transform: translateY(-7px);
+  }
+
+  .chat-empty-state:global([data-poem-transition='exit']) .chat-empty-poem-text,
+  .chat-empty-state:global([data-poem-transition='exit']) .chat-empty-source {
+    transition:
+      opacity 150ms ease,
+      filter 150ms ease,
+      transform 150ms ease;
+  }
+
+  .chat-empty-state:global([data-poem-transition='reveal']) .chat-empty-poem-text {
+    animation: chat-empty-ink-appear 520ms cubic-bezier(0.2, 0.65, 0.25, 1) both;
+  }
+
+  .chat-empty-state:global([data-poem-transition='reveal']) .chat-empty-source {
+    animation: chat-empty-source-appear 520ms cubic-bezier(0.2, 0.65, 0.25, 1) 100ms both;
+  }
+
+  .chat-empty-source a {
+    color: inherit;
+    text-decoration: none;
+    pointer-events: auto;
+  }
+
+  .chat-empty-source a:hover {
+    color: var(--za-accent, #e11d48);
+    text-decoration: underline;
+  }
+
+  @keyframes chat-empty-cursor-breathe {
+    0%,
+    100% {
+      opacity: 0.98;
+    }
+    50% {
+      opacity: 0.62;
+    }
+  }
+
+  @keyframes chat-empty-corner-breathe {
+    0%,
+    100% {
+      opacity: 0.5;
+    }
+    50% {
+      opacity: 0.85;
+    }
+  }
+
+  @keyframes chat-empty-cursor-double-blink {
+    0%,
+    69%,
+    71%,
+    74%,
+    76%,
+    100% {
+      filter: opacity(1);
+    }
+    70%,
+    75% {
+      filter: opacity(0.18);
+    }
+  }
+
+  @keyframes chat-empty-ink-appear {
+    from {
+      opacity: 0;
+      filter: blur(6px);
+      top: 6px;
+    }
+    to {
+      opacity: 1;
+      filter: blur(0);
+      top: 0;
+    }
+  }
+
+  @keyframes chat-empty-source-appear {
+    from {
+      opacity: 0;
+      filter: blur(4px);
+      transform: translateY(9px);
+    }
+    to {
+      opacity: 1;
+      filter: blur(0);
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes chat-empty-corner-bounce {
+    0% {
+      transform: translate(0, 0);
+      animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    37% {
+      transform: translate(-0.65rem, -0.65rem);
+      animation-timing-function: cubic-bezier(0.68, 0, 1, 0.5);
+    }
+    63% {
+      transform: translate(0.45rem, 0.45rem);
+      animation-timing-function: cubic-bezier(0.18, 1, 0.3, 1);
+    }
+    80% {
+      transform: translate(-0.15rem, -0.15rem);
+      animation-timing-function: ease-out;
+    }
+    100% {
+      transform: translate(0, 0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .chat-empty-cursor {
+      animation: none;
+    }
+    .chat-empty-poem::after {
+      animation: none;
+    }
+    .chat-empty-state:global([data-poem-transition='reveal']) .chat-empty-poem-text,
+    .chat-empty-state:global([data-poem-transition='reveal']) .chat-empty-source {
+      animation: none;
+    }
+    .chat-empty-poem:global([data-corner-bounce='true'])::before,
+    .chat-empty-poem:global([data-corner-bounce='true'])::after {
+      animation: none;
+    }
+    .chat-empty-content,
+    .chat-empty-source,
+    .chat-empty-poem,
+    .chat-empty-poem::before,
+    .chat-empty-poem::after,
+    .chat-empty-poem-text {
+      transition: none;
+    }
+  }
+</style>

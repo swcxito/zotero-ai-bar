@@ -518,7 +518,7 @@ describe('API text streaming in isolated Zotero', function () {
     const shadow = wrapper.attachShadow({ mode: 'open' });
     const link = doc.createElement('link');
     link.rel = 'stylesheet';
-    link.href = 'chrome://zaibar/content/app.css';
+    link.href = 'chrome://zaibar/content/scripts/ui.css';
     const loaded = new Promise<void>((resolve, reject) => {
       link.onload = () => resolve();
       link.onerror = () => reject(new Error('Chat stylesheet failed to load'));

@@ -3,7 +3,6 @@
   import type { WorkspaceMode } from './contract';
 
   const { sidebar }: { sidebar: boolean } = $props();
-  const width = 'min-width:0;width:100%;max-width:100%;box-sizing:border-box;';
   let header: HTMLElement;
   let deck: HTMLElement;
   let historyHost: HTMLElement;
@@ -108,8 +107,7 @@
 <div
   bind:this={deck}
   id={sidebar ? 'zaibar-sidepane-deck' : undefined}
-  class={sidebar ? undefined : 'zaibar-window-deck flex min-h-0 flex-1 flex-col'}
-  style={width + 'flex:1 1 0%;min-height:0;flex-direction:column;'}
+  class={['zaibar-workspace-deck', !sidebar && 'zaibar-window-deck flex min-h-0 flex-1 flex-col']}
   style:display={mode === 'history' ? 'none' : 'flex'}
   style:pointer-events={switching ? 'none' : undefined}
 >
@@ -117,15 +115,11 @@
     <div
       data-session-id={id}
       data-active={String(id === active)}
-      class={sidebar ? undefined : 'zaibar-window-session-page flex h-full min-h-0 flex-col gap-2'}
-      style={width + 'height:100%;min-height:0;flex-direction:column;overflow:hidden;'}
+      class={['zaibar-workspace-page', !sidebar && 'zaibar-window-session-page flex h-full min-h-0 flex-col gap-2']}
       style:display={id === active ? 'flex' : 'none'}
     >
       {#if sidebar}
-        <div
-          id="ai-bar-chat-root"
-          style="flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden;gap:8px;padding-top:8px;width:100%;contain:inline-size"
-        ></div>
+        <div id="ai-bar-chat-root" class="zaibar-sidebar-chat-root"></div>
       {/if}
     </div>
   {/each}
@@ -133,22 +127,60 @@
 <div
   bind:this={historyHost}
   id={sidebar ? 'zaibar-sidepane-history' : undefined}
-  class={sidebar ? undefined : 'zaibar-window-history'}
+  class={['zaibar-workspace-history', !sidebar && 'zaibar-window-history']}
   data-visible={String(mode === 'history')}
-  style={width + 'flex:1 1 auto;min-height:0;overflow:hidden;'}
   style:display={mode === 'history' ? 'flex' : 'none'}
   style:pointer-events={switching ? 'none' : undefined}
 ></div>
 <div
   bind:this={inputHost}
   id={sidebar ? 'zaibar-sidepane-shared-input' : undefined}
-  class={sidebar ? undefined : 'zaibar-window-shared-input'}
-  style={width + 'flex:0 0 auto;overflow:visible;'}
+  class={['zaibar-workspace-input', !sidebar && 'zaibar-window-shared-input']}
   style:display={mode === 'chat' ? 'block' : 'none'}
   style:pointer-events={switching ? 'none' : undefined}
 ></div>
 
 <style>
+  .zaibar-workspace-deck,
+  .zaibar-workspace-page,
+  .zaibar-workspace-history,
+  .zaibar-workspace-input {
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  .zaibar-workspace-deck {
+    flex: 1 1 0%;
+    min-height: 0;
+    flex-direction: column;
+  }
+  .zaibar-workspace-page {
+    height: 100%;
+    min-height: 0;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .zaibar-sidebar-chat-root {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    gap: 8px;
+    padding-top: 8px;
+    width: 100%;
+    contain: inline-size;
+  }
+  .zaibar-workspace-history {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .zaibar-workspace-input {
+    flex: 0 0 auto;
+    overflow: visible;
+  }
   .zaibar-sidepane-header {
     display: flex;
     align-items: center;

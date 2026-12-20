@@ -12,7 +12,7 @@
   style:overflow={images.length ? undefined : 'hidden'}
 >
   {#each images as src, index}
-    <div class="group relative flex-shrink-0 overflow-hidden rounded-lg" style="width:64px;height:64px">
+    <div class="group relative h-16 w-16 flex-shrink-0 overflow-hidden rounded-lg">
       <button type="button" class="h-full w-full cursor-pointer border-0 p-0" onclick={() => open(index)}>
         <img {src} class="pointer-events-none h-full w-full rounded-lg object-cover" alt={t('chat-image-preview') + ' ' + (index + 1)} />
       </button>

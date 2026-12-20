@@ -557,3 +557,59 @@
     </div>
   {/if}
 </ChatBlock>
+
+<style>
+  .zaibar-thinking-placeholder {
+    display: inline-flex;
+    align-items: baseline;
+    min-height: 1.5em;
+    color: var(--za-muted, #64748b);
+    font-size: 0.9em;
+    line-height: 1.5;
+  }
+
+  .zaibar-thinking-placeholder-label {
+    white-space: nowrap;
+  }
+
+  .zaibar-thinking-placeholder-dots {
+    display: inline-flex;
+    width: 1.25em;
+    margin-left: 0.15em;
+  }
+
+  .zaibar-thinking-placeholder-dot {
+    display: inline-block;
+    opacity: 0.3;
+    animation: zaibar-thinking-dot 1.2s ease-in-out infinite;
+  }
+
+  .zaibar-thinking-placeholder-dot:nth-child(2) {
+    animation-delay: 0.16s;
+  }
+
+  .zaibar-thinking-placeholder-dot:nth-child(3) {
+    animation-delay: 0.32s;
+  }
+
+  @keyframes zaibar-thinking-dot {
+    0%,
+    60%,
+    100% {
+      opacity: 0.3;
+      transform: translateY(0);
+    }
+
+    30% {
+      opacity: 1;
+      transform: translateY(-0.16em);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .zaibar-thinking-placeholder-dot {
+      animation: none;
+      opacity: 0.65;
+    }
+  }
+</style>

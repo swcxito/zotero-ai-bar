@@ -25,7 +25,7 @@ describe('API streaming performance in isolated Gecko', function () {
       [...values].sort((a, b) => a - b)[Math.max(0, Math.ceil(values.length * fraction) - 1)];
     const median = (values: number[]) => percentile(values, 0.5);
     try {
-      for (const file of ['app.css', 'styles/skins.css', 'styles/katex.min.css']) {
+      for (const file of ['app.css', 'scripts/ui.css', 'styles/skins.css', 'styles/katex.min.css']) {
         await new Promise<void>((resolve, reject) => {
           const link = doc.createElementNS('http://www.w3.org/1999/xhtml', 'link') as HTMLLinkElement;
           link.rel = 'stylesheet';

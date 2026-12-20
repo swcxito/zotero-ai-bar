@@ -75,8 +75,10 @@
 <div bind:this={shell} class="chat-turn-navigator-shell">
   <div
     bind:this={messageContainer}
-    class={['message-container flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto pb-7', sidebar ? 'overflow-x-auto' : 'overflow-x-hidden px-1']}
-    style="user-select:text;outline:none"
+    class={[
+      'message-container flex min-h-0 min-w-0 flex-1 select-text flex-col overflow-y-auto pb-7 outline-none',
+      sidebar ? 'overflow-x-auto' : 'overflow-x-hidden px-1',
+    ]}
   >
     {#each items as item (item.id)}
       <Message
@@ -93,3 +95,20 @@
     {/if}
   {/if}
 </div>
+
+<style>
+  .chat-turn-navigator-shell {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .message-container :global(::selection) {
+    background: var(--za-accent-soft, rgba(244, 63, 94, 0.22));
+    color: var(--za-accent-soft-ink, inherit);
+  }
+</style>

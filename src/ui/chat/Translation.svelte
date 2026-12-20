@@ -16,9 +16,7 @@
 </script>
 
 {#snippet pos(value: string)}
-  <span class="mr-1 italic" style="font-family:ui-serif,Georgia,'Times New Roman',Cambria,'Songti SC','SimSun','Noto Serif CJK SC',serif"
-    >{value}</span
-  >
+  <span class="translation-pos mr-1 italic">{value}</span>
 {/snippet}
 
 <div
@@ -54,3 +52,9 @@
     <div class="translation-markdown whitespace-pre-wrap text-lg leading-relaxed text-skin-base">{data.translatedText ?? ''}</div>
   {/if}
 </div>
+
+<style>
+  .translation-pos {
+    font-family: ui-serif, Georgia, 'Times New Roman', Cambria, 'Songti SC', 'SimSun', 'Noto Serif CJK SC', serif;
+  }
+</style>

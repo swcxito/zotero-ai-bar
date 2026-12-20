@@ -149,14 +149,13 @@
         onclick={capture}
         disabled={!captureEnabled}
         aria-hidden={!captureVisible}
-        style="overflow:hidden;transition:opacity 180ms ease,transform 180ms ease,max-width 220ms ease,margin 220ms ease"
         style:opacity={captureVisible ? (captureEnabled ? 1 : 0.4) : 0}
         style:transform={captureVisible ? 'scale(1)' : 'scale(0.82)'}
         style:max-width={captureVisible ? '52px' : '0'}
         style:margin-inline={captureVisible ? undefined : '-2px'}
         title={t(imagesFull ? 'input-screenshot-full-tooltip' : 'input-screenshot-tooltip')}
         aria-label={t('input-screenshot-tooltip')}
-        class="input-screenshot-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-skin-sm text-skin-muted transition-colors hover:bg-skin-soft hover:text-skin-accent-soft-ink"
+        class="input-screenshot-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-skin-sm text-skin-muted hover:bg-skin-soft hover:text-skin-accent-soft-ink"
       >
         <Icon name="Screenshot" />
       </button>
@@ -172,18 +171,16 @@
         maxHeight={112}
         onpaste={paste}
         placeholder={t('reader-bar-ask-placeholder')}
-        style="max-height:7rem"
-        class="min-w-0 flex-1 resize-none overflow-y-auto border-none bg-transparent px-1 py-1 text-sm leading-6 text-skin-base outline-none placeholder:text-skin-muted"
+        class="max-h-28 min-w-0 flex-1 resize-none overflow-y-auto border-none bg-transparent px-1 py-1 text-sm leading-6 text-skin-base outline-none placeholder:text-skin-muted"
       />
       <button
         type="button"
         onclick={() => (streaming ? stop() : send(draft.trim()))}
         disabled={!enabled}
         data-mode={streaming ? 'stop' : 'send'}
-        style="margin-left:2px"
         aria-label={t(streaming ? 'input-stop-tooltip' : 'input-send-tooltip')}
         class={[
-          'input-send-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-all',
+          'input-send-btn ml-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-all',
           enabled ? 'bg-skin-accent text-skin-accent-ink hover:bg-skin-accent-hover' : 'bg-skin-soft text-skin-muted',
         ]}
       >
@@ -265,8 +262,37 @@
     pointer-events: none;
   }
 
+  .input-screenshot-btn {
+    overflow: hidden;
+    transition:
+      color 150ms ease,
+      background-color 150ms ease,
+      opacity 180ms ease,
+      transform 180ms ease,
+      max-width 220ms ease,
+      margin 220ms ease;
+  }
+
+  /* Status row controls (mode, model, effort) share one hover/open highlight. */
+  .input-status-row :global(.input-status-btn:hover),
+  .input-status-row :global(.input-status-btn.is-open) {
+    background-color: var(--za-soft, rgba(0, 0, 0, 0.06));
+  }
+
+  @media (prefers-color-scheme: dark) {
+    .input-status-row :global(.input-status-btn:hover),
+    .input-status-row :global(.input-status-btn.is-open) {
+      background-color: var(--za-soft, rgba(255, 255, 255, 0.08));
+    }
+  }
+
+  .input-status-row :global(.input-status-btn[aria-disabled='true']:hover) {
+    background-color: transparent;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .input-area,
+    .input-screenshot-btn,
     .selection-hint-slot,
     .selection-hint-slot[data-open='true'] {
       transition: none;

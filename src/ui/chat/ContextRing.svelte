@@ -119,3 +119,146 @@
     <div class="input-context-popover-io">{io}</div>
   </div>
 {/if}
+
+<style>
+  .input-context-tokens {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    margin-right: 1px;
+    border-radius: var(--za-small-radius, 6px);
+    color: var(--za-faint, #64748b);
+    flex-shrink: 0;
+    cursor: default;
+    transition:
+      background-color 150ms ease,
+      color 150ms ease;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    .input-context-tokens {
+      color: var(--za-faint, #a1a1aa);
+    }
+  }
+
+  .input-context-ring {
+    display: block;
+    width: 15px;
+    height: 15px;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  .input-context-ring-track {
+    stroke: color-mix(in srgb, currentColor 24%, transparent);
+  }
+
+  .input-context-ring-progress {
+    stroke: currentColor;
+    transition:
+      stroke-dashoffset 220ms ease,
+      stroke 180ms ease,
+      opacity 160ms ease;
+  }
+
+  .input-context-tokens[data-level='warning'] .input-context-ring-progress {
+    stroke: var(--za-warning, #b45309);
+  }
+
+  .input-context-tokens[data-level='danger'] .input-context-ring-progress {
+    stroke: var(--za-danger, #be123c);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    .input-context-tokens[data-level='warning'] .input-context-ring-progress {
+      stroke: var(--za-warning, #f59e0b);
+    }
+
+    .input-context-tokens[data-level='danger'] .input-context-ring-progress {
+      stroke: var(--za-danger, #fb7185);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .input-context-ring-progress,
+    .input-context-popover {
+      transition: none;
+    }
+  }
+
+  .input-context-popover {
+    position: absolute;
+    z-index: 10000;
+    pointer-events: none;
+    min-width: 148px;
+    max-width: 260px;
+    padding: 7px 10px;
+    border-radius: var(--za-small-radius, 8px);
+    border: var(--za-border-width, 1px) solid var(--za-control-line, rgba(15, 23, 42, 0.12));
+    background: var(--za-surface, rgba(255, 255, 255, 0.96));
+    color: var(--za-text, #1e293b);
+    box-shadow: var(--za-popup-shadow, var(--za-shadow, 0 8px 24px rgba(15, 23, 42, 0.14)));
+    font-family: var(--za-font, inherit);
+    font-size: 11px;
+    line-height: 1.45;
+    text-align: center;
+    white-space: nowrap;
+    opacity: 0;
+    transform: translateY(3px) scale(0.97);
+    transition:
+      opacity 120ms ease,
+      transform 120ms ease;
+  }
+
+  .input-context-popover[data-visible='true'] {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    .input-context-popover {
+      border-color: var(--za-control-line, rgba(255, 255, 255, 0.14));
+      background: var(--za-surface, rgba(39, 39, 42, 0.96));
+      color: var(--za-text, #f4f4f5);
+      box-shadow: var(--za-popup-shadow, var(--za-shadow, 0 10px 28px rgba(0, 0, 0, 0.45)));
+    }
+  }
+
+  .input-context-popover-title {
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .input-context-popover-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 3px;
+  }
+
+  .input-context-popover-usage {
+    font-size: 11px;
+    font-weight: 500;
+    opacity: 0.88;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .input-context-popover-value {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .input-context-popover-io {
+    margin-top: 2px;
+    font-size: 10.5px;
+    opacity: 0.68;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    white-space: normal;
+  }
+</style>

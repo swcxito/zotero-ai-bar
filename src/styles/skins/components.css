@@ -1,6 +1,6 @@
 /*
  * Shared skin component styling driven by `--za-*` semantic tokens.
- * Loaded after `app.css`, `zoteroAIBar.css`, and `scripts/ui.css`.
+ * Loaded after `app.css` and `scripts/ui.css`.
  */
 
 /* Focus ring */
