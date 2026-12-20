@@ -369,9 +369,30 @@ describe('Svelte chat views in isolated Zotero', function () {
       api!.setContext({ sessionId: id + '-other', sessionKind: 'article', sourceTabId: 'other', allowScreenshot: false });
       assert.equal(send.dataset.mode, 'send');
       assert.isTrue(input.querySelector<HTMLButtonElement>('.input-screenshot-btn')!.disabled);
+      const inputArea = input.querySelector<HTMLElement>('.input-area')!;
+      const hintSlot = inputArea.querySelector<HTMLElement>('.selection-hint-slot')!;
+      const closedRadius = win.getComputedStyle(inputArea).borderTopLeftRadius;
+      const closedRect = inputArea.getBoundingClientRect();
       (input as any)._selectionHintAPI.update('A selection', 'other');
       assert.equal(input.dataset.selectionHintVisible, 'true');
-      assert.include(input.querySelector('.selection-hint-text')!.textContent, 'A selection');
+      const hintBar = inputArea.querySelector<HTMLElement>('.selection-hint-bar')!;
+      assert.exists(hintBar, 'Selection hint bar lives inside .input-area so corners never snap');
+      assert.include(hintBar.querySelector('.selection-hint-text')!.textContent, 'A selection');
+      assert.equal(win.getComputedStyle(inputArea).borderTopLeftRadius, closedRadius, 'Opening the selection hint preserves the outer corner radius');
+      assert.equal(win.getComputedStyle(hintBar).borderBottomWidth, '0px', 'No seam border between the hint bar and composer body');
+      assert.closeTo(inputArea.getBoundingClientRect().bottom, closedRect.bottom, 1, 'Growing upward keeps the composer bottom anchored');
+      if (!sidebar) {
+        await wait(280);
+        const openRect = inputArea.getBoundingClientRect();
+        assert.equal(
+          win.getComputedStyle(inputArea).borderTopLeftRadius,
+          closedRadius,
+          'Outer corner radius remains constant after the hint animation settles'
+        );
+        assert.closeTo(hintSlot.getBoundingClientRect().height, 28, 1, 'Selection hint slot expands to its full 28px height');
+        assert.closeTo(openRect.bottom, closedRect.bottom, 1, 'Settled selection hint keeps the composer bottom anchored');
+        assert.closeTo(openRect.top, closedRect.top - 28, 1, 'Settled selection hint expands upward by 28px');
+      }
       api!.setContext({ sessionId: id, sessionKind: 'translation' });
       assert.equal(input.dataset.selectionHintVisible, 'false');
       assert.equal(send.dataset.mode, 'stop');

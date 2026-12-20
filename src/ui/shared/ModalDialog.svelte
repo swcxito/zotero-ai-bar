@@ -150,8 +150,8 @@
     padding: 16px;
     background: rgba(15, 23, 42, 0.48);
     box-sizing: border-box;
-    font-family: var(--font, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
-    color: var(--text, #1e293b);
+    font-family: var(--za-font, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
+    color: var(--za-text, #1e293b);
   }
   .zaibar-modal-dialog {
     width: min(440px, 100%);
@@ -160,26 +160,27 @@
     flex-direction: column;
     gap: 12px;
     padding: 18px 20px;
-    border-radius: var(--radius, 14px);
-    border: 1px solid var(--line, #e2e8f0);
-    background: var(--surface, #ffffff);
-    color: var(--text, #1e293b);
-    box-shadow: var(--shadow, 0 20px 48px rgba(15, 23, 42, 0.24));
+    border-radius: var(--za-radius, 14px);
+    border: var(--za-border-width, 1px) solid var(--za-line, #e2e8f0);
+    background: var(--za-surface, #ffffff);
+    color: var(--za-text, #1e293b);
+    box-shadow: var(--za-shadow, 0 20px 48px rgba(15, 23, 42, 0.24));
     box-sizing: border-box;
     outline: none;
   }
   .zaibar-modal-title {
     margin: 0;
+    font-family: var(--za-title-font, var(--za-font, inherit));
     font-size: 15px;
     font-weight: 600;
     line-height: 1.35;
-    color: var(--text, #1e293b);
+    color: var(--za-text, #1e293b);
   }
   .zaibar-modal-message {
     margin: 0;
     font-size: 13px;
     line-height: 1.5;
-    color: var(--muted, #475569);
+    color: var(--za-muted, #475569);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
@@ -197,10 +198,10 @@
     gap: 10px;
     width: 100%;
     padding: 9px 11px;
-    border: 1px solid var(--line, #e2e8f0);
-    border-radius: var(--small-radius, 8px);
-    background: var(--raised, #f8fafc);
-    color: var(--text, #1e293b);
+    border: 1px solid var(--za-line, #e2e8f0);
+    border-radius: var(--za-small-radius, 8px);
+    background: var(--za-raised, #f8fafc);
+    color: var(--za-text, #1e293b);
     font: inherit;
     font-size: 13px;
     line-height: 1.35;
@@ -209,24 +210,24 @@
     box-sizing: border-box;
   }
   .zaibar-modal-option:hover {
-    background: var(--soft, #f1f5f9);
+    background: var(--za-soft, #f1f5f9);
   }
   .zaibar-modal-option[aria-selected='true'] {
-    border-color: var(--accent, #e11d48);
-    background: var(--accent-soft, #ffe4e6);
-    color: var(--accent-soft-ink, #9f1239);
+    border-color: var(--za-accent, #e11d48);
+    background: var(--za-accent-soft, #ffe4e6);
+    color: var(--za-accent-soft-ink, #9f1239);
   }
   .zaibar-modal-option-dot {
     width: 10px;
     height: 10px;
     flex: 0 0 10px;
     border-radius: 50%;
-    border: 2px solid var(--muted, #64748b);
+    border: 2px solid var(--za-muted, #64748b);
     box-sizing: border-box;
   }
   .zaibar-modal-option[aria-selected='true'] .zaibar-modal-option-dot {
-    border-color: var(--accent, #e11d48);
-    background: var(--accent, #e11d48);
+    border-color: var(--za-accent, #e11d48);
+    background: var(--za-accent, #e11d48);
   }
   .zaibar-modal-option-label {
     min-width: 0;
@@ -242,10 +243,10 @@
   }
   .zaibar-modal-btn {
     padding: 7px 14px;
-    border-radius: var(--small-radius, 8px);
-    border: 1px solid var(--line, #cbd5e1);
-    background: var(--raised, #f8fafc);
-    color: var(--text, #1e293b);
+    border-radius: var(--za-small-radius, 8px);
+    border: 1px solid var(--za-control-line, #cbd5e1);
+    background: var(--za-raised, #f8fafc);
+    color: var(--za-text, #1e293b);
     font: inherit;
     font-size: 13px;
     font-weight: 500;
@@ -253,20 +254,20 @@
     cursor: pointer;
   }
   .zaibar-modal-btn:hover:not(:disabled) {
-    background: var(--soft, #f1f5f9);
+    background: var(--za-soft, #f1f5f9);
   }
   .zaibar-modal-btn[data-variant='primary'] {
-    border-color: var(--accent, #e11d48);
-    background: var(--accent, #e11d48);
-    color: var(--accent-ink, #ffffff);
+    border-color: var(--za-accent, #e11d48);
+    background: var(--za-accent, #e11d48);
+    color: var(--za-accent-ink, #ffffff);
   }
   .zaibar-modal-btn[data-variant='primary']:hover:not(:disabled) {
-    background: var(--accent-hover, #be123c);
-    border-color: var(--accent-hover, #be123c);
+    background: var(--za-accent-hover, #be123c);
+    border-color: var(--za-accent-hover, #be123c);
   }
   .zaibar-modal-btn[data-variant='cancel'] {
     background: transparent;
-    color: var(--muted, #475569);
+    color: var(--za-muted, #475569);
   }
   .zaibar-modal-btn:disabled {
     opacity: 0.45;

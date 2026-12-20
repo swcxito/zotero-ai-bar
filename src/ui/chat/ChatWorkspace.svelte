@@ -154,7 +154,7 @@
     align-items: center;
     gap: 6px;
     padding: 4px 6px 4px 0;
-    border-bottom: 1px solid var(--color-border, #d9dfe3);
+    border-bottom: 1px solid var(--za-line, var(--color-border, #d9dfe3));
     user-select: none;
   }
   .zaibar-window-header {
@@ -162,7 +162,7 @@
     align-items: center;
     gap: 6px;
     min-height: 34px;
-    border-bottom: 1px solid rgba(127, 127, 127, 0.25);
+    border-bottom: 1px solid var(--za-line, rgba(127, 127, 127, 0.25));
     padding-bottom: 5px;
   }
 </style>

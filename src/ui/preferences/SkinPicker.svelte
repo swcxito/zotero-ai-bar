@@ -46,37 +46,37 @@
     overflow-wrap: anywhere;
     cursor: pointer;
     user-select: none;
-    font: 600 12px var(--font);
-    color: var(--accent-soft-ink);
-    background: var(--accent-soft);
-    border: var(--weight) solid var(--line);
-    border-radius: var(--radius);
-    box-shadow: var(--card-shadow);
+    font: 600 12px var(--za-font);
+    color: var(--za-accent-soft-ink);
+    background: var(--za-accent-soft);
+    border: var(--za-border-width, 1px) solid var(--za-line);
+    border-radius: var(--za-radius);
+    box-shadow: var(--za-card-shadow);
     transition:
       border-color 150ms ease,
       box-shadow 150ms ease,
       transform 150ms ease;
   }
   .zaibar-skin-choice:hover {
-    border-color: var(--accent);
+    border-color: var(--za-accent);
     transform: translateY(-1px);
   }
   .zaibar-skin-choice[data-zaibar-skin='contrast'] {
-    background: var(--page);
+    background: var(--za-page);
   }
   .zaibar-skin-choice[data-selected='true'] {
-    border-color: var(--accent);
+    border-color: var(--za-accent);
     box-shadow:
-      0 0 0 2px var(--accent-soft),
-      var(--card-shadow);
+      0 0 0 2px var(--za-accent-soft),
+      var(--za-card-shadow);
   }
   .zaibar-skin-choice[data-zaibar-skin='contrast'][data-selected='true'] {
     box-shadow:
-      0 0 0 2px var(--accent),
-      var(--card-shadow);
+      0 0 0 2px var(--za-accent),
+      var(--za-card-shadow);
   }
   .zaibar-skin-choice:focus-within {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--za-accent);
     outline-offset: 2px;
   }
   .zaibar-skin-choice-input {

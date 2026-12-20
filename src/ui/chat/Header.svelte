@@ -137,14 +137,14 @@
     height: 28px;
     padding: 4px 7px;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--za-small-radius, 6px);
     background: transparent;
-    color: var(--fill-secondary, currentColor);
+    color: var(--za-muted, currentColor);
     cursor: pointer;
   }
   .zaibar-workspace-tab[data-active='true'] {
-    color: var(--fill-primary, currentColor);
-    background: var(--material-button, rgba(127, 127, 127, 0.16));
+    color: var(--za-accent-soft-ink, currentColor);
+    background: var(--za-soft, rgba(127, 127, 127, 0.16));
   }
   .zaibar-workspace-tab-icon,
   .zaibar-window-tab-icon {
@@ -175,17 +175,18 @@
     margin: 0;
     padding: 3px;
     border: 0;
-    border-radius: 5px;
+    border-radius: var(--za-small-radius, 5px);
     box-sizing: border-box;
     background-color: transparent;
-    color: var(--fill-secondary, currentColor);
+    color: var(--za-muted, currentColor);
     cursor: pointer;
     -moz-context-properties: fill, stroke;
     fill: currentColor;
     stroke: currentColor;
   }
-  .zaibar-sidepane-btn:hover {
-    background-color: var(--material-button-hover, rgba(127, 127, 127, 0.14));
+  .zaibar-sidepane-btn:hover:not(:disabled) {
+    background-color: var(--za-soft, rgba(127, 127, 127, 0.14));
+    color: var(--za-accent-soft-ink, currentColor);
   }
   .zaibar-sidepane-btn:disabled {
     cursor: default;
@@ -207,14 +208,15 @@
     height: 29px;
     padding: 4px 8px;
     border: 0;
-    border-radius: 7px;
+    border-radius: var(--za-small-radius, 7px);
     background: transparent;
-    color: inherit;
+    color: var(--za-muted, inherit);
     cursor: pointer;
-    opacity: 0.72;
+    opacity: 0.85;
   }
   .zaibar-window-tab[data-active='true'] {
-    background: rgba(127, 127, 127, 0.18);
+    background: var(--za-soft, rgba(127, 127, 127, 0.18));
+    color: var(--za-accent-soft-ink, inherit);
     opacity: 1;
   }
   .zaibar-window-tab:disabled {
@@ -236,14 +238,15 @@
     margin: 0;
     padding: 5px;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--za-small-radius, 6px);
     background: transparent;
-    color: inherit;
+    color: var(--za-muted, inherit);
     cursor: pointer;
-    opacity: 0.7;
+    opacity: 0.85;
   }
-  .zaibar-window-clear:hover {
-    background: rgba(127, 127, 127, 0.16);
+  .zaibar-window-clear:hover:not(:disabled) {
+    background: var(--za-soft, rgba(127, 127, 127, 0.16));
+    color: var(--za-accent-soft-ink, inherit);
     opacity: 1;
   }
   .zaibar-window-clear:disabled {

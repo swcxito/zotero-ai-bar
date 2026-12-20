@@ -3,7 +3,7 @@
   let { card, t }: { card: Subscription; t: DialogProps['t'] } = $props();
   const options = $derived(card.settings);
   const button =
-    'rounded-lg border border-gray-300 px-3 py-1 transition-colors hover:bg-gray-100 disabled:opacity-60 dark:border-zinc-600 dark:hover:bg-zinc-800';
+    'rounded-skin-sm border border-skin-control bg-skin-surface px-3 py-1 text-skin-base transition-colors hover:bg-skin-soft hover:text-skin-accent-soft-ink disabled:opacity-60';
   async function choose() {
     try {
       const path = await options.choose();
@@ -14,11 +14,11 @@
   }
 </script>
 
-<div class="relative border-t border-gray-200 pt-3 dark:border-zinc-700">
+<div class="relative border-t border-skin-line pt-3">
   <details id={card.key + '-connection-panel'} bind:open={card.panelOpen}>
-    <summary class="cursor-pointer pr-28 font-medium leading-8">{t('subscription-runtime-settings')}</summary>
-    <p class="my-2 text-zinc-600 dark:text-zinc-300">{options.description}</p>
-    <p id={card.key + '-connection-status'} class="my-2 whitespace-pre-wrap break-words text-zinc-600 empty:hidden dark:text-zinc-300" role="status">
+    <summary class="cursor-pointer pr-28 font-medium leading-8 text-skin-base">{t('subscription-runtime-settings')}</summary>
+    <p class="my-2 text-skin-muted">{options.description}</p>
+    <p id={card.key + '-connection-status'} class="my-2 whitespace-pre-wrap break-words text-skin-muted empty:hidden" role="status">
       {card.status}
     </p>
     <input
@@ -28,14 +28,14 @@
       disabled={card.busy}
       placeholder={t('subscription-runtime-path')}
       aria-label={t('subscription-runtime-path')}
-      class="my-2 w-full rounded-lg border border-gray-300 bg-transparent px-3 py-2 dark:border-zinc-600"
+      class="my-2 w-full rounded-skin-sm border border-skin-control bg-skin-raised px-3 py-2 text-skin-base"
     />
     {#if options.onAllowCustom}
-      <label class="my-2 flex cursor-pointer items-start gap-2 text-zinc-700 dark:text-zinc-200">
+      <label class="my-2 flex cursor-pointer items-start gap-2 text-skin-base">
         <input
           type="checkbox"
           id="claude-code-allow-custom-settings"
-          class="mt-0.5 shrink-0"
+          class="mt-0.5 shrink-0 accent-skin-accent"
           disabled={card.busy}
           checked={options.allowCustom}
           onchange={(e) => {
@@ -58,7 +58,7 @@
         >{/if}
       <a
         href={options.helpUrl}
-        class="text-rose-600 underline underline-offset-2 hover:text-rose-500 dark:text-rose-400 dark:hover:text-rose-300"
+        class="text-skin-accent-soft-ink underline underline-offset-2 hover:text-skin-accent"
         onclick={(e) => {
           e.preventDefault();
           options.launchHelp();

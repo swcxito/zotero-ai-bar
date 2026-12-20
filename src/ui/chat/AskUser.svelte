@@ -49,25 +49,25 @@
   }
 </script>
 
-<div class="agent-ask-user my-2 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-zinc-700 dark:bg-zinc-800">
+<div class="agent-ask-user my-2 rounded-skin-sm border border-skin-control bg-skin-surface p-3 text-skin-base">
   {#each questions as q, i}
     {@const options = q.options ?? []}
     {@const type = q.multiple ? 'checkbox' : 'radio'}
     <fieldset class="agent-ask-user-question mb-3 min-w-0">
-      <legend class="mb-2 text-sm font-medium text-slate-800 dark:text-zinc-100">{q.question}</legend>
+      <legend class="mb-2 text-sm font-medium text-skin-base">{q.question}</legend>
       {#each options as opt, j}
-        <label class="mb-2 flex cursor-pointer items-start gap-2 text-sm text-slate-700 dark:text-zinc-200">
+        <label class="mb-2 flex cursor-pointer items-start gap-2 text-sm text-skin-base">
           <input
             {type}
             name={group + i}
             value={opt.label}
-            class="mt-0.5 shrink-0"
+            class="mt-0.5 shrink-0 accent-skin-accent"
             checked={answers[i].selected.includes(j)}
             onchange={(e) => choose(i, j, e.currentTarget.checked)}
           />
           <span class="flex min-w-0 flex-col"
             ><span class="font-medium">{opt.label}</span>
-            {#if opt.description}<span class="text-xs text-slate-500 dark:text-zinc-400">{opt.description}</span>{/if}
+            {#if opt.description}<span class="text-xs text-skin-muted">{opt.description}</span>{/if}
           </span>
         </label>
       {/each}
@@ -79,6 +79,7 @@
               name={group + i}
               value="__custom__"
               aria-label={placeholder}
+              class="accent-skin-accent"
               checked={answers[i].selected.includes(options.length)}
               onchange={(e) => choose(i, options.length, e.currentTarget.checked)}
             />{/if}
@@ -87,7 +88,7 @@
             aria-label={q.question}
             {placeholder}
             autocomplete="off"
-            class="min-w-0 flex-1 rounded border border-slate-300 bg-white px-2 py-1 text-sm text-slate-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
+            class="min-w-0 flex-1 rounded-skin-sm border border-skin-control bg-skin-raised px-2 py-1 text-sm text-skin-base"
             value={answers[i].custom}
             onfocus={() => q.options && choose(i, options.length, true)}
             oninput={(e) => {
@@ -100,8 +101,10 @@
     </fieldset>
   {/each}
   <div class="flex justify-end">
-    <button type="button" class="rounded-lg bg-rose-500 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-rose-600" onclick={send}
-      >{t('tool-call-ask-user-submit')}</button
+    <button
+      type="button"
+      class="rounded-skin-sm bg-skin-accent px-3 py-1.5 text-sm font-medium text-skin-accent-ink transition-colors hover:bg-skin-accent-hover"
+      onclick={send}>{t('tool-call-ask-user-submit')}</button
     >
   </div>
 </div>

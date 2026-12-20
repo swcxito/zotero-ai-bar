@@ -91,12 +91,12 @@
 
 <div class="mx-auto min-h-screen max-w-7xl px-8 py-8" inert={!!picker}>
   <header id="provider-head" class="mb-10 flex flex-wrap items-center justify-between gap-3">
-    <h2 class="text-xl font-semibold">{t('model-dialog-title')}</h2>
+    <h2 class="font-skin-title text-xl font-semibold text-skin-base">{t('model-dialog-title')}</h2>
     <div id="add-provider-container" class="flex flex-wrap items-center gap-3">
       <button
         id="toggle-provider-cards"
         type="button"
-        class="relative z-10 rounded-full bg-zinc-200 px-4 py-2.5 text-sm font-semibold text-zinc-700 shadow-sm transition-all hover:bg-zinc-300 active:scale-95 dark:bg-zinc-700 dark:text-zinc-100 dark:hover:bg-zinc-600"
+        class="relative z-10 rounded-full border border-skin-line bg-skin-soft px-4 py-2.5 text-sm font-semibold text-skin-base shadow-sm transition-all hover:bg-skin-accent-soft hover:text-skin-accent-soft-ink active:scale-95 disabled:opacity-50"
         title={toggleLabel}
         disabled={!visible.length}
         onclick={toggle}>{toggleLabel}</button
@@ -107,7 +107,7 @@
         type="button"
         disabled={pending}
         onclick={showProviders}
-        class="relative z-10 flex items-center gap-2 rounded-full bg-rose-500 px-5 py-2.5 text-sm font-semibold text-white shadow-lg transition-all hover:bg-rose-400 active:scale-95"
+        class="relative z-10 flex items-center gap-2 rounded-full bg-skin-accent px-5 py-2.5 text-sm font-semibold text-skin-accent-ink shadow-skin-card transition-all hover:bg-skin-accent-hover active:scale-95"
       >
         <span class="inline-flex"><Icon name="Add" /></span>
         <span>{t('model-dialog-add-provider')}</span>

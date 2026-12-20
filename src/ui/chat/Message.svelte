@@ -448,15 +448,9 @@
   {/if}
 {/snippet}
 
-<ChatBlock
-  target={root}
-  bind:element
-  classes={'flex min-w-0 flex-col duration-300 animate-in fade-in slide-in-from-bottom-3 ' + layout}
-  role={user ? 'user' : 'assistant'}
-  {preview}
->
+<ChatBlock target={root} bind:element classes={'flex min-w-0 flex-col duration-300 ' + layout} role={user ? 'user' : 'assistant'} {preview}>
   {#if reference}
-    <div class="chat-reference-card w-full px-2.5 text-left text-xs text-slate-500 dark:text-neutral-400">
+    <div class="chat-reference-card w-full px-2.5 text-left text-xs text-skin-muted">
       <div class="flex items-start gap-1.5">
         <span class="mt-1 shrink-0 select-none opacity-70"><Icon name="Quote" /></span>
         <div class="min-w-0 flex-1">
@@ -469,7 +463,7 @@
           </div>
           <button
             type="button"
-            class="chat-reference-toggle mt-1 select-none text-xs font-medium text-slate-400 hover:text-rose-600 dark:text-neutral-500 dark:hover:text-rose-300"
+            class="chat-reference-toggle mt-1 select-none text-xs font-medium text-skin-faint hover:text-skin-accent-soft-ink"
             style:display={clipped ? '' : 'none'}
             aria-expanded={expanded}
             onclick={() => (expanded = !expanded)}
@@ -481,13 +475,13 @@
     </div>
   {/if}
   {#if images?.length}
-    <div class={['flex flex-wrap justify-end gap-1.5 pb-2 pr-1 pt-1', text ? 'mb-2' : 'mb-1 border-b-2 border-rose-500 dark:border-rose-600']}>
+    <div class={['flex flex-wrap justify-end gap-1.5 pb-2 pr-1 pt-1', text ? 'mb-2' : 'mb-1 border-b-2 border-skin-accent']}>
       {#each images as url, index}
         <button type="button" onclick={() => openImage?.(index)}>
           <img
             src={url}
             alt={t('chat-turn-navigator-image-message')}
-            class="h-14 w-14 shrink-0 cursor-pointer rounded-lg object-cover shadow-sm transition-shadow hover:shadow-md hover:ring-2 hover:ring-rose-400 dark:hover:ring-rose-600"
+            class="h-14 w-14 shrink-0 cursor-pointer rounded-skin-sm object-cover shadow-sm transition-shadow hover:shadow-md hover:ring-2 hover:ring-skin-accent"
           />
         </button>
       {/each}
@@ -497,17 +491,17 @@
   {#if !user || text || images === undefined}
     {#if user}
       <div
-        class="chat-message w-full min-w-0 break-words rounded-2xl rounded-tr-none bg-rose-500 px-5 py-3.5 text-justify text-sm leading-relaxed text-white shadow-md shadow-rose-200/50 transition-all duration-300 dark:bg-rose-600 dark:shadow-none"
+        class="chat-message w-full min-w-0 break-words rounded-skin rounded-tr-none bg-skin-user px-5 py-3.5 text-justify text-sm leading-relaxed text-skin-user-ink shadow-skin-card transition-all duration-300"
       >
         {text}
       </div>
     {:else}
       <div
         bind:this={messageEl}
-        class="chat-message w-full min-w-0 break-words py-1 pr-4 text-justify text-[15px] leading-relaxed text-slate-800 transition-all duration-300 dark:text-rose-50/90"
+        class="chat-message w-full min-w-0 break-words py-1 pr-4 text-justify text-[15px] leading-relaxed text-skin-base transition-all duration-300"
       >
         {#if source}
-          <div class="chat-source-label mb-1 select-none text-xs font-semibold tracking-wider text-slate-400 dark:text-neutral-500">
+          <div class="chat-source-label mb-1 select-none text-xs font-semibold tracking-wider text-skin-faint">
             Source: {source}
           </div>
         {/if}
@@ -556,7 +550,7 @@
       {/if}
       {#if usage && breakdown}
         <span
-          class="chat-token-usage ml-auto select-none whitespace-nowrap rounded-md bg-slate-200/80 px-2 py-0.5 text-xs font-medium text-slate-700 dark:bg-zinc-700/80 dark:text-zinc-200"
+          class="chat-token-usage ml-auto select-none whitespace-nowrap rounded-skin-sm bg-skin-soft px-2 py-0.5 text-xs font-medium text-skin-muted"
           title={breakdown}>↑{formatTokenCount(usage.promptTokens)} ↓{formatTokenCount(usage.completionTokens)}</span
         >
       {/if}

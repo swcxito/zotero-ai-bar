@@ -53,12 +53,7 @@
     type="button"
     aria-label={t(previous ? 'chat-image-previous' : 'chat-image-next')}
     id={overlay ? undefined : previous ? 'prev-btn' : 'next-btn'}
-    class={[overlay ? 'zaibar-image-viewer-button' : 'nav-btn', !overlay && (previous ? 'nav-prev' : 'nav-next')]}
-    style={overlay
-      ? 'position:absolute;top:50%;transform:translateY(-50%);width:44px;height:44px;align-items:center;justify-content:center;cursor:pointer;z-index:1;transition:background 0.2s;' +
-        (previous ? 'left' : 'right') +
-        ':12px;'
-      : ''}
+    class={[overlay ? 'zaibar-image-viewer-button' : 'nav-btn', previous ? 'nav-prev' : 'nav-next']}
     style:display={(previous ? current.hasPrevious : current.hasNext) ? 'flex' : 'none'}
     onclick={previous ? navigation.previous : navigation.next}
   >
@@ -68,15 +63,11 @@
   </button>
 {/snippet}
 {#if overlay}
-  <img
-    src={images[current.index]}
-    alt={t('chat-image-preview')}
-    style="max-width:85vw;max-height:90vh;object-fit:contain;box-shadow:0 25px 50px -12px rgba(0,0,0,.5);cursor:default;"
-  />
+  <img src={images[current.index]} alt={t('chat-image-preview')} class="overlay-image" />
   {#if images.length > 1}
     {@render arrow(true)}
     {@render arrow(false)}
-    <div style="position:absolute;top:16px;left:50%;transform:translateX(-50%);color:white;font-size:13px;pointer-events:none;">
+    <div class="overlay-counter">
       {current.counter}
     </div>
   {/if}
@@ -104,8 +95,9 @@
 
 <style>
   #toolbar {
-    background: #111827;
-    border-bottom: 1px solid #374151;
+    background: var(--za-surface, #111827);
+    color: var(--za-text, #f9fafb);
+    border-bottom: var(--za-border-width, 1px) solid var(--za-line, #374151);
     padding: 8px 16px;
     display: flex;
     align-items: center;
@@ -114,18 +106,22 @@
 
   #toolbar button {
     padding: 6px 14px;
-    border: 1px solid #4b5563;
-    border-radius: 6px;
+    border: 1px solid var(--za-control-line, #4b5563);
+    border-radius: var(--za-small-radius, 6px);
     font-size: 13px;
     cursor: pointer;
-    transition: all 0.2s;
-    background: #1f2937;
-    color: #d1d5db;
+    transition:
+      background-color 0.2s,
+      color 0.2s,
+      border-color 0.2s;
+    background: var(--za-raised, #1f2937);
+    color: var(--za-text, #d1d5db);
   }
 
   #toolbar button:hover {
-    background: #374151;
-    color: #f9fafb;
+    background: var(--za-soft, #374151);
+    color: var(--za-accent-soft-ink, #f9fafb);
+    border-color: var(--za-accent, #e11d48);
   }
 
   #close-btn {
@@ -133,7 +129,7 @@
   }
 
   #counter {
-    color: #9ca3af;
+    color: var(--za-muted, #9ca3af);
     font-size: 13px;
     margin: 0 12px;
   }
@@ -151,36 +147,68 @@
   #captured-image {
     max-width: 100%;
     max-height: 100%;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
-    border-radius: 4px;
+    box-shadow: var(--za-shadow, 0 4px 16px rgba(0, 0, 0, 0.4));
+    border-radius: var(--za-small-radius, 4px);
   }
 
-  .nav-btn {
+  .overlay-image {
+    max-width: 85vw;
+    max-height: 90vh;
+    object-fit: contain;
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+    border-radius: var(--za-small-radius, 6px);
+    cursor: default;
+  }
+
+  .overlay-counter {
+    position: absolute;
+    top: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 4px 12px;
+    border: 1px solid var(--za-control-line, rgba(255, 255, 255, 0.2));
+    border-radius: var(--za-small-radius, 9999px);
+    background: var(--za-surface, rgba(17, 24, 39, 0.85));
+    color: var(--za-text, #ffffff);
+    font-family: var(--za-font, sans-serif);
+    font-size: 13px;
+    pointer-events: none;
+  }
+
+  .nav-btn,
+  .zaibar-image-viewer-button {
     position: absolute;
     top: 50%;
     transform: translateY(-50%);
     width: 44px;
     height: 44px;
-    border: none;
-    border-radius: 50%;
-    background: rgba(255, 255, 255, 0.12);
-    color: white;
+    border: 1px solid var(--za-control-line, rgba(255, 255, 255, 0.2));
+    border-radius: var(--za-small-radius, 9999px);
+    background: var(--za-surface, rgba(24, 24, 27, 0.85));
+    color: var(--za-text, #ffffff);
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
     z-index: 10;
-    transition: background 0.2s;
+    transition:
+      background-color 0.2s,
+      color 0.2s,
+      border-color 0.2s;
   }
 
-  .nav-btn:hover {
-    background: rgba(255, 255, 255, 0.25);
+  .nav-btn:hover,
+  .zaibar-image-viewer-button:hover {
+    background: var(--za-soft, rgba(39, 39, 42, 0.95));
+    color: var(--za-accent-soft-ink, #ffffff);
+    border-color: var(--za-accent, #e11d48);
   }
 
-  .nav-btn svg {
+  .nav-btn svg,
+  .zaibar-image-viewer-button svg {
     width: 22px;
     height: 22px;
-    stroke: white;
+    stroke: currentColor;
     stroke-width: 2;
     fill: none;
     stroke-linecap: round;
@@ -196,7 +224,7 @@
   }
 
   #info {
-    color: #9ca3af;
+    color: var(--za-muted, #9ca3af);
     font-size: 12px;
     margin-left: 8px;
   }

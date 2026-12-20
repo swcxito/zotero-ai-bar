@@ -253,7 +253,7 @@ describe('Codex in isolated Zotero', function () {
       assert.include(card.firstElementChild!.textContent!, 'Plus');
       const badge = card.firstElementChild!.querySelector('.rounded-full.border') as HTMLElement;
       assert.isNotNull(badge);
-      assert.isTrue(badge.classList.contains('border-blue-500'), 'Plus uses the shared plan badge');
+      assert.equal(badge.dataset.planTier, 'plus', 'Plus uses the shared plan badge');
       assert.isTrue(badge.classList.contains('h-4'), 'Plan badge matches the email line height');
       assert.isTrue(badge.classList.contains('box-border'), 'Plan badge height includes its border');
       const name = card.querySelector('.model-card-list span.model-row-name')!;

@@ -11,7 +11,7 @@
     role,
     label,
     children,
-    style,
+    style = '',
   }: {
     anchor: DOMRect;
     skin: (node: HTMLElement) => void;
@@ -21,7 +21,7 @@
     role: 'tooltip' | 'toolbar' | 'status';
     label?: string;
     children: Snippet;
-    style: string;
+    style?: string;
   } = $props();
 
   let root: HTMLDivElement;
@@ -69,17 +69,34 @@
 
 <div
   bind:this={root}
-  class={classes}
+  class={['zaibar-popover', classes]}
   {role}
   aria-label={label}
   aria-live={role === 'status' ? 'polite' : undefined}
   data-placement={placement}
   data-dismissing={dismissing || undefined}
-  style={'position:fixed;z-index:2147483647;box-sizing:border-box;max-width:calc(100vw - 16px);border-radius:var(--small-radius,8px);background:var(--surface);color:var(--text);box-shadow:var(--shadow);user-select:none;transition:opacity 160ms ease,transform 200ms cubic-bezier(.2,.8,.2,1);' +
-    style}
+  style={style || undefined}
   style:pointer-events={dismissing || role === 'tooltip' ? 'none' : 'auto'}
   style:opacity={visible ? 1 : 0}
   style:transform={visible ? 'none' : 'translateY(' + (placement === 'above' ? 5 : -5) + 'px) scale(.97)'}
 >
   {@render children()}
 </div>
+
+<style>
+  .zaibar-popover {
+    position: fixed;
+    z-index: 2147483647;
+    box-sizing: border-box;
+    max-width: calc(100vw - 16px);
+    border-radius: var(--za-small-radius, 8px);
+    background: var(--za-surface, #ffffff);
+    color: var(--za-text, #1e293b);
+    box-shadow: var(--za-popup-shadow, var(--za-shadow, 0 12px 32px rgba(15, 23, 42, 0.18)));
+    font-family: var(--za-font, inherit);
+    user-select: none;
+    transition:
+      opacity 160ms ease,
+      transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+</style>

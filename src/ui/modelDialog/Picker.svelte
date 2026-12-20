@@ -63,9 +63,9 @@
   <button type="button" class="absolute inset-0" aria-label={t('model-dialog-close-picker')} tabindex="-1" onclick={close}></button>
   <div
     id={provider ? 'add-provider-popup' : undefined}
-    class="relative flex max-h-[520px] w-[420px] flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl dark:border-zinc-700 dark:bg-zinc-800"
+    class="relative flex max-h-[520px] w-[420px] flex-col overflow-hidden rounded-skin border border-skin-line bg-skin-surface text-skin-base shadow-skin"
   >
-    <div class="border-b border-gray-100 p-4 dark:border-zinc-700">
+    <div class="border-b border-skin-line p-4">
       <input
         id={kind + '-search-input'}
         type="text"
@@ -73,28 +73,33 @@
         bind:value={query}
         {placeholder}
         aria-label={placeholder}
-        class="w-full rounded-lg border border-gray-200 bg-gray-50 px-4 py-2.5 text-sm outline-none transition-all focus:border-rose-300 focus:ring-2 focus:ring-rose-100 dark:border-zinc-600 dark:bg-zinc-700 dark:text-zinc-100 dark:focus:border-rose-500 dark:focus:ring-rose-900/30"
+        class="w-full rounded-skin-sm border border-skin-control bg-skin-raised px-4 py-2.5 text-sm text-skin-base outline-none transition-all"
       />
     </div>
     <div id={provider ? 'add-provider-list' : 'model-select-list'} class="flex min-h-0 flex-1 flex-col overflow-y-auto p-2">
       {#each [...top, ...rest] as item, i (item.id)}
-        {#if i === top.length && i > 0}<div class="mx-3 my-1 border-t border-gray-100 dark:border-zinc-700"></div>{/if}
+        {#if i === top.length && i > 0}<div class="mx-3 my-1 border-t border-skin-line"></div>{/if}
         <button
           type="button"
-          class="flex w-full items-center gap-3 px-4 py-1.5 text-left text-sm text-zinc-700 transition-colors duration-300 ease-in hover:bg-rose-400 hover:text-white hover:duration-150 hover:ease-out motion-reduce:duration-0 dark:text-zinc-200"
+          class="flex w-full items-center gap-3 rounded-skin-sm px-4 py-1.5 text-left text-sm text-skin-base transition-colors duration-300 ease-in hover:bg-skin-accent-soft hover:text-skin-accent-soft-ink hover:duration-150 hover:ease-out motion-reduce:duration-0"
           onclick={() => choose(item)}
         >
           {#if provider}
             <img
               alt=""
-              class="provider-icon-img h-4 w-4 shrink-0"
+              class="h-4 w-4 shrink-0"
+              class:provider-icon-img={!item.iconUrl?.startsWith('chrome://')}
+              class:provider-icon-local={!!item.iconUrl?.startsWith('chrome://')}
               src={item.iconUrl}
               onerror={(e) => {
                 const img = e.currentTarget as HTMLImageElement;
                 if (img.dataset.fallback) return;
                 img.dataset.fallback = 'true';
                 img.src = fallbackIcon(item.id);
-                if (img.src.startsWith('chrome://')) img.classList.remove('provider-icon-img');
+                if (img.src.startsWith('chrome://')) {
+                  img.classList.remove('provider-icon-img');
+                  img.classList.add('provider-icon-local');
+                }
               }}
             />
           {:else}
@@ -105,9 +110,9 @@
       {/each}
     </div>
     {#if provider}
-      <div id="add-provider-custom" class="border-t border-gray-100 p-2 dark:border-zinc-700">
+      <div id="add-provider-custom" class="border-t border-skin-line p-2">
         <button type="button" class={BUTTON_VARIANTS.providerLogo.join(' ')} onclick={() => choose()}
-          ><img alt="" class="h-4 w-4" src={fallbackIcon('custom')} />{t('model-dialog-custom-provider')}</button
+          ><img alt="" class="provider-icon-local h-4 w-4" src={fallbackIcon('custom')} />{t('model-dialog-custom-provider')}</button
         >
       </div>
     {/if}

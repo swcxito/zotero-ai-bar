@@ -36,7 +36,7 @@
       dropUp: true,
       align: mode ? 'left' : 'right',
       presentation: {
-        menu: name + ' rounded-lg pb-[3px] text-xs',
+        menu: name + ' rounded-skin-sm pb-[3px] text-xs',
         title: name + '-title pt-2 px-2.5 pb-2 text-[10px] font-semibold uppercase select-none',
         item: name + '-item flex items-center gap-2 py-2 px-2.5 cursor-pointer whitespace-nowrap text-left w-full',
         list: 'flex flex-col',
@@ -64,10 +64,11 @@
   {options}
   title={tooltip}
   style={values.length ? '' : 'display:none'}
+  data-accent-active={String(kind === 'chat-mode' && value !== 'normal')}
   class={[
     kind === 'chat-mode' ? 'input-chat-mode-btn' : 'input-thinking-btn',
-    'input-status-btn relative flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs transition-colors',
-    kind === 'chat-mode' && value !== 'normal' ? 'text-rose-500 dark:text-rose-400' : 'text-slate-500 dark:text-neutral-400',
+    'input-status-btn relative flex shrink-0 items-center gap-1 rounded-skin-sm px-1.5 py-0.5 text-xs transition-colors',
+    kind === 'chat-mode' && value !== 'normal' ? 'text-skin-accent-soft-ink' : 'text-skin-muted',
   ]}
 >
   <span class="inline-flex" aria-hidden="true"><Icon name={glyph(value)} /></span>

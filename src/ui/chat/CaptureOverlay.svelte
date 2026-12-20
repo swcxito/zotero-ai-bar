@@ -70,23 +70,54 @@
   });
 </script>
 
-<div class="capture-overlay" style="position:fixed;inset:0;background:rgba(0,0,0,.3);cursor:crosshair;z-index:999999;user-select:none"></div>
-<div
-  class="capture-tooltip"
-  role="status"
-  use:skin
-  style="position:fixed;top:20px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.8);color:white;padding:8px 16px;border-radius:4px;font-size:14px;pointer-events:none;z-index:1000000"
->
+<div class="capture-overlay"></div>
+<div class="capture-tooltip" role="status" use:skin>
   {hint}
 </div>
 {#if rect}
   <div
     class="capture-selection"
     use:skin
-    style="position:fixed;border:2px solid #3b82f6;box-sizing:border-box;background:transparent;pointer-events:none;z-index:1000001"
     style:left={rect.left + 'px'}
     style:top={rect.top + 'px'}
     style:width={rect.right - rect.left + 'px'}
     style:height={rect.bottom - rect.top + 'px'}
   ></div>
 {/if}
+
+<style>
+  .capture-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.3);
+    cursor: crosshair;
+    z-index: 999999;
+    user-select: none;
+  }
+
+  .capture-tooltip {
+    position: fixed;
+    top: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--za-surface, rgba(24, 24, 27, 0.92));
+    color: var(--za-text, #ffffff);
+    border: var(--za-border-width, 1px) solid var(--za-control-line, rgba(255, 255, 255, 0.16));
+    border-radius: var(--za-small-radius, 8px);
+    box-shadow: var(--za-shadow, 0 8px 24px rgba(0, 0, 0, 0.28));
+    font-family: var(--za-font, sans-serif);
+    font-size: 13px;
+    padding: 8px 16px;
+    pointer-events: none;
+    z-index: 1000000;
+  }
+
+  .capture-selection {
+    position: fixed;
+    border: 2px solid var(--za-accent, #e11d48);
+    box-sizing: border-box;
+    background: color-mix(in srgb, var(--za-accent, #e11d48) 12%, transparent);
+    pointer-events: none;
+    z-index: 1000001;
+  }
+</style>

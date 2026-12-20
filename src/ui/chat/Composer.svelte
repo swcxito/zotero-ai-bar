@@ -124,74 +124,72 @@
   }
 </script>
 
+<!-- Keep the hint bar inside `.input-area` so one outer border, radius and
+     shadow wrap both; counter its height with negative margin-top so opening
+     the hint grows upward without shifting the message viewport. -->
 <div
-  title={hint}
-  aria-hidden={!showHint}
-  style:transform={showHint ? 'translateY(-100%)' : 'translateY(0)'}
-  style:visibility={showHint ? 'visible' : 'hidden'}
-  style:transition-delay={showHint ? '0s' : '0s, 220ms'}
-  class="selection-hint-bar flex w-full shrink-0 select-none items-center gap-1.5 rounded-t-2xl border border-slate-200 bg-slate-100 px-2.5 text-xs text-slate-500 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-400"
-  style="position:absolute;left:0;top:0;z-index:1;height:28px;min-height:28px;overflow:hidden;border-width:1px 1px 0;pointer-events:none;transition:transform 220ms cubic-bezier(0.22,1,0.36,1),visibility 0s"
+  data-hint-open={String(showHint)}
+  class="input-area flex w-full flex-col overflow-hidden rounded-skin border border-skin-control bg-skin-raised shadow-sm focus-within:border-skin-accent"
 >
-  <span class="shrink-0 opacity-70"><Icon name="Quote" /></span>
-  <span class="selection-hint-text min-w-0 flex-1 truncate">“{hint}”</span>
-</div>
-<!-- Replace the top border with padding so the hint never moves the message viewport. -->
-<div
-  style="position:relative;z-index:2"
-  style:border-top-width={showHint ? '0' : undefined}
-  style:padding-top={showHint ? 'calc(0.375rem + 1px)' : undefined}
-  style:border-top-left-radius={showHint ? '0' : undefined}
-  style:border-top-right-radius={showHint ? '0' : undefined}
-  class="input-area flex w-full flex-col rounded-2xl border border-slate-200 bg-white px-1.5 py-1.5 shadow-sm transition-all duration-300 focus-within:border-rose-300 dark:border-neutral-700 dark:bg-neutral-900 dark:focus-within:border-rose-900"
->
-  <ImageStrip {images} {t} {...preview} />
-  <div class="flex items-end gap-1">
-    <button
-      type="button"
-      onclick={capture}
-      disabled={!captureEnabled}
-      aria-hidden={!captureVisible}
-      style="overflow:hidden;transition:opacity 180ms ease,transform 180ms ease,max-width 220ms ease,margin 220ms ease"
-      style:opacity={captureVisible ? (captureEnabled ? 1 : 0.4) : 0}
-      style:transform={captureVisible ? 'scale(1)' : 'scale(0.82)'}
-      style:max-width={captureVisible ? '52px' : '0'}
-      style:margin-inline={captureVisible ? undefined : '-2px'}
-      title={t(imagesFull ? 'input-screenshot-full-tooltip' : 'input-screenshot-tooltip')}
-      aria-label={t('input-screenshot-tooltip')}
-      class="input-screenshot-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-rose-500 dark:text-neutral-500 dark:hover:bg-neutral-800"
+  <div class="selection-hint-slot" data-open={String(showHint)}>
+    <div
+      title={hint}
+      aria-hidden={!showHint}
+      class="selection-hint-bar flex w-full shrink-0 select-none items-center gap-1.5 bg-skin-soft px-2.5 text-xs text-skin-muted"
     >
-      <Icon name="Screenshot" />
-    </button>
-    <PromptInput
-      value={draft}
-      change={(value) => {
-        draft = value;
-        saveDraft(value);
-      }}
-      submit={(value) => {
-        if (!streaming && (value || images.length)) send(value);
-      }}
-      maxHeight={112}
-      onpaste={paste}
-      placeholder={t('reader-bar-ask-placeholder')}
-      style="max-height:7rem"
-      class="min-w-0 flex-1 resize-none overflow-y-auto border-none bg-transparent px-1 py-1 text-sm leading-6 text-slate-900 outline-none placeholder:text-slate-400 dark:text-white dark:placeholder:text-neutral-600"
-    />
-    <button
-      type="button"
-      onclick={() => (streaming ? stop() : send(draft.trim()))}
-      disabled={!enabled}
-      data-mode={streaming ? 'stop' : 'send'}
-      style="margin-left:2px"
-      aria-label={t(streaming ? 'input-stop-tooltip' : 'input-send-tooltip')}
-      class={[
-        'input-send-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-all',
-        enabled ? 'bg-rose-500 hover:bg-rose-600 dark:bg-rose-600' : 'bg-slate-200 text-slate-400 dark:bg-neutral-800 dark:text-neutral-600',
-      ]}
-    >
-      <span class="inline-flex text-white"><Icon name={streaming ? 'Stop' : 'Send'} /></span>
-    </button>
+      <span class="shrink-0 opacity-70"><Icon name="Quote" /></span>
+      <span class="selection-hint-text min-w-0 flex-1 truncate">“{hint}”</span>
+    </div>
+  </div>
+  <div class="flex flex-col px-1.5 py-1.5">
+    <ImageStrip {images} {t} {...preview} />
+    <div class="flex items-end gap-1">
+      <button
+        type="button"
+        onclick={capture}
+        disabled={!captureEnabled}
+        aria-hidden={!captureVisible}
+        style="overflow:hidden;transition:opacity 180ms ease,transform 180ms ease,max-width 220ms ease,margin 220ms ease"
+        style:opacity={captureVisible ? (captureEnabled ? 1 : 0.4) : 0}
+        style:transform={captureVisible ? 'scale(1)' : 'scale(0.82)'}
+        style:max-width={captureVisible ? '52px' : '0'}
+        style:margin-inline={captureVisible ? undefined : '-2px'}
+        title={t(imagesFull ? 'input-screenshot-full-tooltip' : 'input-screenshot-tooltip')}
+        aria-label={t('input-screenshot-tooltip')}
+        class="input-screenshot-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-skin-sm text-skin-muted transition-colors hover:bg-skin-soft hover:text-skin-accent-soft-ink"
+      >
+        <Icon name="Screenshot" />
+      </button>
+      <PromptInput
+        value={draft}
+        change={(value) => {
+          draft = value;
+          saveDraft(value);
+        }}
+        submit={(value) => {
+          if (!streaming && (value || images.length)) send(value);
+        }}
+        maxHeight={112}
+        onpaste={paste}
+        placeholder={t('reader-bar-ask-placeholder')}
+        style="max-height:7rem"
+        class="min-w-0 flex-1 resize-none overflow-y-auto border-none bg-transparent px-1 py-1 text-sm leading-6 text-skin-base outline-none placeholder:text-skin-muted"
+      />
+      <button
+        type="button"
+        onclick={() => (streaming ? stop() : send(draft.trim()))}
+        disabled={!enabled}
+        data-mode={streaming ? 'stop' : 'send'}
+        style="margin-left:2px"
+        aria-label={t(streaming ? 'input-stop-tooltip' : 'input-send-tooltip')}
+        class={[
+          'input-send-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-all',
+          enabled ? 'bg-skin-accent text-skin-accent-ink hover:bg-skin-accent-hover' : 'bg-skin-soft text-skin-muted',
+        ]}
+      >
+        <span class="inline-flex"><Icon name={streaming ? 'Stop' : 'Send'} /></span>
+      </button>
+    </div>
   </div>
 </div>
 <div class="input-status-row mt-1 flex min-w-0 select-none items-center gap-0.5 px-1">
@@ -225,4 +223,53 @@
     }}
   />
 </div>
-<div class="input-disclaimer select-none text-center text-[11px] leading-4 text-slate-400 dark:text-neutral-500">{t('input-ai-disclaimer')}</div>
+<div class="input-disclaimer select-none text-center text-[11px] leading-4 text-skin-faint">{t('input-ai-disclaimer')}</div>
+
+<style>
+  .input-area {
+    position: relative;
+    z-index: 21;
+    margin-top: 0;
+    transition:
+      margin-top 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 200ms ease,
+      background-color 200ms ease;
+  }
+
+  .input-area[data-hint-open='true'] {
+    margin-top: -28px;
+  }
+
+  .selection-hint-slot {
+    display: flex;
+    align-items: flex-start;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    transition:
+      height 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      visibility 0s linear 220ms;
+  }
+
+  .selection-hint-slot[data-open='true'] {
+    height: 28px;
+    visibility: visible;
+    transition:
+      height 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      visibility 0s linear 0s;
+  }
+
+  .selection-hint-bar {
+    height: 28px;
+    min-height: 28px;
+    pointer-events: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .input-area,
+    .selection-hint-slot,
+    .selection-hint-slot[data-open='true'] {
+      transition: none;
+    }
+  }
+</style>

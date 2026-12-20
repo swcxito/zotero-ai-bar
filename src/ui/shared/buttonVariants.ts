@@ -16,30 +16,19 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
-/*
- * SPDX-License-Identifier: AGPL-3.0-only
- * buttonVariants.ts
- *
- * Shared class presets for button components.
- */
-
 export const BUTTON_VARIANTS = {
   action: [
     'relative',
     'overflow-hidden',
     'px-2.5',
     'py-1.5',
-    'rounded-lg',
+    'rounded-skin-sm',
     'border',
     'border-transparent',
-    'hover:border-slate-200',
-    'dark:hover:border-neutral-800',
-    'hover:bg-slate-50',
-    'dark:hover:bg-neutral-900',
-    'text-slate-400',
-    'dark:text-neutral-500',
-    'hover:text-rose-500',
-    'dark:hover:text-rose-400',
+    'hover:border-skin-line',
+    'hover:bg-skin-soft',
+    'text-skin-muted',
+    'hover:text-skin-accent-soft-ink',
     'transition-all',
     'flex',
     'items-center',
@@ -59,16 +48,14 @@ export const BUTTON_VARIANTS = {
     'py-3',
     'border',
     'border-dashed',
-    'border-gray-200',
-    'dark:border-zinc-800',
-    'rounded-xl',
+    'border-skin-line',
+    'bg-skin-surface',
+    'rounded-skin-sm',
     'text-xs',
-    'text-zinc-700',
-    'dark:text-zinc-400',
-    'hover:text-rose-600',
-    'hover:border-rose-400',
-    'hover:bg-rose-50',
-    'dark:hover:bg-rose-950',
+    'text-skin-muted',
+    'hover:text-skin-accent-soft-ink',
+    'hover:border-skin-accent',
+    'hover:bg-skin-accent-soft',
     'transition-all',
     'duration-200',
     'font-medium',
@@ -80,14 +67,14 @@ export const BUTTON_VARIANTS = {
     'w-full',
     'items-center',
     'gap-3',
+    'rounded-skin-sm',
     'px-4',
     'py-1.5',
     'text-left',
     'text-sm',
-    'text-zinc-700',
+    'text-skin-base',
     'transition-colors',
-    'hover:bg-rose-400',
-    'hover:text-white',
-    'dark:text-zinc-200',
+    'hover:bg-skin-accent',
+    'hover:text-skin-accent-ink',
   ],
 } as const;

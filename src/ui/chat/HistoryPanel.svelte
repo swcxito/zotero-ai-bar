@@ -207,19 +207,18 @@
   .empty {
     padding: 36px 12px;
     text-align: center;
-    color: var(--fill-secondary, currentColor);
-    opacity: 0.72;
+    color: var(--za-muted, currentColor);
   }
   button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     border: 0;
-    border-radius: 7px;
+    border-radius: var(--za-small-radius, 7px);
     padding: 5px 9px;
     margin: 0;
     cursor: pointer;
-    color: var(--fill-primary, currentColor);
+    color: var(--za-text, currentColor);
     background: transparent;
     box-sizing: border-box;
     min-width: 0;
@@ -228,9 +227,16 @@
     opacity: 0.5;
     cursor: default;
   }
-  .toolbar button[aria-pressed='true'],
+  .toolbar button:hover:not(:disabled) {
+    background: var(--za-soft, rgba(127, 127, 127, 0.14));
+    color: var(--za-accent-soft-ink, currentColor);
+  }
+  .toolbar button[aria-pressed='true'] {
+    background: var(--za-accent-soft, rgba(127, 127, 127, 0.18));
+    color: var(--za-accent-soft-ink, currentColor);
+  }
   .row[data-current='true'] {
-    background: var(--material-button, rgba(127, 127, 127, 0.18));
+    background: var(--za-accent-soft, rgba(127, 127, 127, 0.18));
   }
   .icon {
     width: 28px;
@@ -254,14 +260,14 @@
     box-sizing: border-box;
     gap: 3px;
     padding: 7px 5px;
-    border: 1px solid var(--color-border, #d9dfe3);
-    border-radius: 9px;
+    border: 1px solid var(--za-line, #d9dfe3);
+    border-radius: var(--za-small-radius, 9px);
   }
   .star {
-    color: var(--muted, var(--fill-secondary, currentColor));
+    color: var(--za-muted, currentColor);
   }
   .star[aria-pressed='true'] {
-    color: var(--accent, #e11d48);
+    color: var(--za-accent, #e11d48);
   }
   .open {
     display: block;
@@ -282,18 +288,18 @@
   }
   small {
     font-size: 11px;
-    opacity: 0.66;
+    color: var(--za-muted, currentColor);
     margin-top: 2px;
   }
   input {
     width: 100%;
     min-width: 0;
     box-sizing: border-box;
-    border: 1px solid var(--color-border, #d9dfe3);
-    border-radius: 5px;
+    border: 1px solid var(--za-control-line, #d9dfe3);
+    border-radius: var(--za-small-radius, 5px);
     padding: 4px 6px;
-    background: var(--raised, var(--material-background, #fff));
-    color: inherit;
+    background: var(--za-raised, #fff);
+    color: var(--za-text, inherit);
   }
   .delete {
     width: 100%;
@@ -306,8 +312,8 @@
     font-size: 12px;
     font-weight: 600;
     line-height: 1;
-    color: #fff;
-    background: #d70015;
+    color: var(--za-danger-ink, #fff);
+    background: var(--za-danger, #be123c);
   }
   @media (prefers-reduced-motion: no-preference) {
     .row {
