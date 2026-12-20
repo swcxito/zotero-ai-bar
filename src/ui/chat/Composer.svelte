@@ -11,13 +11,15 @@
 
   const {
     t,
-    root,
+    initialSessionId,
     selectMode,
     selectEffort,
     modelChanged,
     maxImages,
     preview,
     model,
+    skin,
+    userSelectNone = false,
     usageLine,
     initialDraft,
     saveDraft,
@@ -26,6 +28,8 @@
     capture,
     addImage,
   }: ComposerProps = $props();
+  let root: HTMLElement;
+  let sessionId = $state(untrack(() => initialSessionId));
   let modeMenu: ReturnType<typeof ChoiceSelector<ChatMode>>;
   let effortMenu: ReturnType<typeof ChoiceSelector<string>>;
   let hint = $state('');
@@ -63,9 +67,10 @@
   let draft = $state(untrack(() => initialDraft));
   const enabled = $derived(streaming || !!draft.trim() || images.length > 0);
   const readers = new Set<FileReader>();
+  function applySkin(node: HTMLElement) {
+    skin?.(node);
+  }
   onMount(() => {
-    root.className = 'input-area-wrapper max-w-3xl w-full mx-auto mt-2 flex flex-col relative';
-    root.dataset.modelDropdownContainer = 'true';
     return () => {
       saveDraft(draft);
       for (const reader of readers) {
@@ -75,6 +80,9 @@
       readers.clear();
     };
   });
+  export function element() {
+    return root;
+  }
   function paste(event: ClipboardEvent) {
     if (imagesFull || !event.clipboardData) return;
     for (const item of Array.from(event.clipboardData.items)) {
@@ -109,7 +117,6 @@
   }
   export function setHint(selection?: string, tab?: string) {
     const text = context.allowSelection && tab === context.selectionTab ? selection?.replace(/\s+/g, ' ').trim() || '' : '';
-    root.dataset.selectionHintVisible = String(!!text);
     // Retain the previous text until the hint has slid under the input card.
     if (text) hint = text;
     showHint = !!text;
@@ -117,6 +124,7 @@
   export function setContext(next: ComposerContext) {
     modeMenu.close();
     effortMenu.close();
+    if (next.sessionId !== undefined) sessionId = next.sessionId;
     context = next;
   }
   export function setStreaming(active: boolean) {
@@ -124,103 +132,113 @@
   }
 </script>
 
-<!-- Keep the hint bar inside `.input-area` so one outer border, radius and
-     shadow wrap both; counter its height with negative margin-top so opening
-     the hint grows upward without shifting the message viewport. -->
 <div
-  data-hint-open={String(showHint)}
-  class="input-area flex w-full flex-col overflow-hidden rounded-skin border border-skin-control bg-skin-raised shadow-sm focus-within:border-skin-accent"
+  bind:this={root}
+  use:applySkin
+  class="input-area-wrapper relative mx-auto mt-2 flex w-full max-w-3xl flex-col"
+  style:user-select={userSelectNone ? 'none' : undefined}
+  data-session-id={sessionId}
+  data-selection-hint-visible={String(showHint)}
+  data-model-dropdown-container="true"
 >
-  <div class="selection-hint-slot" data-open={String(showHint)}>
-    <div
-      title={hint}
-      aria-hidden={!showHint}
-      class="selection-hint-bar flex w-full shrink-0 select-none items-center gap-1.5 bg-skin-soft px-2.5 text-xs text-skin-muted"
-    >
-      <span class="shrink-0 opacity-70"><Icon name="Quote" /></span>
-      <span class="selection-hint-text min-w-0 flex-1 truncate">“{hint}”</span>
+  <!-- Keep the hint bar inside `.input-area` so one outer border, radius and
+       shadow wrap both; counter its height with negative margin-top so opening
+       the hint grows upward without shifting the message viewport. -->
+  <div
+    data-hint-open={String(showHint)}
+    class="input-area flex w-full flex-col overflow-hidden rounded-skin border border-skin-control bg-skin-raised shadow-sm focus-within:border-skin-accent"
+  >
+    <div class="selection-hint-slot" data-open={String(showHint)}>
+      <div
+        title={hint}
+        aria-hidden={!showHint}
+        class="selection-hint-bar flex w-full shrink-0 select-none items-center gap-1.5 bg-skin-soft px-2.5 text-xs text-skin-muted"
+      >
+        <span class="shrink-0 opacity-70"><Icon name="Quote" /></span>
+        <span class="selection-hint-text min-w-0 flex-1 truncate">“{hint}”</span>
+      </div>
+    </div>
+    <div class="flex flex-col px-1.5 py-1.5">
+      <ImageStrip {images} {t} {...preview} />
+      <div class="flex items-end gap-1">
+        <button
+          type="button"
+          onclick={capture}
+          disabled={!captureEnabled}
+          aria-hidden={!captureVisible}
+          style:opacity={captureVisible ? (captureEnabled ? 1 : 0.4) : 0}
+          style:transform={captureVisible ? 'scale(1)' : 'scale(0.82)'}
+          style:max-width={captureVisible ? '52px' : '0'}
+          style:margin-inline={captureVisible ? undefined : '-2px'}
+          title={t(imagesFull ? 'input-screenshot-full-tooltip' : 'input-screenshot-tooltip')}
+          aria-label={t('input-screenshot-tooltip')}
+          class="input-screenshot-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-skin-sm text-skin-muted hover:bg-skin-soft hover:text-skin-accent-soft-ink"
+        >
+          <Icon name="Screenshot" />
+        </button>
+        <PromptInput
+          value={draft}
+          change={(value) => {
+            draft = value;
+            saveDraft(value);
+          }}
+          submit={(value) => {
+            if (!streaming && (value || images.length)) send(value);
+          }}
+          maxHeight={112}
+          onpaste={paste}
+          placeholder={t('reader-bar-ask-placeholder')}
+          class="max-h-28 min-w-0 flex-1 resize-none overflow-y-auto border-none bg-transparent px-1 py-1 text-sm leading-6 text-skin-base outline-none placeholder:text-skin-muted"
+        />
+        <button
+          type="button"
+          onclick={() => (streaming ? stop() : send(draft.trim()))}
+          disabled={!enabled}
+          data-mode={streaming ? 'stop' : 'send'}
+          aria-label={t(streaming ? 'input-stop-tooltip' : 'input-send-tooltip')}
+          class={[
+            'input-send-btn ml-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-all',
+            enabled ? 'bg-skin-accent text-skin-accent-ink hover:bg-skin-accent-hover' : 'bg-skin-soft text-skin-muted',
+          ]}
+        >
+          <span class="inline-flex"><Icon name={streaming ? 'Stop' : 'Send'} /></span>
+        </button>
+      </div>
     </div>
   </div>
-  <div class="flex flex-col px-1.5 py-1.5">
-    <ImageStrip {images} {t} {...preview} />
-    <div class="flex items-end gap-1">
-      <button
-        type="button"
-        onclick={capture}
-        disabled={!captureEnabled}
-        aria-hidden={!captureVisible}
-        style:opacity={captureVisible ? (captureEnabled ? 1 : 0.4) : 0}
-        style:transform={captureVisible ? 'scale(1)' : 'scale(0.82)'}
-        style:max-width={captureVisible ? '52px' : '0'}
-        style:margin-inline={captureVisible ? undefined : '-2px'}
-        title={t(imagesFull ? 'input-screenshot-full-tooltip' : 'input-screenshot-tooltip')}
-        aria-label={t('input-screenshot-tooltip')}
-        class="input-screenshot-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-skin-sm text-skin-muted hover:bg-skin-soft hover:text-skin-accent-soft-ink"
-      >
-        <Icon name="Screenshot" />
-      </button>
-      <PromptInput
-        value={draft}
-        change={(value) => {
-          draft = value;
-          saveDraft(value);
-        }}
-        submit={(value) => {
-          if (!streaming && (value || images.length)) send(value);
-        }}
-        maxHeight={112}
-        onpaste={paste}
-        placeholder={t('reader-bar-ask-placeholder')}
-        class="max-h-28 min-w-0 flex-1 resize-none overflow-y-auto border-none bg-transparent px-1 py-1 text-sm leading-6 text-skin-base outline-none placeholder:text-skin-muted"
-      />
-      <button
-        type="button"
-        onclick={() => (streaming ? stop() : send(draft.trim()))}
-        disabled={!enabled}
-        data-mode={streaming ? 'stop' : 'send'}
-        aria-label={t(streaming ? 'input-stop-tooltip' : 'input-send-tooltip')}
-        class={[
-          'input-send-btn ml-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-all',
-          enabled ? 'bg-skin-accent text-skin-accent-ink hover:bg-skin-accent-hover' : 'bg-skin-soft text-skin-muted',
-        ]}
-      >
-        <span class="inline-flex"><Icon name={streaming ? 'Stop' : 'Send'} /></span>
-      </button>
-    </div>
+  <div class="input-status-row mt-1 flex min-w-0 select-none items-center gap-0.5 px-1">
+    <ChoiceSelector
+      bind:this={modeMenu}
+      kind="chat-mode"
+      values={modes}
+      value={context.mode}
+      adjustable={context.adjustable}
+      title={t(context.adjustable ? 'chat-mode-title' : 'chat-mode-fixed')}
+      tooltip={t(context.adjustable ? 'input-chat-mode-tooltip' : 'chat-mode-fixed')}
+      label={modeLabel}
+      glyph={modeGlyph}
+      select={(mode) => (context = { ...context, mode: selectMode(mode) })}
+    />
+    <div class="min-w-0 flex-1"></div>
+    <ContextRing {tokens} {limit} {t} {usageLine} />
+    <ModelSelector {t} bridge={model} label changed={modelChanged} />
+    <ChoiceSelector
+      bind:this={effortMenu}
+      kind="thinking-effort"
+      values={context.efforts}
+      value={context.effort}
+      title={t('thinking-effort-title')}
+      tooltip={t('input-thinking-tooltip') + ': ' + effortLabel(context.effort)}
+      label={effortLabel}
+      glyph={() => 'Brain'}
+      select={(effort) => {
+        selectEffort(effort);
+        context = { ...context, effort };
+      }}
+    />
   </div>
+  <div class="input-disclaimer select-none text-center text-[11px] leading-4 text-skin-faint">{t('input-ai-disclaimer')}</div>
 </div>
-<div class="input-status-row mt-1 flex min-w-0 select-none items-center gap-0.5 px-1">
-  <ChoiceSelector
-    bind:this={modeMenu}
-    kind="chat-mode"
-    values={modes}
-    value={context.mode}
-    adjustable={context.adjustable}
-    title={t(context.adjustable ? 'chat-mode-title' : 'chat-mode-fixed')}
-    tooltip={t(context.adjustable ? 'input-chat-mode-tooltip' : 'chat-mode-fixed')}
-    label={modeLabel}
-    glyph={modeGlyph}
-    select={(mode) => (context = { ...context, mode: selectMode(mode) })}
-  />
-  <div class="min-w-0 flex-1"></div>
-  <ContextRing {tokens} {limit} {t} {usageLine} />
-  <ModelSelector {t} bridge={model} label changed={modelChanged} />
-  <ChoiceSelector
-    bind:this={effortMenu}
-    kind="thinking-effort"
-    values={context.efforts}
-    value={context.effort}
-    title={t('thinking-effort-title')}
-    tooltip={t('input-thinking-tooltip') + ': ' + effortLabel(context.effort)}
-    label={effortLabel}
-    glyph={() => 'Brain'}
-    select={(effort) => {
-      selectEffort(effort);
-      context = { ...context, effort };
-    }}
-  />
-</div>
-<div class="input-disclaimer select-none text-center text-[11px] leading-4 text-skin-faint">{t('input-ai-disclaimer')}</div>
 
 <style>
   .input-area {

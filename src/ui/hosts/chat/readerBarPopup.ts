@@ -164,12 +164,7 @@ export function registerReaderInitializer() {
       const readerKey = reader as object;
       const safeDoc = unwaiveXrays(doc) as Document;
       selectionPopupWatchers.get(readerKey)?.();
-      const fragment = renderAIBar(safeDoc, reader);
-      // Grab the container BEFORE `append(fragment)` — appending a
-      // DocumentFragment moves its children and leaves the fragment empty,
-      // so querying the fragment afterwards would find nothing. The element
-      // reference itself stays valid once moved into the live DOM.
-      const container = fragment.querySelector('.ai-bar-container') as HTMLElement | null;
+      const { fragment, container } = renderAIBar(safeDoc, reader);
       append(fragment);
       // Expand the selection hint bar above the input area for this tab.
       refreshSelectionHints();
@@ -325,7 +320,10 @@ async function sendStructuredTranslation(
   });
 }
 
-function renderAIBar(rawDoc: Document, reader: _ZoteroTypes.ReaderInstance<'pdf' | 'epub' | 'snapshot'>): DocumentFragment {
+function renderAIBar(
+  rawDoc: Document,
+  reader: _ZoteroTypes.ReaderInstance<'pdf' | 'epub' | 'snapshot'>
+): { fragment: DocumentFragment; container: HTMLElement } {
   const doc = unwaiveXrays(rawDoc);
   ensureHostStyleSheets(doc, ['scripts/ui.css', 'styles/skins.css']);
 
@@ -417,40 +415,8 @@ function renderAIBar(rawDoc: Document, reader: _ZoteroTypes.ReaderInstance<'pdf'
     menuId: 'expand-' + crypto.randomUUID(),
     menuItems: expandMenuItems,
   });
-  function adjustPopupPosition() {
-    if (!container) return;
-    const rect = container.getBoundingClientRect();
-    const docWidth = doc.documentElement.clientWidth;
-    const margin = 10;
-
-    // The left boundary must account for the reader's left sidebar
-    // (thumbnails / annotations / outline). When open it sits at the left edge
-    // of the reader iframe, so the popup must not extend past its right edge -
-    // otherwise a selection near the left page column lets the (max-content)
-    // AI bar slide left and overlap the sidebar. #sidebarContainer is only in
-    // the DOM while the sidebar is open, so a null result means the sidebar is
-    // closed and the left boundary is just `margin`.
-    const sidebar = doc.getElementById('sidebarContainer');
-    const sidebarRight = sidebar ? sidebar.getBoundingClientRect().right : 0;
-    const leftBound = Math.max(margin, sidebarRight + margin);
-
-    let shiftX = 0;
-    if (rect.left < leftBound) {
-      shiftX = leftBound - rect.left;
-    } else if (rect.right > docWidth - margin) {
-      shiftX = docWidth - margin - rect.right;
-    }
-
-    if (shiftX !== 0) {
-      container.style.transform = `translateX(calc(-50% + ${shiftX}px))`;
-    }
-  }
-
-  // Adjust popup position if it exceeds the reader boundaries.
-  const timer = setTimeout(adjustPopupPosition, 0);
   ownChatView(container, () => {
-    clearTimeout(timer);
     toolbar.destroy();
   });
-  return fragment;
+  return { fragment, container };
 }

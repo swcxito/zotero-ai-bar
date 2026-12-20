@@ -1,7 +1,7 @@
 <script lang="ts">
   import PromptInput from './PromptInput.svelte';
   import MenuTrigger from '../shared/MenuTrigger.svelte';
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import type { ReaderToolbarProps } from './contract';
   import { showRipple } from '../shared/ripple';
   import ModelSelector from './ModelSelector.svelte';
@@ -15,6 +15,35 @@
 
   const doc = $derived(container.ownerDocument);
   let menu: ReturnType<typeof MenuTrigger>;
+  function adjustPopupPosition() {
+    if (!container.isConnected) return;
+    const rect = container.getBoundingClientRect();
+    const docWidth = doc.documentElement.clientWidth;
+    const margin = 10;
+
+    // The left boundary must account for the reader's left sidebar
+    // (thumbnails / annotations / outline). When open it sits at the left edge
+    // of the reader iframe, so the popup must not extend past its right edge -
+    // otherwise a selection near the left page column lets the (max-content)
+    // AI bar slide left and overlap the sidebar. #sidebarContainer is only in
+    // the DOM while the sidebar is open, so a null result means the sidebar is
+    // closed and the left boundary is just `margin`.
+    const sidebar = doc.getElementById('sidebarContainer');
+    const sidebarRight = sidebar ? sidebar.getBoundingClientRect().right : 0;
+    const leftBound = Math.max(margin, sidebarRight + margin);
+
+    let shiftX = 0;
+    if (rect.left < leftBound) shiftX = leftBound - rect.left;
+    else if (rect.right > docWidth - margin) shiftX = docWidth - margin - rect.right;
+
+    if (shiftX !== 0) container.style.transform = `translateX(calc(-50% + ${shiftX}px))`;
+  }
+  onMount(() => {
+    const positionTimer = doc.defaultView?.setTimeout(adjustPopupPosition, 0);
+    return () => {
+      doc.defaultView?.clearTimeout(positionTimer);
+    };
+  });
   function focus() {
     menu.close();
     // Zotero 8 uses this marker to keep Backspace from dismissing the selection.

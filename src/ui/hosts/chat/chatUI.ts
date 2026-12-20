@@ -39,6 +39,7 @@ import { isContextOverflowError } from '../../../modules/contextCompaction';
 import { ensureSkinStyles, registerChatSkinRoot } from '../../../utils/chatSkin';
 import { getString } from '../../../utils/locale';
 import { showChatImages } from './imagePreview';
+import { broadcastContextTokens, broadcastStreaming } from './inputArea';
 import { buildErrorMessage } from '../../../modules/llm';
 import { getActiveModelContextLimit, saveV2Config } from '../../../utils/providers';
 import { contextTokenInfo, normalizeUsage } from '../../../utils/tokenUsage';
@@ -555,9 +556,7 @@ function updateContextTokenIndicator(sessionId: string, usage: TokenUsage): void
   // Total context = previous turn's input + output (what the next request would carry).
   const contextLimit = getActiveModelContextLimit();
   const info = contextTokenInfo(usage, contextLimit);
-  for (const wrapper of addon.data.sharedInputAreas) {
-    (wrapper as any)._inputAreaAPI?.setContextTokens?.(sessionId, info, contextLimit);
-  }
+  broadcastContextTokens(sessionId, info, contextLimit);
 }
 
 export function onLLMStreamErrorV2(data: { session: Session; error: string }) {
@@ -623,9 +622,7 @@ function querySessionElement(sessionId: string, selector: string): Element | nul
  * Called after isStreaming changes so the UI reflects current state.
  */
 function updateSectionInputArea(sessionId: string, isStreaming: boolean) {
-  for (const wrapper of addon.data.sharedInputAreas) {
-    (wrapper as any)._inputAreaAPI?.setStreaming?.(sessionId, isStreaming);
-  }
+  broadcastStreaming(sessionId, isStreaming);
 }
 
 export function onToolCallStartV2(session: Session, toolCall: any) {

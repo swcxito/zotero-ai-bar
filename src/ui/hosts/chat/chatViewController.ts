@@ -1,6 +1,6 @@
 import type { WorkspaceView } from '../../chat/contract';
 import { sessionMessageContainer } from '../../../utils/chatSessionDOM';
-import { mountChatHistoryPanel } from './chatHistoryPanel';
+import { createHistoryPanelProps } from './chatHistoryPanel';
 import { resetChatEmptyState } from './chatEmptyState';
 import { clearChatMessages } from './messages';
 import type { InputAreaContext } from './inputArea';
@@ -50,7 +50,6 @@ export function createChatHistoryController() {
   let animating = false;
   let sequence = 0;
   let currentView: HistoryView | undefined;
-  let unmountPanel: (() => void) | undefined;
   function clear(session: Session) {
     const container = sessionMessageContainer(session.id);
     if (container) clearChatMessages(container);
@@ -65,9 +64,7 @@ export function createChatHistoryController() {
     return true;
   }
   function disposePanel(view: HistoryView) {
-    unmountPanel?.();
-    unmountPanel = undefined;
-    view.workspace.historyHost.replaceChildren();
+    view.workspace.setHistory(undefined);
     delete view.workspace.historyHost.dataset.sessionId;
   }
   function update(session: Session, view: HistoryView) {
@@ -85,23 +82,26 @@ export function createChatHistoryController() {
         const container = sessionMessageContainer(session.id);
         if (container) await renderPersistedTranscript(session, container, true);
       };
-      unmountPanel = mountChatHistoryPanel(view.workspace.historyHost, session, {
-        onActivate: async () => {
-          if (!isCurrentPanel()) return;
-          await render();
-          if (!isCurrentPanel()) return;
-          visible = false;
-          view.refresh();
-        },
-        onCurrentDeleted: async () => {
-          if (isCurrentPanel()) await render();
-        },
-        onClose: () => {
-          if (isCurrentPanel() && !animating) {
+      view.workspace.setHistory({
+        key: session.id,
+        props: createHistoryPanelProps(view.workspace.historyHost, session, {
+          onActivate: async () => {
+            if (!isCurrentPanel()) return;
+            await render();
+            if (!isCurrentPanel()) return;
             visible = false;
             view.refresh();
-          }
-        },
+          },
+          onCurrentDeleted: async () => {
+            if (isCurrentPanel()) await render();
+          },
+          onClose: () => {
+            if (isCurrentPanel() && !animating) {
+              visible = false;
+              view.refresh();
+            }
+          },
+        }),
       });
     }
     const id = ++sequence;

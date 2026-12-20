@@ -14,35 +14,27 @@ import { attachMarkdownHandlers, createSkinPreview, renderPersistedTranscript } 
 import { createChatHistoryController, workspaceSession, workspaceInputContext } from './chatViewController';
 import { GLOBAL_AGENT_SESSION_ID, subscribeChatWorkspace, type ChatWorkspaceHost } from '../../../modules/chatWorkspace';
 import { createChatEmptyBinding, syncChatEmptyState } from './chatEmptyState';
-import { mountChatHeader, updateChatHeaderActions, refreshChatHeader, disposeChatHeader } from './chatHeader';
-import { InputArea, type InputAreaAPI } from './inputArea';
+import { createHeaderState } from './chatHeader';
+import { createInputAreaSession } from './inputArea';
 import { registerChatMessageList } from './messages';
 
-function sidebarRoot(host: HTMLElement) {
-  registerChatSkinRoot(host);
-  const root = host.attachShadow({ mode: 'open' });
-  for (const path of ['styles/katex.min.css', 'styles/atom-one.css', 'app.css', 'scripts/ui.css', 'styles/skins.css']) {
-    const link = host.ownerDocument.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = chatContentUrl + path;
-    root.append(link);
-  }
-  return root;
-}
+const SIDEBAR_STYLESHEETS = ['styles/katex.min.css', 'styles/atom-one.css', 'app.css', 'scripts/ui.css', 'styles/skins.css'].map(
+  (path) => chatContentUrl + path
+);
 
 export function mountChatWorkspace(root: HTMLElement, host: ChatWorkspaceHost, layout = () => {}) {
   const doc = root.ownerDocument;
   const sidebar = host === 'sidebar';
   const pages = new Map<string, HTMLElement>();
+  const emptyBindings = new Map<string, ReturnType<typeof createChatEmptyBinding>>();
   addon.data.sidePaneBodyMap = pages;
   installChatSelectionCopyHandler(doc);
   const ui = getChatUI(doc);
-  const workspace = ui.workspace(root, sidebar);
   const history = createChatHistoryController();
   let preview = false;
   let disposed = false;
 
-  const tabs = mountChatHeader(workspace.header, host, {
+  const headerState = createHeaderState(host, {
     history: () => {
       if (history.toggle(workspaceSession(host))) refresh();
     },
@@ -55,13 +47,15 @@ export function mountChatWorkspace(root: HTMLElement, host: ChatWorkspaceHost, l
     previewVisible: () => preview,
     refresh,
   });
-  const inputTarget = sidebar ? sidebarRoot(workspace.inputHost) : workspace.inputHost;
-  const input = InputArea(doc, GLOBAL_AGENT_SESSION_ID, {
+
+  const inputSession = createInputAreaSession(doc, GLOBAL_AGENT_SESSION_ID, {
     sessionKind: 'global-agent',
     chatModeAdjustable: false,
     allowScreenshot: true,
     allowSelectionHint: false,
     draftId: SHARED_CHAT_DRAFT_ID,
+    skin: sidebar ? registerChatSkinRoot : undefined,
+    userSelectNone: !sidebar,
     resolveMessageContainer: sessionMessageContainer,
     onRenderUserBubble: sidebar
       ? undefined
@@ -75,24 +69,34 @@ export function mountChatWorkspace(root: HTMLElement, host: ChatWorkspaceHost, l
           body.dataset.markdown = text;
         },
   });
-  if (sidebar) registerChatSkinRoot(input);
-  else input.style.userSelect = 'none';
-  inputTarget.append(input);
-  addon.data.sharedInputAreas.add(input);
-  const inputAPI = (input as HTMLElement & { _inputAreaAPI: InputAreaAPI })._inputAreaAPI;
 
-  function select(id: string) {
-    const page = workspace.select(id);
-    if (!pages.has(id)) {
-      const target = sidebar ? sidebarRoot(page.querySelector<HTMLElement>('#ai-bar-chat-root')!) : page;
+  const workspace = ui.workspace(root, {
+    sidebar,
+    stylesheets: SIDEBAR_STYLESHEETS,
+    skin: registerChatSkinRoot,
+    header: headerState.read(),
+    composer: inputSession.composerProps,
+    createPage(id) {
       const empty = createChatEmptyBinding();
-      const view = ui.sessionPage(target, {
+      emptyBindings.set(id, empty);
+      return {
         sidebar,
         t: getString,
         translationLabel: (text) => getString('chat-turn-navigator-translation', { args: { text } }),
         turnLabel: (index) => getString('chat-turn-navigator-turn-label', { args: { index: index + 1 } }),
         empty: empty.props,
-      });
+      };
+    },
+  });
+
+  const inputHandle = inputSession.attach(workspace.composer()!);
+
+  function select(id: string) {
+    const page = workspace.select(id);
+    if (!pages.has(id)) {
+      const view = workspace.pageView(id)!;
+      const empty = emptyBindings.get(id)!;
+      emptyBindings.delete(id);
       const { shell, messageContainer } = view;
       registerChatSkinRoot(shell);
       applyChatFontSize(messageContainer);
@@ -104,7 +108,6 @@ export function mountChatWorkspace(root: HTMLElement, host: ChatWorkspaceHost, l
         releaseSelection();
         releaseMessages();
         releaseEmpty();
-        view.destroy();
         pages.delete(id);
         if (!disposed) workspace.remove(id);
       });
@@ -114,7 +117,7 @@ export function mountChatWorkspace(root: HTMLElement, host: ChatWorkspaceHost, l
 
   function refresh() {
     if (disposed) return;
-    refreshChatHeader(tabs);
+    workspace.setHeader(headerState.read());
     if (__env__ !== 'production' && preview) {
       const container = select('__skin-preview__');
       if (!container.firstElementChild) container.appendChild(createSkinPreview(doc));
@@ -129,11 +132,13 @@ export function mountChatWorkspace(root: HTMLElement, host: ChatWorkspaceHost, l
     void renderPersistedTranscript(session, container);
     history.update(session, {
       workspace,
-      updateActions: (supported, disabled) => updateChatHeaderActions(tabs, supported, disabled),
+      updateActions: (supported, disabled) => {
+        if (headerState.setActions(supported, disabled)) workspace.setHeader(headerState.read());
+      },
       refresh,
       layout,
     });
-    inputAPI.setContext(workspaceInputContext(host, session));
+    inputHandle.setContext(workspaceInputContext(host, session));
   }
 
   const unsubscribe = subscribeChatWorkspace(refresh);
@@ -145,8 +150,7 @@ export function mountChatWorkspace(root: HTMLElement, host: ChatWorkspaceHost, l
       unsubscribe();
       unsubscribeHistory();
       history.dispose();
-      disposeChatHeader(tabs);
-      inputAPI.dispose();
+      inputHandle.dispose();
       for (const page of pages.values()) releaseChatView(page);
       uninstallChatSelectionCopyHandler(doc);
       workspace.destroy();

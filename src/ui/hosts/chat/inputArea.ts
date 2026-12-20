@@ -30,11 +30,13 @@ import { startCaptureMode } from '../../../modules/capture';
 import { getReaderByTabId } from '../../../modules/tabObserver';
 import { getChatUI } from '../../../runtime/chatRuntime';
 import { windowServices } from '../../../runtime/windowServices';
+import type { ComposerProps, ComposerView } from '../../chat/contract';
 import { checkModelSupportsImage, getActiveModelContextLimit, promptModelImageUnsupported } from '../../../utils/providers';
 import { contextTokenInfo, type ContextTokenInfo } from '../../../utils/tokenUsage';
 import { appendUserMessageBubble } from './messages';
 import { readChatTextDraft, writeChatTextDraft } from '../../../utils/chatDraft';
 import { applyChatInputFontSize } from '../../../utils/chatFontSize';
+import { isUsableNode } from '../../../utils/domLife';
 import { getCurrentSelectionSnapshot } from './selectionHint';
 import { snapshotGlobalReaderContext } from '../../../utils/globalReaderContext';
 
@@ -50,6 +52,24 @@ export interface InputAreaContext {
   allowSelectionHint?: boolean;
 }
 
+export interface InputAreaOptions {
+  onRenderUserBubble?: (bubble: HTMLElement, text: string, sessionId: string) => Promise<void> | void;
+  sourceLabel?: string;
+  sourceTabId?: string;
+  sessionKind?: ChatSessionKind;
+  chatModeAdjustable?: boolean;
+  allowScreenshot?: boolean;
+  allowSelectionHint?: boolean;
+  captureSourceTabId?: string;
+  /** Stable image-draft key used by a shared host-level input. */
+  draftId?: string;
+  skin?: (node: HTMLElement) => void;
+  userSelectNone?: boolean;
+  /** Whether to track this instance in `addon.data.sharedInputAreas` and global broadcasts. */
+  register?: boolean;
+  resolveMessageContainer?: (sessionId: string) => HTMLElement | null;
+}
+
 export interface InputAreaAPI {
   dispose: () => void;
   setContext: (context: InputAreaContext) => void;
@@ -57,29 +77,67 @@ export interface InputAreaAPI {
   setContextTokens: (sessionId: string, info: ContextTokenInfo, contextLimit?: number) => void;
 }
 
+export interface InputAreaHandle extends InputAreaAPI {
+  element: HTMLElement;
+  updateSelectionHint: (text?: string, tabId?: string) => void;
+  images: ReturnType<typeof imageDraft>;
+}
+
+export interface RegisteredInputArea {
+  setStreaming?: (sessionId: string, isStreaming: boolean) => void;
+  setContextTokens?: (sessionId: string, info: ContextTokenInfo, contextLimit?: number) => void;
+  updateSelectionHint?: (text?: string, tabId?: string) => void;
+}
+
+function getInputAreaRegistry(): Map<HTMLElement, RegisteredInputArea> {
+  addon.data.inputAreaControllers ??= new Map<HTMLElement, RegisteredInputArea>();
+  return addon.data.inputAreaControllers;
+}
+
+/** Register a composer root for streaming, context-token, and selection-hint broadcasts. */
+export function registerInputAreaController(element: HTMLElement, controller: RegisteredInputArea): () => void {
+  const registry = getInputAreaRegistry();
+  registry.set(element, controller);
+  addon.data.sharedInputAreas.add(element);
+  return () => {
+    if (registry.get(element) === controller) registry.delete(element);
+    addon.data.sharedInputAreas.delete(element);
+  };
+}
+
+function forEachRegisteredInput(visitor: (controller: RegisteredInputArea) => void): void {
+  const registry = getInputAreaRegistry();
+  for (const [el, controller] of [...registry]) {
+    if (!isUsableNode(el)) {
+      registry.delete(el);
+      addon.data.sharedInputAreas.delete(el);
+      continue;
+    }
+    visitor(controller);
+  }
+}
+
+export function broadcastStreaming(sessionId: string, isStreaming: boolean): void {
+  forEachRegisteredInput((controller) => controller.setStreaming?.(sessionId, isStreaming));
+}
+
+export function broadcastContextTokens(sessionId: string, info: ContextTokenInfo, contextLimit?: number): void {
+  forEachRegisteredInput((controller) => controller.setContextTokens?.(sessionId, info, contextLimit));
+}
+
+export function broadcastSelectionHint(text?: string, tabId?: string): void {
+  forEachRegisteredInput((controller) => controller.updateSelectionHint?.(text, tabId));
+}
+
 /**
- * Build the InputArea widget and wire up all interactive logic.
- * @param doc   The owner Document (main window document for the side pane, or the chat window document).
- * @param sectionId  The Zotero tab ID that identifies this chat session (also used as the side pane page key).
- * @param opts
+ * Create the host session state and `ComposerProps` before mounting `Composer`
+ * (either inside `ChatWorkspace` or standalone via `mountInputArea`).
  */
-export function InputArea(
+export function createInputAreaSession(
   doc: Document,
   sectionId: string,
-  opts?: {
-    onRenderUserBubble?: (bubble: HTMLElement, text: string, sessionId: string) => Promise<void> | void;
-    sourceLabel?: string;
-    sourceTabId?: string;
-    sessionKind?: ChatSessionKind;
-    chatModeAdjustable?: boolean;
-    allowScreenshot?: boolean;
-    allowSelectionHint?: boolean;
-    captureSourceTabId?: string;
-    /** Stable image-draft key used by a shared host-level input. */
-    draftId?: string;
-    resolveMessageContainer?: (sessionId: string) => HTMLElement | null;
-  }
-): HTMLElement {
+  opts?: InputAreaOptions
+): { composerProps: ComposerProps; attach: (composer: ComposerView) => InputAreaHandle } {
   let activeSectionId = sectionId;
   let sessionKind = opts?.sessionKind ?? 'article';
   let sourceTabId = opts?.sourceTabId;
@@ -90,16 +148,14 @@ export function InputArea(
   let allowSelectionHint = opts?.allowSelectionHint ?? sessionKind !== 'global-agent';
   const draftId = opts?.draftId ?? sectionId;
   let disposed = false;
-  // ── outer wrapper (contains hint bar + input-row + disclaimer) ───────────
-  const wrapper = doc.createElement('div');
-  wrapper.dataset.sessionId = activeSectionId;
+  let composer: ComposerView | undefined;
+  let element: HTMLElement | undefined;
 
-  // ── image preview strip ─────────────────────────────────────────────────
   const preview = imageDraft(
-    wrapper,
+    () => element,
     draftId,
     (images) => {
-      composer.setImages(images);
+      composer?.setImages(images);
     },
     () => captureSourceTabId
   );
@@ -140,37 +196,11 @@ export function InputArea(
     return { efforts: effortOrder, current: session.thinkingEffort, set: (e) => (session.thinkingEffort = e as typeof session.thinkingEffort) };
   }
 
-  const composer = getChatUI(doc).mountComposer(wrapper, {
-    ...windowServices,
-    preview: { open: preview.open, remove: preview.remove },
-    initialDraft: readChatTextDraft(addon.data.inputDraftTexts, draftId),
-    saveDraft: (text) => writeChatTextDraft(addon.data.inputDraftTexts, draftId, text),
-    send: handleSend,
-    stop: () => addon.chatManager.sessionsMap.get(activeSectionId)?.pending.abortController?.abort(),
-    capture,
-    addImage: preview.addImage,
-    model: modelSelector,
-    usageLine: (usage) => getString('token-usage-used', { args: { usage } }),
-    root: wrapper,
-    maxImages: MAX_IMAGES,
-    selectMode(mode) {
-      session.chatMode = mode;
-      return session.effectiveChatMode;
-    },
-    selectEffort(effort) {
-      const state = effortState();
-      if (state.efforts.includes(effort)) state.set(effort);
-    },
-    modelChanged() {
-      syncContext();
-      syncContextRing();
-    },
-  });
-  applyChatInputFontSize(wrapper);
-
   function syncContext() {
+    if (!composer) return;
     const { efforts, current } = effortState();
     composer.setContext({
+      sessionId: activeSectionId,
       mode: session.effectiveChatMode,
       adjustable: chatModeAdjustable,
       effort: current,
@@ -181,20 +211,15 @@ export function InputArea(
       selectionTab: sourceTabId,
     });
   }
+
   function updateSelectionHint(text?: string, tab?: string) {
-    if (!disposed) composer.setHint(text, tab);
+    if (!disposed) composer?.setHint(text, tab);
   }
 
-  // ─────────────────────────────────────────────────────────────────────────
-  // Helper: open image viewer for bubble thumbnails
-  // ─────────────────────────────────────────────────────────────────────────
   function openBubbleImageViewer(images: string[], index: number) {
-    showChatImages(wrapper, images, index, sourceTabId);
+    if (element) showChatImages(element, images, index, sourceTabId);
   }
 
-  // ─────────────────────────────────────────────────────────────────────────
-  // Helper: send a user message
-  // ─────────────────────────────────────────────────────────────────────────
   async function handleSend(text: string) {
     const imageCount = preview.getCount();
     if (!text && imageCount === 0) return;
@@ -211,21 +236,18 @@ export function InputArea(
       globalReaderContext: sessionKind === 'global-agent' ? snapshotGlobalReaderContext() : undefined,
     };
 
-    // Get message container — sidebar (shadow DOM) or window (regular DOM)
-    const rootNode = wrapper.getRootNode();
+    const rootNode = element?.getRootNode();
     const messageContainer: HTMLElement | null =
       opts?.resolveMessageContainer?.(requestContext.sessionId) ??
-      ('host' in rootNode
+      (rootNode && 'host' in rootNode
         ? ((rootNode as ShadowRoot).querySelector('.message-container') as HTMLElement | null)
-        : ((wrapper.parentElement?.querySelector('.message-container') as HTMLElement | null) ?? null));
+        : ((element?.parentElement?.querySelector('.message-container') as HTMLElement | null) ?? null));
     if (!messageContainer) return;
 
-    // Read images — check model support before clearing preview
     const imageUrls = addon.data.inputImages.get(draftId) || [];
     if (imageUrls.length > 0 && !checkModelSupportsImage()) {
-      if (!(await promptModelImageUnsupported(doc))) return; // user cancelled — keep images in preview
+      if (!(await promptModelImageUnsupported(doc))) return;
       if (disposed || !messageContainer.isConnected) return;
-      // user chose "send text only" — clear images and proceed
       addon.data.inputImages.delete(draftId);
       preview.render();
       imageUrls.length = 0;
@@ -241,9 +263,8 @@ export function InputArea(
     }
     messageContainer.scrollTo({ top: messageContainer.scrollHeight, behavior: 'smooth' });
 
-    composer.clearDraft();
+    composer?.clearDraft();
 
-    // Kick off the request
     try {
       await addon.chatManager.sendChatRequest({
         userPrompt: text,
@@ -261,11 +282,8 @@ export function InputArea(
     }
   }
 
-  // ─────────────────────────────────────────────────────────────────────────
-  // Event wiring
-  // ─────────────────────────────────────────────────────────────────────────
-
   function syncContextRing() {
+    if (!composer) return;
     const contextLimit = getActiveModelContextLimit();
     composer.setTokens(contextTokenInfo(session.lastUsage, contextLimit), contextLimit);
   }
@@ -287,72 +305,111 @@ export function InputArea(
 
   const streamingBySession = new Map<string, boolean>();
 
-  function renderSendState(isStreaming: boolean) {
-    composer.setStreaming(isStreaming);
-  }
-
-  const inputAreaAPI: InputAreaAPI = {
-    dispose() {
-      if (disposed) return;
-      disposed = true;
-      streamingBySession.clear();
-      preview.destroy();
-      composer.destroy();
-      addon.data.sharedInputAreas.delete(wrapper);
+  const composerProps: ComposerProps = {
+    ...windowServices,
+    initialSessionId: activeSectionId,
+    skin: opts?.skin,
+    userSelectNone: opts?.userSelectNone,
+    preview: { open: preview.open, remove: preview.remove },
+    initialDraft: readChatTextDraft(addon.data.inputDraftTexts, draftId),
+    saveDraft: (text) => writeChatTextDraft(addon.data.inputDraftTexts, draftId, text),
+    send: handleSend,
+    stop: () => addon.chatManager.sessionsMap.get(activeSectionId)?.pending.abortController?.abort(),
+    capture,
+    addImage: preview.addImage,
+    model: modelSelector,
+    usageLine: (usage) => getString('token-usage-used', { args: { usage } }),
+    maxImages: MAX_IMAGES,
+    selectMode(mode) {
+      session.chatMode = mode;
+      return session.effectiveChatMode;
     },
-    setContext(context) {
-      if (disposed) return;
-      activeSectionId = context.sessionId;
-      sessionKind = context.sessionKind;
-      sourceTabId = context.sourceTabId;
-      captureSourceTabId = context.captureSourceTabId ?? context.sourceTabId;
-      sourceLabel = context.sourceLabel;
-      chatModeAdjustable = context.chatModeAdjustable ?? sessionKind === 'article';
-      allowScreenshot = context.allowScreenshot ?? true;
-      allowSelectionHint = context.allowSelectionHint ?? sessionKind !== 'global-agent';
-      wrapper.dataset.sessionId = activeSectionId;
-      session = addon.chatManager.getOrCreateSession({
-        sessionId: activeSectionId,
-        kind: sessionKind,
-        sourceTabId,
-        itemId: sourceTabId ? getReaderByTabId(sourceTabId)?.itemID : undefined,
-      });
+    selectEffort(effort) {
+      const state = effortState();
+      if (state.efforts.includes(effort)) state.set(effort);
+    },
+    modelChanged() {
       syncContext();
-      updateSelectionHint(addon.data.selection.text, (addon.data.selection.currentReader as any)?.tabID);
       syncContextRing();
-      renderSendState(streamingBySession.get(activeSectionId) ?? !!session.pending.userMessage);
-    },
-    setStreaming(sessionId, isStreaming) {
-      if (disposed) return;
-      streamingBySession.set(sessionId, isStreaming);
-      if (sessionId === activeSectionId) renderSendState(isStreaming);
-    },
-    setContextTokens(sessionId, info, contextLimit) {
-      if (disposed) return;
-      if (sessionId === activeSectionId) {
-        composer.setTokens(info, contextLimit);
-      }
     },
   };
 
-  preview.render();
+  function attach(view: ComposerView): InputAreaHandle {
+    composer = view;
+    const rootEl = view.element();
+    element = rootEl;
+    applyChatInputFontSize(rootEl);
 
-  (wrapper as any)._imagePreviewAPI = preview;
-  (wrapper as any)._selectionHintAPI = { update: updateSelectionHint };
-  (wrapper as any)._inputAreaAPI = inputAreaAPI;
+    let unregister: (() => void) | undefined;
+    const handle: InputAreaHandle = {
+      element: rootEl,
+      images: preview,
+      updateSelectionHint,
+      dispose() {
+        if (disposed) return;
+        disposed = true;
+        streamingBySession.clear();
+        preview.destroy();
+        unregister?.();
+        view.destroy();
+      },
+      setContext(context) {
+        if (disposed) return;
+        activeSectionId = context.sessionId;
+        sessionKind = context.sessionKind;
+        sourceTabId = context.sourceTabId;
+        captureSourceTabId = context.captureSourceTabId ?? context.sourceTabId;
+        sourceLabel = context.sourceLabel;
+        chatModeAdjustable = context.chatModeAdjustable ?? sessionKind === 'article';
+        allowScreenshot = context.allowScreenshot ?? true;
+        allowSelectionHint = context.allowSelectionHint ?? sessionKind !== 'global-agent';
+        session = addon.chatManager.getOrCreateSession({
+          sessionId: activeSectionId,
+          kind: sessionKind,
+          sourceTabId,
+          itemId: sourceTabId ? getReaderByTabId(sourceTabId)?.itemID : undefined,
+        });
+        syncContext();
+        updateSelectionHint(addon.data.selection.text, (addon.data.selection.currentReader as any)?.tabID);
+        syncContextRing();
+        view.setStreaming(streamingBySession.get(activeSectionId) ?? !!session.pending.userMessage);
+      },
+      setStreaming(sessionId, isStreaming) {
+        if (disposed) return;
+        streamingBySession.set(sessionId, isStreaming);
+        if (sessionId === activeSectionId) view.setStreaming(isStreaming);
+      },
+      setContextTokens(sessionId, info, contextLimit) {
+        if (disposed) return;
+        if (sessionId === activeSectionId) view.setTokens(info, contextLimit);
+      },
+    };
 
-  // Sync with a selection that already exists for this tab (e.g. the user
-  // selected text before this sidebar section was rendered).
-  inputAreaAPI.setContext({
-    sessionId: activeSectionId,
-    sessionKind,
-    sourceTabId,
-    captureSourceTabId,
-    sourceLabel,
-    chatModeAdjustable,
-    allowScreenshot,
-    allowSelectionHint,
-  });
+    if (opts?.register !== false) {
+      unregister = registerInputAreaController(rootEl, handle);
+    }
 
-  return wrapper;
+    preview.render();
+    handle.setContext({
+      sessionId: activeSectionId,
+      sessionKind,
+      sourceTabId,
+      captureSourceTabId,
+      sourceLabel,
+      chatModeAdjustable,
+      allowScreenshot,
+      allowSelectionHint,
+    });
+    return handle;
+  }
+
+  return { composerProps, attach };
+}
+
+/** Mount a standalone Composer directly into `target` and return its typed handle. */
+export function mountInputArea(target: HTMLElement | ShadowRoot, sectionId: string, opts?: InputAreaOptions): InputAreaHandle {
+  const doc = 'host' in target ? target.host.ownerDocument : target.ownerDocument;
+  const session = createInputAreaSession(doc, sectionId, opts);
+  const composer = getChatUI(doc).mountComposer(target, session.composerProps);
+  return session.attach(composer);
 }

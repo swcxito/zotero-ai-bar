@@ -1,13 +1,23 @@
 <script lang="ts">
-  import { flushSync, onDestroy } from 'svelte';
-  import type { WorkspaceMode } from './contract';
+  import { flushSync, onDestroy, untrack } from 'svelte';
+  import ShadowHost from '../shared/ShadowHost.svelte';
+  import ChatSessionPage from './ChatSessionPage.svelte';
+  import Composer from './Composer.svelte';
+  import Header from './Header.svelte';
+  import HistoryPanel from './HistoryPanel.svelte';
+  import type { ComposerView, HeaderData, SessionPageProps, SessionPageView, WorkspaceHistoryEntry, WorkspaceMode, WorkspaceProps } from './contract';
 
-  const { sidebar }: { sidebar: boolean } = $props();
+  const { sidebar, stylesheets = [], skin, header: initialHeader, composer: composerProps, createPage }: WorkspaceProps = $props();
   let header: HTMLElement;
   let deck: HTMLElement;
   let historyHost: HTMLElement;
-  let inputHost: HTMLElement;
+  let inputHost = $state<HTMLElement>();
+  let headerData = $state.raw<HeaderData | undefined>(untrack(() => initialHeader));
+  let historyEntry = $state.raw<WorkspaceHistoryEntry | undefined>();
+  let composerInstance = $state<ReturnType<typeof Composer>>();
   let pages = $state.raw<string[]>([]);
+  const pageConfigs = new Map<string, SessionPageProps>();
+  const pageInstances = new Map<string, ReturnType<typeof ChatSessionPage>>();
   let active = $state('');
   let mode = $state<WorkspaceMode>('chat');
   let target: WorkspaceMode | undefined;
@@ -18,12 +28,56 @@
   const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   export function hosts() {
-    return { header, deck, historyHost, inputHost };
+    return { header, deck, historyHost, inputHost: inputHost! };
   }
+
+  export function composer(): ComposerView | undefined {
+    const app = composerInstance;
+    if (!app) return undefined;
+    return {
+      element: app.element,
+      setHint: (...args) => flushSync(() => app.setHint(...args)),
+      setContext: (context) => flushSync(() => app.setContext(context)),
+      setImages: (images) => flushSync(() => app.setImages(images)),
+      setTokens: (...args) => flushSync(() => app.setTokens(...args)),
+      setStreaming: (running) => flushSync(() => app.setStreaming(running)),
+      clearDraft: () => flushSync(() => app.clearDraft()),
+      destroy() {},
+    };
+  }
+
+  export function pageView(id: string): SessionPageView | undefined {
+    const app = pageInstances.get(id);
+    if (!app) return undefined;
+    return {
+      ...app.elements(),
+      refreshEmpty: app.refreshEmpty,
+      appendMessage: app.appendMessage,
+      removeMessage: app.removeMessage,
+      clearMessages: app.clearMessages,
+      destroy() {},
+    };
+  }
+
+  export function setHeader(data: HeaderData) {
+    flushSync(() => {
+      headerData = data;
+    });
+  }
+
+  export function setHistory(entry: WorkspaceHistoryEntry | undefined) {
+    flushSync(() => {
+      historyEntry = entry;
+    });
+  }
+
   export function select(id: string) {
     const previous = active;
     flushSync(() => {
-      if (!pages.includes(id)) pages = [...pages, id];
+      if (!pages.includes(id)) {
+        if (createPage) pageConfigs.set(id, createPage(id));
+        pages = [...pages, id];
+      }
       active = id;
     });
     const page = deck.querySelector<HTMLElement>(':scope > [data-active="true"]')!;
@@ -42,9 +96,12 @@
     }
     return page;
   }
+
   export function remove(id: string) {
     flushSync(() => {
       pages = pages.filter((key) => key !== id);
+      pageConfigs.delete(id);
+      pageInstances.delete(id);
     });
   }
 
@@ -84,7 +141,7 @@
         { opacity: 0, transform: 'translateX(' + offset + 'px)' },
         { opacity: 1, transform: 'translateX(0)' },
       ];
-      const nodes = mode === 'history' ? [historyHost] : [deck, inputHost];
+      const nodes = mode === 'history' ? [historyHost] : [deck, inputHost!];
       animations = nodes.map((node) =>
         node.animate(entering ? frames : frames.slice().reverse(), { duration: entering ? 110 : 70, easing: 'ease-out' })
       );
@@ -103,7 +160,11 @@
   }
 </script>
 
-<div bind:this={header} class={sidebar ? 'zaibar-sidepane-header' : 'zaibar-window-header'}></div>
+<div bind:this={header} class={sidebar ? 'zaibar-sidepane-header' : 'zaibar-window-header'}>
+  {#if headerData}
+    <Header data={headerData} />
+  {/if}
+</div>
 <div
   bind:this={deck}
   id={sidebar ? 'zaibar-sidepane-deck' : undefined}
@@ -118,7 +179,22 @@
       class={['zaibar-workspace-page', !sidebar && 'zaibar-window-session-page flex h-full min-h-0 flex-col gap-2']}
       style:display={id === active ? 'flex' : 'none'}
     >
-      {#if sidebar}
+      {#if createPage}
+        {@const pageProps = pageConfigs.get(id)!}
+        {#if sidebar}
+          <ShadowHost enabled={true} id="ai-bar-chat-root" class="zaibar-sidebar-chat-root" {stylesheets} {skin}>
+            <ChatSessionPage
+              bind:this={() => pageInstances.get(id), (instance) => (instance ? pageInstances.set(id, instance) : pageInstances.delete(id))}
+              {...pageProps}
+            />
+          </ShadowHost>
+        {:else}
+          <ChatSessionPage
+            bind:this={() => pageInstances.get(id), (instance) => (instance ? pageInstances.set(id, instance) : pageInstances.delete(id))}
+            {...pageProps}
+          />
+        {/if}
+      {:else if sidebar}
         <div id="ai-bar-chat-root" class="zaibar-sidebar-chat-root"></div>
       {/if}
     </div>
@@ -131,20 +207,41 @@
   data-visible={String(mode === 'history')}
   style:display={mode === 'history' ? 'flex' : 'none'}
   style:pointer-events={switching ? 'none' : undefined}
-></div>
-<div
-  bind:this={inputHost}
-  id={sidebar ? 'zaibar-sidepane-shared-input' : undefined}
-  class={['zaibar-workspace-input', !sidebar && 'zaibar-window-shared-input']}
-  style:display={mode === 'chat' ? 'block' : 'none'}
-  style:pointer-events={switching ? 'none' : undefined}
-></div>
+>
+  {#if historyEntry}
+    {#key historyEntry.key}
+      <HistoryPanel {...historyEntry.props} />
+    {/key}
+  {/if}
+</div>
+{#if composerProps}
+  <ShadowHost
+    enabled={sidebar}
+    bind:element={inputHost}
+    id={sidebar ? 'zaibar-sidepane-shared-input' : undefined}
+    class={['zaibar-workspace-input', !sidebar && 'zaibar-window-shared-input']}
+    display={mode === 'chat' ? 'block' : 'none'}
+    pointerEvents={switching ? 'none' : undefined}
+    {stylesheets}
+    {skin}
+  >
+    <Composer bind:this={composerInstance} {...composerProps} />
+  </ShadowHost>
+{:else}
+  <div
+    bind:this={inputHost}
+    id={sidebar ? 'zaibar-sidepane-shared-input' : undefined}
+    class={['zaibar-workspace-input', !sidebar && 'zaibar-window-shared-input']}
+    style:display={mode === 'chat' ? 'block' : 'none'}
+    style:pointer-events={switching ? 'none' : undefined}
+  ></div>
+{/if}
 
 <style>
   .zaibar-workspace-deck,
   .zaibar-workspace-page,
   .zaibar-workspace-history,
-  .zaibar-workspace-input {
+  :global(.zaibar-workspace-input) {
     min-width: 0;
     width: 100%;
     max-width: 100%;
@@ -161,7 +258,7 @@
     flex-direction: column;
     overflow: hidden;
   }
-  .zaibar-sidebar-chat-root {
+  :global(.zaibar-sidebar-chat-root) {
     flex: 1 1 auto;
     min-height: 0;
     display: flex;
@@ -177,7 +274,7 @@
     min-height: 0;
     overflow: hidden;
   }
-  .zaibar-workspace-input {
+  :global(.zaibar-workspace-input) {
     flex: 0 0 auto;
     overflow: visible;
   }

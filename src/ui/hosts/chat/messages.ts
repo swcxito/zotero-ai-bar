@@ -191,25 +191,6 @@ export function ChatBox({ doc, isUser = false, onRegenerate, message, source, re
   return box;
 }
 
-export function createUserMessageBubble(
-  doc: Document,
-  text: string,
-  imageUrls: string[],
-  openImageViewer: (images: string[], index: number) => void,
-  referenceText?: string
-): HTMLElement {
-  return ChatBox({
-    doc,
-    isUser: true,
-    message: {
-      text,
-      images: imageUrls,
-      reference: referenceText?.trim() ? referenceText : undefined,
-      openImage: (index) => openImageViewer(imageUrls, index),
-    },
-  });
-}
-
 export function createToolActivity(doc: Document) {
   const root = doc.createElement('div');
   const { destroy, ...controls } = getChatUI(doc).activity(root, getString('chat-tool-activity'));

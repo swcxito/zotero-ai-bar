@@ -3,7 +3,7 @@ import ImageViewer from './ImageViewer.svelte';
 import Header from './Header.svelte';
 import ToolActivity from './ToolActivity.svelte';
 import { flushSync } from 'svelte';
-import { renderer, mountWindow } from '../shared/mountWindow';
+import { mountWindow } from '../shared/mountWindow';
 import type { ChatUI } from './contract';
 import HistoryPanel from './HistoryPanel.svelte';
 import Composer from './Composer.svelte';
@@ -18,9 +18,20 @@ import CodeHeader from './CodeHeader.svelte';
 import ModalDialog from '../shared/ModalDialog.svelte';
 
 export const chatUI: ChatUI = {
-  workspace(target, sidebar) {
-    const { app, destroy } = mountWindow(ChatWorkspace, { sidebar }, target);
-    return { ...app.hosts(), select: app.select, remove: app.remove, show: app.show, destroy };
+  workspace(target, options) {
+    const props = typeof options === 'boolean' ? { sidebar: options } : options;
+    const { app, destroy } = mountWindow(ChatWorkspace, props, target);
+    return {
+      ...app.hosts(),
+      composer: app.composer,
+      pageView: app.pageView,
+      setHeader: app.setHeader,
+      setHistory: app.setHistory,
+      select: app.select,
+      remove: app.remove,
+      show: app.show,
+      destroy,
+    };
   },
   sessionPage(target, props) {
     const { app, destroy } = mountWindow(ChatSessionPage, props, target);
@@ -45,9 +56,15 @@ export const chatUI: ChatUI = {
     const { app, destroy } = mountWindow(ReaderToolbar, props, target);
     return { disable: () => flushSync(() => app.disable()), destroy };
   },
-  viewer: renderer(ImageViewer),
+  viewer(target, props) {
+    const { app, destroy } = mountWindow(ImageViewer, props, target);
+    return { element: app.element, destroy };
+  },
 
-  header: renderer(Header),
+  header(target, initial) {
+    const { app, destroy } = mountWindow(Header, { data: initial }, target);
+    return { update: app.update, destroy };
+  },
 
   activity(target, title) {
     const { app, destroy } = mountWindow(ToolActivity, { target, title }, target);
@@ -84,6 +101,7 @@ export const chatUI: ChatUI = {
   mountComposer(target, props) {
     const { app, destroy } = mountWindow(Composer, props, target);
     return {
+      element: app.element,
       setHint: (...args) => flushSync(() => app.setHint(...args)),
       setContext: (context) => flushSync(() => app.setContext(context)),
       setImages: (images) => flushSync(() => app.setImages(images)),

@@ -1,7 +1,7 @@
 import { assert } from 'chai';
 import { closeChatDialogsForShutdown, openChatConfirmDialog, openChatSelectDialog } from '../../src/runtime/chatDialog';
 import { promptModelImageUnsupported } from '../../src/utils/providers';
-import { InputArea, type InputAreaAPI } from '../../src/ui/hosts/chat/inputArea';
+import { mountInputArea, type InputAreaHandle } from '../../src/ui/hosts/chat/inputArea';
 import { contextTokenInfo } from '../../src/utils/tokenUsage';
 import { getString } from '../../src/utils/locale';
 import { mountChatHeader, updateChatHeaderActions, disposeChatHeader } from '../../src/ui/hosts/chat/chatHeader';
@@ -410,10 +410,8 @@ describe('shared UI behavior in isolated Zotero', function () {
     addon.chatManager.sendChatRequest = async (request) => {
       requests.push(request);
     };
-    const wrapper = InputArea(doc, id, { sourceTabId: id, resolveMessageContainer: () => messages });
-    shell.appendChild(wrapper);
-    addon.data.sharedInputAreas.add(wrapper);
-    const api = (wrapper as any)._inputAreaAPI as InputAreaAPI;
+    const api = mountInputArea(shell, id, { sourceTabId: id, resolveMessageContainer: () => messages });
+    const wrapper = api.element;
     const textarea = wrapper.querySelector('textarea')!;
     async function send(text: string) {
       textarea.value = text;
@@ -435,7 +433,6 @@ describe('shared UI behavior in isolated Zotero', function () {
       assert.equal(wrapper.dataset.selectionHintVisible, 'false');
     } finally {
       api.dispose();
-      addon.data.sharedInputAreas.delete(wrapper);
       addon.data.selection = originalSelection;
       addon.chatManager.sendChatRequest = originalSend;
       addon.chatManager.sessionsMap.delete(id);
@@ -445,9 +442,8 @@ describe('shared UI behavior in isolated Zotero', function () {
 
   it('renders the thinking effort icon alongside its label in the shared composer', function () {
     const id = `thinking-effort-${Date.now()}`;
-    const wrapper = InputArea(doc, id);
-    shell.appendChild(wrapper);
-    const api = (wrapper as any)._inputAreaAPI as InputAreaAPI;
+    const api = mountInputArea(shell, id, { register: false });
+    const wrapper = api.element;
     try {
       const button = wrapper.querySelector('.input-thinking-btn')!;
       const icon = button.querySelector('svg.lucide-sparkles');
@@ -462,9 +458,8 @@ describe('shared UI behavior in isolated Zotero', function () {
   it('renders the context usage ring to the left of the model selector and updates arc and hover details', function () {
     const id = `context-ring-${Date.now()}`;
     const freshId = `context-ring-empty-${Date.now()}`;
-    const wrapper = InputArea(doc, id);
-    shell.appendChild(wrapper);
-    const api = (wrapper as any)._inputAreaAPI as InputAreaAPI;
+    const api = mountInputArea(shell, id, { register: false });
+    const wrapper = api.element;
     try {
       const ring = wrapper.querySelector<HTMLElement>('.input-context-tokens')!;
       const model = wrapper.querySelector<HTMLElement>('.model-info-container')!;
@@ -537,7 +532,8 @@ describe('shared UI behavior in isolated Zotero', function () {
       assert.equal(progress.style.opacity, '0');
     } finally {
       api.dispose();
-      assert.isNull(wrapper.querySelector('.input-context-popover'));
+      assert.isFalse(wrapper.isConnected);
+      assert.isNull(shell.querySelector('.input-context-popover'));
       addon.chatManager.sessionsMap.delete(id);
       addon.chatManager.sessionsMap.delete(freshId);
     }
@@ -554,16 +550,14 @@ describe('shared UI behavior in isolated Zotero', function () {
         { providerId: 'two', id: 'c', name: 'Third model', family: 'gpt' },
       ],
     };
-    const wrappers: HTMLElement[] = [];
+    const handles: InputAreaHandle[] = [];
     const ids = ['selector-first', 'selector-second'];
     try {
       addon.data.userProviderConfigV2 = config as any;
       for (const id of ids) {
-        const wrapper = InputArea(doc, id);
-        wrappers.push(wrapper);
-        shell.appendChild(wrapper);
+        handles.push(mountInputArea(shell, id, { register: false }));
       }
-      const triggers = wrappers.map((wrapper) => wrapper.querySelector<HTMLButtonElement>('.model-info-container')!);
+      const triggers = handles.map((handle) => handle.element.querySelector<HTMLButtonElement>('.model-info-container')!);
       triggers[0].click();
       const labels = (selector: string) =>
         Array.from(shell.querySelectorAll(selector), (node) => node.getAttribute('aria-label') ?? node.textContent?.trim());
@@ -578,7 +572,7 @@ describe('shared UI behavior in isolated Zotero', function () {
       triggers[1].click();
       assert.deepEqual(labels('.model-dropdown-item.selected'), ['Third model']);
     } finally {
-      for (const wrapper of wrappers) (wrapper as any)._inputAreaAPI.dispose();
+      for (const handle of handles) handle.dispose();
       for (const id of ids) addon.chatManager.sessionsMap.delete(id);
       addon.data.userProviderConfigV2 = original;
       refreshAllModelInfoAnchors();
@@ -589,9 +583,8 @@ describe('shared UI behavior in isolated Zotero', function () {
   it('opens fixed workspace mode menus for inspection while keeping their choices disabled', function () {
     const ids = [`fixed-menu-${Date.now()}`, `article-menu-${Date.now()}`];
     const shadow = shell.attachShadow({ mode: 'open' });
-    const wrapper = InputArea(doc, ids[0], { sessionKind: 'global-agent', chatModeAdjustable: false });
-    shadow.appendChild(wrapper);
-    const api = (wrapper as any)._inputAreaAPI as InputAreaAPI;
+    const api = mountInputArea(shadow, ids[0], { sessionKind: 'global-agent', chatModeAdjustable: false, register: false });
+    const wrapper = api.element;
     const button = wrapper.querySelector<HTMLElement>('.input-chat-mode-btn')!;
     try {
       assert.notEqual(button.getAttribute('aria-disabled'), 'true', 'the menu trigger must remain available');

@@ -1,4 +1,4 @@
-import type { HistoryState } from '../../chat/contract';
+import type { HistoryProps, HistoryState } from '../../chat/contract';
 import { getChatUI, chatContentUrl } from '../../../runtime/chatRuntime';
 import type { Session } from '../../../modules/chatManager';
 import { getString } from '../../../utils/locale';
@@ -9,8 +9,7 @@ export interface ChatHistoryPanelOptions {
   onClose: () => void;
 }
 
-export function mountChatHistoryPanel(host: HTMLElement, session: Session, options: ChatHistoryPanelOptions): () => void {
-  const { mountHistory } = getChatUI(host.ownerDocument);
+export function createHistoryPanelProps(host: HTMLElement, session: Session, options: ChatHistoryPanelOptions): HistoryProps {
   const manager = addon.chatManager;
   const read = (): HistoryState => ({
     busy: !!session.pending.abortController,
@@ -26,17 +25,25 @@ export function mountChatHistoryPanel(host: HTMLElement, session: Session, optio
       };
     }),
   });
-  let disposed = false;
-  const view = mountHistory(host, {
+  return {
     contentUrl: chatContentUrl,
     t: getString,
     initial: read(),
     subscribe(update) {
-      return manager.subscribeHistory(() => {
-        if (disposed) return;
-        if (!host.isConnected) dispose();
-        else update(read());
+      let active = true;
+      const unsubscribe = manager.subscribeHistory(() => {
+        if (!active) return;
+        if (!host.isConnected) {
+          active = false;
+          unsubscribe();
+          return;
+        }
+        update(read());
       });
+      return () => {
+        active = false;
+        unsubscribe();
+      };
     },
     close: options.onClose,
     activate(id) {
@@ -52,11 +59,16 @@ export function mountChatHistoryPanel(host: HTMLElement, session: Session, optio
       const current = session.conversationId === id;
       if (manager.deleteConversation(session, id) && current) void options.onCurrentDeleted();
     },
-  });
-  function dispose() {
+  };
+}
+
+export function mountChatHistoryPanel(host: HTMLElement, session: Session, options: ChatHistoryPanelOptions): () => void {
+  const { mountHistory } = getChatUI(host.ownerDocument);
+  let disposed = false;
+  const view = mountHistory(host, createHistoryPanelProps(host, session, options));
+  return () => {
     if (disposed) return;
     disposed = true;
     view.destroy();
-  }
-  return dispose;
+  };
 }

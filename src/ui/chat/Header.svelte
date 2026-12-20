@@ -1,15 +1,26 @@
 <script lang="ts">
-  import type { Readable } from 'svelte/store';
   import type { HeaderData, WorkspaceKind } from './contract';
-  import { untrack, onDestroy } from 'svelte';
-  import { syncChatTabHighlight, disposeChatTabHighlight } from '../../utils/chatTabHighlight';
+  import { flushSync, onMount, untrack } from 'svelte';
   import Icon from '../shared/Icon.svelte';
-  const { data }: { data: Readable<HeaderData> } = $props();
-  const { sidebar, t, contentUrl } = untrack(() => $data);
-  const switchTitle = $derived(t($data.blocked ? 'chat-host-switch-busy' : sidebar ? 'chat-host-switch-to-window' : 'chat-host-switch-to-sidebar'));
-  const newTitle = $derived(t($data.supportsHistory ? 'history-new-chat' : 'sidepane-clear-tooltip'));
+
+  const { data }: { data: HeaderData } = $props();
+  let current = $state.raw<HeaderData>(untrack(() => data));
+  $effect(() => {
+    current = data;
+  });
+  export function update(next: HeaderData) {
+    flushSync(() => {
+      current = next;
+    });
+  }
+
+  const sidebar = $derived(current.sidebar);
+  const t = $derived(current.t);
+  const contentUrl = $derived(current.contentUrl);
+  const switchTitle = $derived(t(current.blocked ? 'chat-host-switch-busy' : sidebar ? 'chat-host-switch-to-window' : 'chat-host-switch-to-sidebar'));
+  const newTitle = $derived(t(current.supportsHistory ? 'history-new-chat' : 'sidepane-clear-tooltip'));
   const entries = $derived.by(() => {
-    const { hasArticle, translationVisible } = $data;
+    const { hasArticle, translationVisible } = current;
     const kinds: WorkspaceKind[] = [];
     if (hasArticle || !sidebar) kinds.push('article');
     if (hasArticle && translationVisible) kinds.push('translation');
@@ -20,11 +31,41 @@
       label: t(kind === 'article' && !hasArticle ? 'workspace-no-article' : `workspace-${kind}`),
     }));
   });
+
   let tabs: HTMLElement;
-  $effect(() => {
-    if (entries.length) syncChatTabHighlight(tabs);
+  function positionHighlight() {
+    if (!tabs) return;
+    const active = tabs.querySelector<HTMLElement>(':scope > [data-active="true"]');
+    if (!active) {
+      tabs.dataset.highlightVisible = 'false';
+      return;
+    }
+    const container = tabs.getBoundingClientRect();
+    const target = active.getBoundingClientRect();
+    if (!container.width || !target.width) return;
+    tabs.style.setProperty('--zaibar-tab-x', `${target.left - container.left}px`);
+    tabs.style.setProperty('--zaibar-tab-width', `${target.width}px`);
+    tabs.style.setProperty('--zaibar-tab-height', `${target.height}px`);
+    tabs.dataset.highlightVisible = 'true';
+    if (tabs.dataset.highlightReady !== 'true') {
+      tabs.ownerDocument.defaultView?.requestAnimationFrame(() => {
+        if (tabs?.isConnected) tabs.dataset.highlightReady = 'true';
+      });
+    }
+  }
+  onMount(() => {
+    const ResizeObserverClass = tabs.ownerDocument.defaultView?.ResizeObserver;
+    if (!ResizeObserverClass) return;
+    const observer = new ResizeObserverClass(positionHighlight);
+    observer.observe(tabs);
+    return () => observer.disconnect();
   });
-  onDestroy(() => disposeChatTabHighlight(tabs));
+  $effect(() => {
+    void entries;
+    void current.active;
+    void current.preview;
+    positionHighlight();
+  });
 </script>
 
 {#snippet glyph(name: string)}
@@ -42,12 +83,12 @@
       class={sidebar ? 'zaibar-workspace-tab' : 'zaibar-window-tab'}
       disabled={tab.disabled}
       title={tab.label}
-      data-active={String($data.active === tab.kind)}
-      aria-pressed={$data.active === tab.kind}
-      onclick={() => $data.select(tab.kind)}
+      data-active={String(current.active === tab.kind)}
+      aria-pressed={current.active === tab.kind}
+      onclick={() => current.select(tab.kind)}
     >
       <span class={sidebar ? 'zaibar-workspace-tab-icon' : 'zaibar-window-tab-icon'}>
-        {#if tab.kind === 'article'}<img src={$data.contentUrl + 'icons/favicon.svg'} alt="" width="16" height="16" />
+        {#if tab.kind === 'article'}<img src={contentUrl + 'icons/favicon.svg'} alt="" width="16" height="16" />
         {:else}<Icon name={tab.kind === 'translation' ? 'Translate' : 'Agent'} />{/if}
       </span>
       <span class={sidebar ? 'zaibar-workspace-tab-label' : 'zaibar-window-tab-label'}>{tab.label}</span>
@@ -62,23 +103,23 @@
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
               e.stopPropagation();
-              $data.closeTranslation();
+              current.closeTranslation();
             }
           }}
           onclick={(e) => {
             e.stopPropagation();
-            $data.closeTranslation();
+            current.closeTranslation();
           }}>×</span
         >
       {/if}
     </button>
   {/each}
-  {#if $data.preview}
+  {#if current.preview}
     <button
       type="button"
       class={sidebar ? 'zaibar-workspace-tab' : 'zaibar-window-tab'}
-      data-active={String($data.active === 'preview')}
-      onclick={() => $data.select('preview')}>皮肤预览</button
+      data-active={String(current.active === 'preview')}
+      onclick={() => current.select('preview')}>皮肤预览</button
     >
   {/if}
 </div>
@@ -88,9 +129,9 @@
   id={sidebar ? 'zaibar-sidepane-history-button' : undefined}
   title={t('history-title')}
   aria-label={t('history-title')}
-  disabled={$data.actionsDisabled}
-  style:display={$data.supportsHistory ? '' : 'none'}
-  onclick={$data.history}>{@render glyph('chat-history')}</button
+  disabled={current.actionsDisabled}
+  style:display={current.supportsHistory ? '' : 'none'}
+  onclick={current.history}>{@render glyph('chat-history')}</button
 >
 <button
   type="button"
@@ -98,8 +139,8 @@
   id={sidebar ? 'zaibar-sidepane-new-chat-button' : undefined}
   title={newTitle}
   aria-label={newTitle}
-  disabled={$data.actionsDisabled}
-  onclick={$data.newChat}>{@render glyph($data.supportsHistory ? 'chat-new' : 'clear')}</button
+  disabled={current.actionsDisabled}
+  onclick={current.newChat}>{@render glyph(current.supportsHistory ? 'chat-new' : 'clear')}</button
 >
 <button
   type="button"
@@ -107,8 +148,8 @@
   id={sidebar ? 'zaibar-sidepane-host-switch-button' : undefined}
   title={switchTitle}
   aria-label={switchTitle}
-  disabled={$data.blocked}
-  onclick={$data.switchHost}>{@render glyph(sidebar ? 'chat-pop-out' : 'chat-dock-sidebar')}</button
+  disabled={current.blocked}
+  onclick={current.switchHost}>{@render glyph(sidebar ? 'chat-pop-out' : 'chat-dock-sidebar')}</button
 >
 
 <style>

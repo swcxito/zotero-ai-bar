@@ -5,7 +5,7 @@ import { assert } from 'chai';
 import { config } from '../../package.json';
 import { getChatUI, chatContentUrl } from '../../src/runtime/chatRuntime';
 import { clearChatMessages, disposeChatMessage, registerChatMessageList } from '../../src/ui/hosts/chat/messages';
-import { InputArea, type InputAreaAPI } from '../../src/ui/hosts/chat/inputArea';
+import { mountInputArea, type InputAreaHandle } from '../../src/ui/hosts/chat/inputArea';
 import { mountChatHistoryPanel } from '../../src/ui/hosts/chat/chatHistoryPanel';
 import { Session } from '../../src/modules/chatManager';
 import { createSkinPreview, onLLMStreamStartV2, onLLMStreamUpdateV2, onLLMStreamEndV2 } from '../../src/ui/hosts/chat/chatUI';
@@ -141,9 +141,11 @@ describe('Svelte chat views in isolated Zotero', function () {
 
     const doc = Zotero.getMainWindow().document;
     const id = 'image-strip-test';
-    const input = InputArea(doc, id);
-    doc.documentElement.append(input);
-    const draft = (input as any)._imagePreviewAPI;
+    const host = doc.createElement('div');
+    doc.documentElement.append(host);
+    const handle = mountInputArea(host, id, { register: false });
+    const input = handle.element;
+    const draft = handle.images;
     let preview: Window | undefined;
     try {
       for (let i = 0; i < 10; i++) draft.addImage(images[i % 2]);
@@ -180,8 +182,8 @@ describe('Svelte chat views in isolated Zotero', function () {
       assert.isTrue(preview!.closed);
     } finally {
       if (preview && !preview.closed) preview.close();
-      (input as any)._inputAreaAPI.dispose();
-      input.remove();
+      handle.dispose();
+      host.remove();
       addon.data.inputImages.delete(id);
       addon.chatManager.sessionsMap.delete(id);
     }
@@ -332,7 +334,7 @@ describe('Svelte chat views in isolated Zotero', function () {
     const oldMap = addon.data.sidePaneBodyMap;
     addon.data.sidePaneBodyMap ??= new Map();
     addon.data.sidePaneBodyMap.set(id, page);
-    let api: InputAreaAPI | undefined;
+    let api: InputAreaHandle | undefined;
     try {
       assert.strictEqual(ui, getChatUI(doc));
       if (!sidebar) assert.notStrictEqual(ui, getChatUI(main.document));
@@ -349,11 +351,9 @@ describe('Svelte chat views in isolated Zotero', function () {
       probe.remove();
       await wait();
       assert.isFalse(empty.hidden);
-      const input = InputArea(doc, id, { sessionKind: 'translation', resolveMessageContainer: () => messages });
       const inputTarget = sidebar ? workspace.inputHost.attachShadow({ mode: 'open' }) : workspace.inputHost;
-      inputTarget.append(input);
-      addon.data.sharedInputAreas.add(input);
-      api = (input as any)._inputAreaAPI;
+      api = mountInputArea(inputTarget, id, { sessionKind: 'translation', resolveMessageContainer: () => messages });
+      const input = api.element;
       const send = input.querySelector<HTMLButtonElement>('.input-send-btn')!;
       const abort = new win.AbortController();
       session.pending = {
@@ -366,14 +366,14 @@ describe('Svelte chat views in isolated Zotero', function () {
       session.sourceLabel = 'Attention Is All You Need';
       onLLMStreamStartV2(session);
       assert.equal(send.dataset.mode, 'stop');
-      api!.setContext({ sessionId: id + '-other', sessionKind: 'article', sourceTabId: 'other', allowScreenshot: false });
+      api.setContext({ sessionId: id + '-other', sessionKind: 'article', sourceTabId: 'other', allowScreenshot: false });
       assert.equal(send.dataset.mode, 'send');
       assert.isTrue(input.querySelector<HTMLButtonElement>('.input-screenshot-btn')!.disabled);
       const inputArea = input.querySelector<HTMLElement>('.input-area')!;
       const hintSlot = inputArea.querySelector<HTMLElement>('.selection-hint-slot')!;
       const closedRadius = win.getComputedStyle(inputArea).borderTopLeftRadius;
       const closedRect = inputArea.getBoundingClientRect();
-      (input as any)._selectionHintAPI.update('A selection', 'other');
+      api.updateSelectionHint('A selection', 'other');
       assert.equal(input.dataset.selectionHintVisible, 'true');
       const hintBar = inputArea.querySelector<HTMLElement>('.selection-hint-bar')!;
       assert.exists(hintBar, 'Selection hint bar lives inside .input-area so corners never snap');

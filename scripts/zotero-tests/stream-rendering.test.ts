@@ -1,5 +1,5 @@
 import { assert } from 'chai';
-import { InputArea } from '../../src/ui/hosts/chat/inputArea';
+import { mountInputArea, registerInputAreaController } from '../../src/ui/hosts/chat/inputArea';
 import { ChatBox, disposeChatMessage, createToolActivity } from '../../src/ui/hosts/chat/messages';
 import { normalizeTranslationResultCandidate } from '../../src/utils/translation';
 import { Session } from '../../src/modules/chatManager';
@@ -335,9 +335,8 @@ describe('API text streaming in isolated Zotero', function () {
 
   it('updates cumulative consumption while streaming and keeps reply usage separate', function () {
     const doc = pop.ownerDocument;
-    const input = InputArea(doc, session.id);
-    wrapper.appendChild(input);
-    addon.data.sharedInputAreas.add(input);
+    const handle = mountInputArea(wrapper, session.id);
+    const input = handle.element;
     const indicator = input.querySelector<HTMLElement>('.input-context-tokens')!;
     pop.remove();
     pop = ChatBox({ doc, response: 'streaming' });
@@ -361,7 +360,7 @@ describe('API text streaming in isolated Zotero', function () {
       assert.equal(session.lastUsage!.cumulative!.totalTokens, 570);
       assert.equal(contextTokenInfo(session.lastUsage, 1000).text, indicator.dataset.summary, 'Remounted inputs restore the session usage');
     } finally {
-      (input as any)._inputAreaAPI.dispose();
+      handle.dispose();
       addon.chatManager.sessionsMap.delete(session.id);
     }
   });
@@ -653,12 +652,16 @@ describe('API text streaming in isolated Zotero', function () {
   it('clears the thinking placeholder and restores input when stopped before any output', function () {
     assert.isOk(pop.querySelector('.zaibar-thinking-placeholder'));
     const states: boolean[] = [];
-    (wrapper as any)._inputAreaAPI = { setStreaming: (_id: string, streaming: boolean) => states.push(streaming) };
-    onLLMStreamEndV2(session, undefined, true);
-    assert.isNull(pop.querySelector('.zaibar-thinking-placeholder'));
-    assert.include(pop.textContent, getString('thinking-card-stopped'));
-    assert.deepEqual(states, [false]);
-    assert.isEmpty(session.pending);
+    const unregister = registerInputAreaController(wrapper, { setStreaming: (_id: string, streaming: boolean) => states.push(streaming) });
+    try {
+      onLLMStreamEndV2(session, undefined, true);
+      assert.isNull(pop.querySelector('.zaibar-thinking-placeholder'));
+      assert.include(pop.textContent, getString('thinking-card-stopped'));
+      assert.deepEqual(states, [false]);
+      assert.isEmpty(session.pending);
+    } finally {
+      unregister();
+    }
   });
 
   it('finishes a reasoning card on Stop and handles SDK abort events without saving a turn', async function () {

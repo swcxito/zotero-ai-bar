@@ -1,41 +1,40 @@
 <script lang="ts">
   import { flushSync, onMount, untrack } from 'svelte';
-  import type { Readable } from 'svelte/store';
   import type { ImageViewerData } from './contract';
   import { createImageNavigation } from '../../utils/imageNavigation';
-  const { data }: { data: Readable<ImageViewerData> } = $props();
-  const { images, startIndex, overlay, close, t } = untrack(() => $data);
+
+  const { images, startIndex, overlay = false, skin, close, t }: ImageViewerData = $props();
+  const initialImages = untrack(() => images);
+  const initialStart = untrack(() => startIndex);
+  let overlayEl = $state<HTMLElement>();
   let current = $state({ index: 0, counter: '', hasPrevious: false, hasNext: false });
   let info = $state('');
   const navigation = createImageNavigation(
-    images.length,
-    startIndex,
+    initialImages.length,
+    initialStart,
     (index, state) => {
       current = { index, ...state };
     },
-    close
+    () => close()
   );
+
+  export function element() {
+    return overlayEl;
+  }
+
+  function applySkin(node: HTMLElement) {
+    skin?.(node);
+  }
+
   onMount(() => {
-    const previous = overlay?.ownerDocument.activeElement;
-    if (overlay) {
-      overlay.style.cssText =
-        'position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.72);cursor:pointer;user-select:none;';
-      overlay.tabIndex = -1;
-      overlay.setAttribute('role', 'dialog');
-      overlay.setAttribute('aria-label', t('chat-image-preview'));
-      overlay.focus();
-    }
-    const target = overlay ?? document;
+    const previous = overlayEl?.ownerDocument.activeElement;
+    overlayEl?.focus();
+    const target = overlayEl ?? document;
     const key = (e: Event) => flushSync(() => navigation.key((e as KeyboardEvent).key));
-    const background = (e: MouseEvent) => {
-      if (e.target === overlay) close();
-    };
     target.addEventListener('keydown', key);
-    overlay?.addEventListener('click', background);
     return () => {
       target.removeEventListener('keydown', key);
-      overlay?.removeEventListener('click', background);
-      if (previous?.isConnected && overlay?.ownerDocument.activeElement === overlay) (previous as HTMLElement).focus?.();
+      if (previous?.isConnected && overlayEl?.ownerDocument.activeElement === overlayEl) (previous as HTMLElement).focus?.();
     };
   });
   async function copy() {
@@ -63,14 +62,27 @@
   </button>
 {/snippet}
 {#if overlay}
-  <img src={images[current.index]} alt={t('chat-image-preview')} class="overlay-image" />
-  {#if images.length > 1}
-    {@render arrow(true)}
-    {@render arrow(false)}
-    <div class="overlay-counter">
-      {current.counter}
-    </div>
-  {/if}
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events -->
+  <div
+    bind:this={overlayEl}
+    use:applySkin
+    class="zaibar-image-overlay"
+    tabindex="-1"
+    role="dialog"
+    aria-label={t('chat-image-preview')}
+    onclick={(e) => {
+      if (e.target === overlayEl) close();
+    }}
+  >
+    <img src={images[current.index]} alt={t('chat-image-preview')} class="overlay-image" />
+    {#if images.length > 1}
+      {@render arrow(true)}
+      {@render arrow(false)}
+      <div class="overlay-counter">
+        {current.counter}
+      </div>
+    {/if}
+  </div>
 {:else}
   <div id="toolbar">
     <button type="button" id="copy-btn" onclick={copy}>{t('chat-image-copy')}</button>
@@ -94,6 +106,18 @@
 {/if}
 
 <style>
+  .zaibar-image-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483647;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.72);
+    cursor: pointer;
+    user-select: none;
+  }
+
   #toolbar {
     background: var(--za-surface, #111827);
     color: var(--za-text, #f9fafb);

@@ -5,6 +5,7 @@ import { createZToolkit } from './utils/ztoolkit';
 import { UserPrompt } from './types';
 import type { CommonProviders, UserProviderConfigV2 } from './utils/providers';
 import { ChatManager } from './modules/chatManager';
+import type { RegisteredInputArea } from './ui/hosts/chat/inputArea';
 
 function resolveInitialTabID(): string {
   const initialTabID = Zotero.getMainWindow().Zotero_Tabs.selectedID;
@@ -44,6 +45,7 @@ class Addon {
     // One host-level input area per active chat host. Unlike message pages,
     // these are shared while switching article/translation/global sessions.
     sharedInputAreas: Set<HTMLElement>;
+    inputAreaControllers: Map<HTMLElement, RegisteredInputArea>;
     // Injected main-window side pane elements (splitter + pane + workspace).
     // Set by mainWindowSidePane.registerMainWindowSidePane, cleared on unregister.
     sidePaneElements?: { splitter: XULElement; pane: XULElement; workspace: { refresh: () => void; dispose: () => void } };
@@ -75,6 +77,7 @@ class Addon {
         inputImages: new Map<string, string[]>(),
         inputDraftTexts: new Map<string, string>(),
         sharedInputAreas: new Set<HTMLElement>(),
+        inputAreaControllers: new Map<HTMLElement, RegisteredInputArea>(),
         modelInfoAnchors: new Set<HTMLElement>(),
       };
       Services.console.logStringMessage('[zaibar-addon] data initialized');

@@ -66,11 +66,27 @@ export interface CaptureProps {
   capture: (rect: CaptureRect) => void;
 }
 export type WorkspaceMode = 'chat' | 'history' | 'preview';
+export interface WorkspaceHistoryEntry {
+  key: string;
+  props: HistoryProps;
+}
+export interface WorkspaceProps {
+  sidebar: boolean;
+  stylesheets?: readonly string[];
+  skin?: (node: HTMLElement) => void;
+  header?: HeaderData;
+  composer?: ComposerProps;
+  createPage?: (id: string) => SessionPageProps;
+}
 export interface WorkspaceView {
   header: HTMLElement;
   deck: HTMLElement;
   inputHost: HTMLElement;
   historyHost: HTMLElement;
+  composer: () => ComposerView | undefined;
+  pageView: (id: string) => SessionPageView | undefined;
+  setHeader: (data: HeaderData) => void;
+  setHistory: (entry: WorkspaceHistoryEntry | undefined) => void;
   select: (id: string) => HTMLElement;
   remove: (id: string) => void;
   show: (mode: WorkspaceMode, layout: () => void, done: () => void) => void;
@@ -111,7 +127,7 @@ export type ModalDialogProps =
       resolve: (index: number | undefined) => void;
     };
 export interface ChatUI {
-  workspace: (target: HTMLElement, sidebar: boolean) => WorkspaceView;
+  workspace: (target: HTMLElement, options: boolean | WorkspaceProps) => WorkspaceView;
   sessionPage: (target: HTMLElement | ShadowRoot, props: SessionPageProps) => SessionPageView;
   dialog: (target: HTMLElement, props: ModalDialogProps) => () => void;
   capture: (target: HTMLElement, props: CaptureProps) => () => void;
@@ -120,7 +136,7 @@ export interface ChatUI {
   codeHeader: (target: HTMLElement, props: CodeHeaderProps) => () => void;
   mountSkinPreview?: (target: HTMLElement, props: PreviewProps) => () => void;
   mountToolbar: (target: HTMLElement, props: ReaderToolbarProps) => { disable: () => void; destroy: () => void };
-  viewer: Render<ImageViewerData>;
+  viewer: (target: HTMLElement | ShadowRoot, props: ImageViewerData) => { element: () => HTMLElement | undefined; destroy: () => void };
 
   mountMenu?: (
     target: HTMLElement,
@@ -133,7 +149,7 @@ export interface ChatUI {
 
   mountHistory: MountHistory;
   mountMessage: (target: HTMLElement, props: MessageProps) => MessageView;
-  mountComposer: (target: HTMLElement, props: ComposerProps) => ComposerView;
+  mountComposer: (target: HTMLElement | ShadowRoot, props: ComposerProps) => ComposerView;
 }
 
 export interface ReplyUsage {
@@ -182,6 +198,7 @@ export interface MessageProps extends WindowServices {
 }
 
 export interface ComposerProps extends WindowServices {
+  initialSessionId: string;
   initialDraft: string;
   saveDraft: (text: string) => void;
   capture: () => void;
@@ -191,7 +208,8 @@ export interface ComposerProps extends WindowServices {
   preview: Pick<ImageStripData, 'remove' | 'open'>;
   usageLine: (usage: string) => string;
   model: ModelSelectorBridge;
-  root: HTMLElement;
+  skin?: (node: HTMLElement) => void;
+  userSelectNone?: boolean;
   maxImages: number;
   selectMode: (mode: ChatMode) => ChatMode;
   selectEffort: (effort: string) => void;
@@ -200,6 +218,7 @@ export interface ComposerProps extends WindowServices {
 
 export type ChatMode = 'normal' | 'full-text' | 'agent';
 export interface ComposerContext {
+  sessionId?: string;
   mode: ChatMode;
   adjustable: boolean;
   captureVisible: boolean;
@@ -210,6 +229,7 @@ export interface ComposerContext {
   efforts: string[];
 }
 export interface ComposerView {
+  element: () => HTMLElement;
   setHint: (text?: string, tab?: string) => void;
   setContext: (context: ComposerContext) => void;
   setImages: (images: string[]) => void;
@@ -305,7 +325,8 @@ export interface ImageStripData extends WindowServices {
 export interface ImageViewerData extends Pick<WindowServices, 't'> {
   images: string[];
   startIndex: number;
-  overlay?: HTMLElement;
+  overlay?: boolean;
+  skin?: (node: HTMLElement) => void;
   close: () => void;
 }
 

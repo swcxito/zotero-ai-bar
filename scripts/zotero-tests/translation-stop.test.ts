@@ -22,15 +22,16 @@ describe('translation cancellation in isolated Zotero', function () {
     states = [];
     wrapper = Zotero.getMainWindow().document.createElement('div');
     wrapper.dataset.sessionId = sessionId;
-    (wrapper as any)._inputAreaAPI = {
+    plugin.data.inputAreaControllers.set(wrapper, {
       setStreaming: (id: string, streaming: boolean) => {
         if (id === sessionId) states.push(streaming);
       },
-    };
+    });
     plugin.data.sharedInputAreas.add(wrapper);
   });
 
   afterEach(function () {
+    plugin.data.inputAreaControllers.delete(wrapper);
     plugin.data.sharedInputAreas.delete(wrapper);
     plugin.chatManager.sessionsMap.delete(sessionId);
     if (originalSeparateTab === undefined) Zotero.Prefs.clear(pref, true);

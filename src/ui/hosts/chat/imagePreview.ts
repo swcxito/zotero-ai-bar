@@ -32,22 +32,22 @@ export function createImageViewer(
   ownerDoc: Document
 ): { overlay: HTMLElement; close: () => void } {
   if (!('host' in parent)) ensureSkinStyles(ownerDoc);
-  const overlay = ownerDoc.createElement('div');
-  registerChatSkinRoot(overlay);
-  parent.appendChild(overlay);
+  let destroyed = false;
   const close = () => {
+    if (destroyed) return;
+    destroyed = true;
     view.destroy();
-    overlay.remove();
   };
-  let view: { destroy: () => void };
-  try {
-    view = getChatUI(ownerDoc).viewer(overlay, { images: [...images], startIndex, overlay, close, t: windowServices.t });
-  } catch (error) {
-    overlay.remove();
-    throw error;
-  }
+  const view = getChatUI(ownerDoc).viewer(parent, {
+    images: [...images],
+    startIndex,
+    overlay: true,
+    skin: registerChatSkinRoot,
+    close,
+    t: windowServices.t,
+  });
 
-  return { overlay, close };
+  return { overlay: view.element()!, close };
 }
 
 export function showChatImages(anchor: HTMLElement, images: string[], index: number, sourceTabId?: string) {
@@ -62,7 +62,12 @@ export function showChatImages(anchor: HTMLElement, images: string[], index: num
   return createImageViewer(images, index, doc.body || doc.documentElement, doc);
 }
 
-export function imageDraft(anchor: HTMLElement, sectionId: string, onChange: (images: string[]) => void, source: () => string | undefined) {
+export function imageDraft(
+  anchor: HTMLElement | (() => HTMLElement | undefined),
+  sectionId: string,
+  onChange: (images: string[]) => void,
+  source: () => string | undefined
+) {
   let viewer: ReturnType<typeof createImageViewer> | undefined;
   const read = () => addon.data.inputImages.get(sectionId) ?? [];
   const render = () => onChange([...read()]);
@@ -89,13 +94,14 @@ export function imageDraft(anchor: HTMLElement, sectionId: string, onChange: (im
     },
     open(index: number) {
       const images = read();
-      if (!images[index]) return;
-      if ('host' in anchor.getRootNode() && getPref('imagePreview.location') === 'window') {
+      const target = typeof anchor === 'function' ? anchor() : anchor;
+      if (!images[index] || !target) return;
+      if ('host' in target.getRootNode() && getPref('imagePreview.location') === 'window') {
         openCapturePreview(images, index);
         return;
       }
       close();
-      viewer = showChatImages(anchor, images, index, source() ?? addon.chatManager.currentTabID);
+      viewer = showChatImages(target, images, index, source() ?? addon.chatManager.currentTabID);
     },
     destroy: close,
   };

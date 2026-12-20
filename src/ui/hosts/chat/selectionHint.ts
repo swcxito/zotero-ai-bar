@@ -16,48 +16,16 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
+import { broadcastSelectionHint } from './inputArea';
+
 /**
- * Pushes the current reader text-selection state into every selection hint
- * bar (one per sidebar section, plus the standalone chat window). Called
- * whenever the reader selection is set, changed, or cleared.
- *
- * The hint bar itself lives inside InputArea; each instance exposes an
- * `update(text, tabId)` API on its wrapper element and decides whether the
- * selection belongs to its own tab.
+ * Push the current reader text-selection state into every registered composer.
+ * Each composer decides whether the selection belongs to its active tab.
  */
 export function refreshSelectionHints() {
   const text = addon.data.selection.text;
   const selectedTabId = (addon.data.selection.currentReader as any)?.tabID as string | undefined;
-
-  const applyTo = (root: { querySelector: (selectors: string) => Element | null } | null | undefined) => {
-    if (!root) return;
-    const wrapper = root.querySelector('.input-area-wrapper') as any;
-    const api = wrapper?._selectionHintAPI as { update?: (text?: string, tabId?: string) => void } | undefined;
-    api?.update?.(text, selectedTabId);
-  };
-
-  // Sidebar sections — one per reader tab.
-  const map = addon.data.sidePaneBodyMap;
-  if (map) {
-    for (const body of map.values()) {
-      applyTo(((body.querySelector('#ai-bar-chat-root') as HTMLElement | null)?.shadowRoot ?? body) as unknown as any);
-    }
-  }
-
-  for (const wrapper of addon.data.sharedInputAreas) {
-    const api = (wrapper as any)._selectionHintAPI as { update?: (text?: string, tabId?: string) => void } | undefined;
-    api?.update?.(text, selectedTabId);
-  }
-
-  // Standalone chat window (may not exist or may already be closed).
-  try {
-    const win = addon.chatManager.chatWindow;
-    if (win && !win.closed) {
-      applyTo(win.document);
-    }
-  } catch {
-    // Window reference is dead — nothing to update.
-  }
+  broadcastSelectionHint(text, selectedTabId);
 }
 
 /** Read live selection state at send time, before a popup polling tick can run. */
