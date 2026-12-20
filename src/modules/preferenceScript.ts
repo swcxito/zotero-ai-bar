@@ -17,39 +17,36 @@
  */
 
 import { config } from '../../package.json';
+import type { FluentMessageId } from '../../typings/i10n';
+import { getPreferencesUI } from '../runtime/preferencesRuntime';
+import type {
+  PromptPreviewData,
+  SkinOption,
+  SkinPickerData,
+  WebDavSyncAction,
+  WebDavSyncForm,
+  WebDavSyncStatus,
+  WebDavSyncView,
+} from '../ui/preferences/contract';
+import type { View } from '../ui/shared/contract';
+import { CHAT_FONT_SIZE_LEVELS, getChatFontSizeValue, normalizeChatFontSizeIndex, refreshChatFontSize } from '../utils/chatFontSize';
+import { CHAT_SKINS, type ChatSkin, normalizeChatSkin } from '../utils/chatSkin';
+import { getString } from '../utils/locale';
 import { getPref, setPref } from '../utils/prefs';
 import type { ProviderId } from '../utils/providers';
 import { saveV2Config } from '../utils/providers';
+import { isWindowAlive } from '../utils/window';
+import { setSeparateTranslationEnabled } from './chatWorkspace';
 import { openDialog } from './modelDialog';
 import { openPromptEditor } from './promptEditor';
-import { getLocaleID, getString } from '../utils/locale';
-import { setSeparateTranslationEnabled } from './chatWorkspace';
-import { CHAT_FONT_SIZE_LEVELS, getChatFontSizeValue, normalizeChatFontSizeIndex, refreshChatFontSize } from '../utils/chatFontSize';
-import { normalizeChatSkin } from '../utils/chatSkin';
 import { getWebDavPassword, setWebDavPassword } from './webdavCredentials';
 import { startWebDavAutoSync, syncWithWebDav, testWebDavConnection } from './webdavSync';
 
-export async function registerPrefsScripts(_window: Window) {
-  if (!addon.data.prefs) {
-    addon.data.prefs = {
-      window: _window,
-      columns: [],
-      rows: [],
-    };
-  } else {
-    addon.data.prefs.window = _window;
-  }
-  await updatePrefsUI();
-  const passwordInput = _window.document.querySelector(makeId('sync-password')) as HTMLInputElement | null;
-  if (passwordInput) {
-    try {
-      passwordInput.value = await getWebDavPassword();
-    } catch (error) {
-      ztoolkit.log('[webdavSync] Could not load saved password:', error);
-    }
-  }
-  bindPrefEvents();
-}
+const THINKING_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh'] as const;
+const DEFAULT_WEBDAV_URL = 'https://dav.jianguoyun.com/dav/';
+const DEFAULT_REMOTE_FOLDER = 'zotero-ai-bar';
+
+const activeSessions = new Map<Window, () => void>();
 
 function makeId(id: string): string {
   return `#${config.addonRef}-${id}`;
@@ -96,185 +93,168 @@ function setActiveFromCompositeKey(value: string) {
   }
 }
 
-function setInitialSelectorValue(selector: HTMLSelectElement, doc: Document) {
+function setInitialSelectorValue(selector: HTMLSelectElement) {
   const active = addon.data.userProviderConfigV2?.active;
   if (active) {
     selector.value = `${active.providerId}::${active.modelId}`;
   }
 }
 
-const THINKING_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh'] as const;
+function skinLabel(skin: ChatSkin): string {
+  return getString(`pref-chat-skin-${skin}` as FluentMessageId);
+}
 
-async function updatePrefsUI() {
-  const doc = addon.data.prefs?.window.document;
-  if (!doc) return;
-  let refreshTranslationModelState: (() => void) | undefined;
+function readWebDavForm(): WebDavSyncForm {
+  return {
+    webdavUrl: String(getPref('sync.webdavUrl' as any) ?? DEFAULT_WEBDAV_URL),
+    username: String(getPref('sync.username' as any) ?? ''),
+    remoteFolder: String(getPref('sync.remoteFolder' as any) ?? DEFAULT_REMOTE_FOLDER),
+    password: '',
+    autoSync: Boolean(getPref('sync.autoSync' as any) ?? false),
+    includeApiKeys: Boolean(getPref('sync.includeApiKeys' as any) ?? false),
+  };
+}
 
-  // Model selector
-  const modelSelector = doc.querySelector(makeId('model-selector')) as HTMLSelectElement;
-  populateSelectorFromV2(modelSelector, doc);
-  setInitialSelectorValue(modelSelector, doc);
-  modelSelector.addEventListener('change', () => {
-    setActiveFromCompositeKey(modelSelector.value);
-  });
-
-  const modelEditButton = doc.querySelector(makeId('model-edit-button')) as HTMLButtonElement;
-  if (modelEditButton) {
-    modelEditButton.addEventListener('click', () => {
-      openDialog(() => {
-        // Dialog has already updated addon.data.userProviderConfigV2 in memory
-        populateSelectorFromV2(modelSelector, doc);
-        setInitialSelectorValue(modelSelector, doc);
-        if (translateModelSelector) {
-          populateSelectorFromV2(translateModelSelector, doc, true);
-          translateModelSelector.value = getPref('translate.modelId');
-          refreshTranslationModelState?.();
-        }
-      });
-    });
-  }
-
-  const temperatureInput = doc.querySelector(makeId('temperature-input')) as HTMLInputElement;
-  const temperatureLabel = doc.querySelector(makeId('temperature-value')) as HTMLElement;
-  if (temperatureInput && temperatureLabel) {
-    bindInputToLabel(temperatureInput, temperatureLabel, getPref('llm.temperature100'), 0.01);
-  }
-
-  const temperatureCheckbox = doc.querySelector(makeId('temperature-enabled')) as HTMLInputElement;
-  if (temperatureCheckbox && temperatureInput) {
-    const syncTemperatureDisabled = () => {
-      temperatureInput.disabled = !temperatureCheckbox.checked;
-      if (temperatureLabel) {
-        temperatureLabel.style.opacity = temperatureCheckbox.checked ? '1' : '0.5';
-      }
+function readInitialSyncStatus(): WebDavSyncStatus {
+  const lastSyncRaw = String(getPref('sync.lastSyncAt' as any) || '');
+  const lastSyncTs = Number(lastSyncRaw);
+  if (Number.isFinite(lastSyncTs) && lastSyncTs > 0) {
+    return {
+      text: getString('pref-sync-status-last', {
+        args: { time: new Date(lastSyncTs).toLocaleString() },
+      }),
+      isError: false,
     };
-    temperatureCheckbox.addEventListener('change', syncTemperatureDisabled);
-    syncTemperatureDisabled();
   }
+  return { text: getString('pref-sync-status-idle'), isError: false };
+}
 
-  const maxTokensCheckbox = doc.querySelector(makeId('max-tokens-enabled')) as HTMLInputElement;
-  const maxTokensInput = doc.querySelector(makeId('max-tokens-input')) as HTMLInputElement;
-  if (maxTokensCheckbox && maxTokensInput) {
-    maxTokensCheckbox.checked = !!getPref('llm.maxTokensEnabled');
-    maxTokensInput.value = String(getPref('llm.maxTokens'));
-    const syncMaxTokensDisabled = () => {
-      maxTokensInput.disabled = !maxTokensCheckbox.checked;
-      setPref('llm.maxTokensEnabled', maxTokensCheckbox.checked);
-    };
-    maxTokensCheckbox.addEventListener('change', syncMaxTokensDisabled);
-    maxTokensInput.addEventListener('change', () => {
-      const value = Number(maxTokensInput.value);
-      if (Number.isFinite(value)) setPref('llm.maxTokens', value);
-    });
-    syncMaxTokensDisabled();
+function disposePrefsWindow(win: Window) {
+  const dispose = activeSessions.get(win);
+  if (!dispose) return;
+  activeSessions.delete(win);
+  dispose();
+}
+
+export function disposePrefsScripts() {
+  for (const win of Array.from(activeSessions.keys())) {
+    disposePrefsWindow(win);
   }
+  addon.data.prefs = undefined;
+}
 
-  const thinkingInput = doc.querySelector(makeId('default-thinking-effort')) as HTMLInputElement;
-  const thinkingValue = doc.querySelector(makeId('default-thinking-effort-value')) as HTMLElement;
-  if (thinkingInput && thinkingValue) {
-    const storedEffort = getPref('chat.thinkingEffort');
-    const storedIndex = THINKING_EFFORTS.indexOf(storedEffort as (typeof THINKING_EFFORTS)[number]);
-    thinkingInput.value = String(storedIndex >= 0 ? storedIndex : 0);
-    const syncThinkingEffort = (persist: boolean) => {
-      const effort = THINKING_EFFORTS[Number(thinkingInput.value)] ?? 'none';
-      thinkingValue.textContent = getString(`thinking-effort-${effort}`);
-      if (persist) setPref('chat.thinkingEffort', effort);
-    };
-    thinkingInput.addEventListener('input', () => syncThinkingEffort(true));
-    syncThinkingEffort(false);
-  }
+export async function registerPrefsScripts(_window: Window) {
+  disposePrefsWindow(_window);
+  addon.data.prefs = { window: _window };
 
-  const chatFontSizeInput = doc.querySelector(makeId('chat-font-size')) as HTMLInputElement;
-  const chatFontSizeValue = doc.querySelector(makeId('chat-font-size-value')) as HTMLElement;
-  if (chatFontSizeInput && chatFontSizeValue) {
-    const syncChatFontSize = (persist: boolean) => {
-      const index = normalizeChatFontSizeIndex(chatFontSizeInput.value);
-      chatFontSizeInput.value = String(index);
-      chatFontSizeValue.textContent = getChatFontSizeValue(index);
-      if (persist) {
-        setPref('chat.fontSize', index);
-        refreshChatFontSize();
-      }
-    };
-    chatFontSizeInput.min = '0';
-    chatFontSizeInput.max = String(CHAT_FONT_SIZE_LEVELS.length - 1);
-    chatFontSizeInput.step = '1';
-    chatFontSizeInput.value = String(normalizeChatFontSizeIndex(getPref('chat.fontSize')));
-    chatFontSizeInput.addEventListener('input', () => syncChatFontSize(true));
-    syncChatFontSize(false);
-  }
+  const doc = _window.document;
+  let disposed = false;
+  const cleanups: Array<() => void> = [];
+  const on = (target: EventTarget | null | undefined, type: string, listener: EventListener) => {
+    if (!target) return;
+    target.addEventListener(type, listener);
+    cleanups.push(() => target.removeEventListener(type, listener));
+  };
 
-  const chatSkinInputs = Array.from(doc.querySelectorAll<HTMLInputElement>(`${makeId('chat-skin')} input[type="radio"]`));
-  if (chatSkinInputs.length) {
-    const syncChatSkinOptions = () => {
-      const selected = normalizeChatSkin(getPref('chat.skin'));
-      for (const input of chatSkinInputs) {
-        const active = input.value === selected;
-        input.checked = active;
-        (input.closest('.zaibar-skin-choice') as HTMLElement).dataset.selected = String(active);
-      }
-    };
-    for (const input of chatSkinInputs) {
-      input.addEventListener('change', () => {
-        if (!input.checked) return;
-        setPref('chat.skin', normalizeChatSkin(input.value));
-        syncChatSkinOptions();
-      });
+  // Native XML controls
+  const modelSelector = doc.querySelector(makeId('model-selector')) as HTMLSelectElement | null;
+  const modelEditButton = doc.querySelector(makeId('model-edit-button')) as HTMLButtonElement | null;
+  const temperatureInput = doc.querySelector(makeId('temperature-input')) as HTMLInputElement | null;
+  const temperatureLabel = doc.querySelector(makeId('temperature-value')) as HTMLElement | null;
+  const temperatureCheckbox = doc.querySelector(makeId('temperature-enabled')) as HTMLInputElement | null;
+  const maxTokensCheckbox = doc.querySelector(makeId('max-tokens-enabled')) as HTMLInputElement | null;
+  const maxTokensInput = doc.querySelector(makeId('max-tokens-input')) as HTMLInputElement | null;
+  const thinkingInput = doc.querySelector(makeId('default-thinking-effort')) as HTMLInputElement | null;
+  const thinkingValue = doc.querySelector(makeId('default-thinking-effort-value')) as HTMLElement | null;
+  const chatFontSizeInput = doc.querySelector(makeId('chat-font-size')) as HTMLInputElement | null;
+  const chatFontSizeValue = doc.querySelector(makeId('chat-font-size-value')) as HTMLElement | null;
+  const translateModelSelector = doc.querySelector(makeId('translate-model-selector')) as HTMLSelectElement | null;
+  const useTranslateModelCheckbox = doc.querySelector(makeId('use-translate-model')) as XUL.Checkbox | null;
+  const useTranslateModelForWordsCheckbox = doc.querySelector(makeId('use-translate-model-for-words')) as XUL.Checkbox | null;
+  const targetLangSelector = doc.querySelector(makeId('translate-target-language')) as HTMLSelectElement | null;
+  const promptEditButton = doc.querySelector(makeId('prompt-edit-button')) as HTMLElement | null;
+  const separateTranslation = doc.querySelector(makeId('separate-translation-tab')) as HTMLInputElement | null;
+
+  const syncTranslationModelState = (persist: boolean) => {
+    if (!useTranslateModelCheckbox || !translateModelSelector) return;
+    let useAlternative = !!useTranslateModelCheckbox.checked;
+    const hasAlternativeModels = translateModelSelector.options.length > 1;
+    if (useAlternative && !hasAlternativeModels) {
+      useAlternative = false;
+      useTranslateModelCheckbox.checked = false;
+      persist = true;
     }
-    syncChatSkinOptions();
-  }
-
-  const translateModelSelector = doc.querySelector(makeId('translate-model-selector')) as HTMLSelectElement;
-  if (translateModelSelector) {
-    populateSelectorFromV2(translateModelSelector, doc, true);
-    translateModelSelector.value = getPref('translate.modelId');
-    translateModelSelector.addEventListener('change', () => {
+    useTranslateModelCheckbox.disabled = !hasAlternativeModels;
+    translateModelSelector.disabled = !useAlternative;
+    if (useTranslateModelForWordsCheckbox) useTranslateModelForWordsCheckbox.disabled = !useAlternative;
+    if (useAlternative && !translateModelSelector.value && translateModelSelector.options.length > 1) {
+      translateModelSelector.selectedIndex = 1;
       setPref('translate.modelId', translateModelSelector.value);
-    });
-  }
+    }
+    if (persist) setPref('translate.useAlternativeModel', useAlternative);
+  };
 
-  const useTranslateModelCheckbox = doc.querySelector(makeId('use-translate-model')) as XUL.Checkbox;
-  const useTranslateModelForWordsCheckbox = doc.querySelector(makeId('use-translate-model-for-words')) as XUL.Checkbox;
-  doc.defaultView?.addEventListener('focus', () => {
-    populateSelectorFromV2(modelSelector, doc);
-    setInitialSelectorValue(modelSelector, doc);
+  const refreshModelSelectors = () => {
+    if (disposed || !isWindowAlive(_window)) return;
+    if (modelSelector) {
+      populateSelectorFromV2(modelSelector, doc);
+      setInitialSelectorValue(modelSelector);
+    }
     if (translateModelSelector) {
       populateSelectorFromV2(translateModelSelector, doc, true);
       translateModelSelector.value = getPref('translate.modelId');
+      if (useTranslateModelCheckbox) {
+        useTranslateModelCheckbox.checked = !!getPref('translate.useAlternativeModel');
+        syncTranslationModelState(false);
+      }
     }
-  });
-  if (useTranslateModelCheckbox && translateModelSelector) {
-    const syncTranslationModelState = (persist: boolean) => {
-      let useAlternative = !!useTranslateModelCheckbox.checked;
-      const hasAlternativeModels = translateModelSelector.options.length > 1;
-      if (useAlternative && !hasAlternativeModels) {
-        useAlternative = false;
-        useTranslateModelCheckbox.checked = false;
-        persist = true;
-      }
-      useTranslateModelCheckbox.disabled = !hasAlternativeModels;
-      translateModelSelector.disabled = !useAlternative;
-      if (useTranslateModelForWordsCheckbox) useTranslateModelForWordsCheckbox.disabled = !useAlternative;
-      if (useAlternative && !translateModelSelector.value && translateModelSelector.options.length > 1) {
-        translateModelSelector.selectedIndex = 1;
-        setPref('translate.modelId', translateModelSelector.value);
-      }
-      if (persist) setPref('translate.useAlternativeModel', useAlternative);
-    };
-    refreshTranslationModelState = () => {
-      useTranslateModelCheckbox.checked = !!getPref('translate.useAlternativeModel');
-      syncTranslationModelState(false);
-    };
-    useTranslateModelCheckbox.addEventListener('command', () => syncTranslationModelState(true));
-    useTranslateModelCheckbox.addEventListener('change', () => syncTranslationModelState(true));
-    refreshTranslationModelState();
-  }
+  };
 
-  // Populate target language selector from Zotero.Styles.locales
-  const targetLangSelector = doc.querySelector(makeId('translate-target-language')) as HTMLSelectElement;
-  if (targetLangSelector) {
-    const currentValue = targetLangSelector.value;
-    // Remove all dynamically-added options except the first ("Follow Zotero Language")
+  const syncTemperatureControls = () => {
+    if (temperatureInput && temperatureLabel) {
+      const value = Number(getPref('llm.temperature100'));
+      temperatureInput.value = String(value);
+      temperatureLabel.textContent = (value * 0.01).toFixed(2);
+    }
+    if (temperatureCheckbox && temperatureInput) {
+      const enabled = !!getPref('llm.temperatureEnabled');
+      temperatureCheckbox.checked = enabled;
+      temperatureInput.disabled = !enabled;
+      if (temperatureLabel) temperatureLabel.style.opacity = enabled ? '1' : '0.5';
+    }
+  };
+
+  const syncMaxTokensControls = () => {
+    if (!maxTokensCheckbox || !maxTokensInput) return;
+    const enabled = !!getPref('llm.maxTokensEnabled');
+    maxTokensCheckbox.checked = enabled;
+    maxTokensInput.value = String(getPref('llm.maxTokens'));
+    maxTokensInput.disabled = !enabled;
+  };
+
+  const syncThinkingControls = () => {
+    if (!thinkingInput || !thinkingValue) return;
+    const storedEffort = getPref('chat.thinkingEffort');
+    const storedIndex = THINKING_EFFORTS.indexOf(storedEffort as (typeof THINKING_EFFORTS)[number]);
+    const index = storedIndex >= 0 ? storedIndex : 0;
+    const effort = THINKING_EFFORTS[index] ?? 'none';
+    thinkingInput.value = String(index);
+    thinkingValue.textContent = getString(`thinking-effort-${effort}`);
+  };
+
+  const syncFontSizeControls = () => {
+    if (!chatFontSizeInput || !chatFontSizeValue) return;
+    chatFontSizeInput.min = '0';
+    chatFontSizeInput.max = String(CHAT_FONT_SIZE_LEVELS.length - 1);
+    chatFontSizeInput.step = '1';
+    const index = normalizeChatFontSizeIndex(getPref('chat.fontSize'));
+    chatFontSizeInput.value = String(index);
+    chatFontSizeValue.textContent = getChatFontSizeValue(index);
+  };
+
+  const populateTargetLanguages = async () => {
+    if (!targetLangSelector) return;
+    const savedValue = getPref('translate.targetLanguage') || targetLangSelector.value;
     while (targetLangSelector.options.length > 1) {
       targetLangSelector.remove(1);
     }
@@ -285,6 +265,7 @@ async function updatePrefsUI() {
         await Zotero.Styles.init();
         ztoolkit.log('[updatePrefsUI] Zotero.Styles.init() completed');
       }
+      if (disposed || !isWindowAlive(_window)) return;
       const locales = Zotero.Styles.locales as Record<string, string>;
       ztoolkit.log('[updatePrefsUI] Zotero.Styles.locales keys count:', Object.keys(locales).length);
       const zoteroLocale = Zotero.locale || 'en-US';
@@ -295,7 +276,6 @@ async function updatePrefsUI() {
         opt.textContent = locales[code];
         targetLangSelector.appendChild(opt);
       }
-      // Move current Zotero locale to second position (right after "Follow Zotero Language")
       const zoteroOpt =
         Array.from(targetLangSelector.options).find((opt) => opt.value === zoteroLocale) ??
         Array.from(targetLangSelector.options).find((opt) => opt.value === zoteroLocale.split('-')[0]);
@@ -305,204 +285,243 @@ async function updatePrefsUI() {
     } catch (e) {
       ztoolkit.log('[updatePrefsUI] Failed to populate target languages:', e);
     }
-    targetLangSelector.value = currentValue;
-  }
-
-  renderPromptPreview();
-  const promptEditButton = doc.querySelector(makeId('prompt-edit-button'));
-  if (promptEditButton) {
-    promptEditButton.addEventListener('click', () => {
-      openPromptEditor(() => renderPromptPreview());
-    });
-  }
-}
-
-function bindPrefEvents() {
-  const doc = addon.data.prefs?.window.document;
-  if (!doc) return;
-  const separateTranslation = doc.querySelector(makeId('separate-translation-tab')) as HTMLInputElement | null;
-  if (separateTranslation) {
-    const syncSeparateTranslation = () => {
-      setSeparateTranslationEnabled(!!separateTranslation.checked);
-    };
-    separateTranslation.addEventListener('change', syncSeparateTranslation);
-    separateTranslation.addEventListener('command', syncSeparateTranslation);
-  }
-
-  const webdavUrlInput = doc.querySelector(makeId('sync-webdav-url')) as HTMLInputElement | null;
-  const usernameInput = doc.querySelector(makeId('sync-username')) as HTMLInputElement | null;
-  const passwordInput = doc.querySelector(makeId('sync-password')) as HTMLInputElement | null;
-  const remoteFolderInput = doc.querySelector(makeId('sync-remote-folder')) as HTMLInputElement | null;
-  const autoSyncCheckbox = doc.querySelector(makeId('sync-auto')) as HTMLInputElement | null;
-  const includeKeysCheckbox = doc.querySelector(makeId('sync-include-keys')) as HTMLInputElement | null;
-  const statusEl = doc.querySelector(makeId('sync-status')) as HTMLElement | null;
-  const testBtn = doc.querySelector(makeId('sync-test-btn')) as HTMLButtonElement | null;
-  const syncNowBtn = doc.querySelector(makeId('sync-now-btn')) as HTMLButtonElement | null;
-  const pushBtn = doc.querySelector(makeId('sync-push-btn')) as HTMLButtonElement | null;
-  const pullBtn = doc.querySelector(makeId('sync-pull-btn')) as HTMLButtonElement | null;
-
-  const setStatusText = (text: string, isError = false) => {
-    if (!statusEl) return;
-    statusEl.removeAttribute('data-l10n-id');
-    statusEl.textContent = text;
-    statusEl.style.color = isError ? '#dc2626' : '';
+    if (!disposed && isWindowAlive(_window)) {
+      targetLangSelector.value = savedValue;
+    }
   };
 
-  passwordInput?.addEventListener('change', async () => {
-    try {
-      await setWebDavPassword(passwordInput.value);
-      startWebDavAutoSync();
-    } catch (error: any) {
-      setStatusText(error?.message || String(error), true);
-    }
+  // Svelte custom widgets
+  const ui = getPreferencesUI(doc);
+  const skinOptions: SkinOption[] = CHAT_SKINS.map((id) => ({ id, label: skinLabel(id) }));
+
+  let skinPickerView: View<SkinPickerData> | undefined;
+  const readSkinData = (): SkinPickerData => ({
+    id: `${config.addonRef}-chat-skin`,
+    labelledBy: `${config.addonRef}-chat-skin-label`,
+    name: `${config.addonRef}-chat-skin`,
+    selected: normalizeChatSkin(getPref('chat.skin')),
+    options: skinOptions,
+    select(skin) {
+      setPref('chat.skin', normalizeChatSkin(skin));
+      refreshSkinPicker();
+    },
   });
-
-  const lastSyncRaw = String(getPref('sync.lastSyncAt' as any) || '');
-  const lastSyncTs = Number(lastSyncRaw);
-  if (statusEl && Number.isFinite(lastSyncTs) && lastSyncTs > 0) {
-    setStatusText(
-      getString('pref-sync-status-last' as any, {
-        args: { time: new Date(lastSyncTs).toLocaleString() },
-      })
-    );
+  const refreshSkinPicker = () => {
+    if (!disposed && isWindowAlive(_window)) skinPickerView?.update(readSkinData());
+  };
+  const skinHost = doc.querySelector(makeId('chat-skin-host')) as HTMLElement | null;
+  if (skinHost) {
+    skinHost.replaceChildren();
+    skinPickerView = ui.skinPicker(skinHost, readSkinData());
+    cleanups.push(() => {
+      skinPickerView?.destroy();
+      skinPickerView = undefined;
+    });
+    const skinObserver = Zotero.Prefs.registerObserver(`${config.prefsPrefix}.chat.skin`, refreshSkinPicker, true);
+    cleanups.push(() => Zotero.Prefs.unregisterObserver(skinObserver));
   }
 
-  const readCurrentSyncOverrides = async () => {
-    const webdavUrl = webdavUrlInput?.value.trim() || (getPref('sync.webdavUrl' as any) as string) || 'https://dav.jianguoyun.com/dav/';
-    const username = usernameInput?.value.trim() ?? (getPref('sync.username' as any) as string) ?? '';
-    const password = passwordInput?.value ?? (getPref('sync.password' as any) as string) ?? '';
-    const remoteFolder = remoteFolderInput?.value.trim() || (getPref('sync.remoteFolder' as any) as string) || 'zotero-ai-bar';
-    const includeApiKeys = includeKeysCheckbox ? !!includeKeysCheckbox.checked : Boolean(getPref('sync.includeApiKeys' as any) ?? false);
-    setPref('sync.webdavUrl' as any, webdavUrl);
-    setPref('sync.username' as any, username);
-    await setWebDavPassword(password);
-    setPref('sync.remoteFolder' as any, remoteFolder);
-    setPref('sync.includeApiKeys' as any, includeApiKeys);
-    return { webdavUrl, username, password, remoteFolder, includeApiKeys };
+  let promptPreviewView: View<PromptPreviewData> | undefined;
+  const readPromptPreviewData = (): PromptPreviewData => ({
+    items: (addon.data.userPrompts ?? []).map((prompt, index) => ({
+      id: prompt.id || String(index),
+      name: prompt.name,
+      description: prompt.description || '',
+    })),
+    nameLabel: getString('pref-prompteditor-name-label'),
+    descriptionLabel: getString('pref-prompteditor-description-label'),
+    emptyText: getString('pref-no-custom-prompts'),
+  });
+  const refreshPromptPreview = () => {
+    if (!disposed && isWindowAlive(_window)) promptPreviewView?.update(readPromptPreviewData());
   };
-
-  if (autoSyncCheckbox) {
-    const onAutoSyncChange = () => {
-      setPref('sync.autoSync' as any, !!autoSyncCheckbox.checked);
-      startWebDavAutoSync();
-    };
-    autoSyncCheckbox.addEventListener('change', onAutoSyncChange);
-    autoSyncCheckbox.addEventListener('command', onAutoSyncChange);
-  }
-
-  const setButtonsDisabled = (disabled: boolean) => {
-    for (const btn of [testBtn, syncNowBtn, pushBtn, pullBtn]) {
-      if (btn) btn.disabled = disabled;
-    }
-  };
-
-  if (testBtn) {
-    testBtn.addEventListener('click', async () => {
-      setButtonsDisabled(true);
-      setStatusText(getString('pref-sync-status-testing' as any));
-      try {
-        await testWebDavConnection(await readCurrentSyncOverrides());
-        setStatusText(getString('pref-sync-status-test-ok' as any));
-        startWebDavAutoSync();
-      } catch (err: any) {
-        setStatusText(err?.message || String(err), true);
-      } finally {
-        setButtonsDisabled(false);
-      }
+  const promptContainer = doc.querySelector(makeId('prompt-table-container')) as HTMLElement | null;
+  if (promptContainer) {
+    promptContainer.replaceChildren();
+    promptPreviewView = ui.promptPreview(promptContainer, readPromptPreviewData());
+    cleanups.push(() => {
+      promptPreviewView?.destroy();
+      promptPreviewView = undefined;
     });
   }
 
-  const bindSyncButton = (btn: HTMLButtonElement | null, mode: 'sync' | 'push' | 'pull') => {
-    if (!btn) return;
-    btn.addEventListener('click', async () => {
-      setButtonsDisabled(true);
-      setStatusText(getString('pref-sync-status-syncing' as any));
-      try {
-        const result = await syncWithWebDav(mode, await readCurrentSyncOverrides());
-        if (mode === 'push') {
-          setStatusText(getString('pref-sync-status-pushed' as any));
-        } else {
-          setStatusText(
-            getString('pref-sync-status-ok' as any, {
-              args: {
-                imported: result.imported,
-                updated: result.updated,
-                deleted: result.deleted,
-              },
-            })
-          );
+  const refreshAllControls = async () => {
+    if (disposed || !isWindowAlive(_window)) return;
+    refreshModelSelectors();
+    syncTemperatureControls();
+    syncMaxTokensControls();
+    syncThinkingControls();
+    syncFontSizeControls();
+    refreshSkinPicker();
+    refreshPromptPreview();
+    await populateTargetLanguages();
+  };
+
+  let webDavSyncView: WebDavSyncView | undefined;
+  const syncHost = doc.querySelector(makeId('sync-panel')) as HTMLElement | null;
+  if (syncHost) {
+    syncHost.replaceChildren();
+    const commitSyncOverrides = async (form: WebDavSyncForm) => {
+      const webdavUrl = form.webdavUrl.trim() || (getPref('sync.webdavUrl' as any) as string) || DEFAULT_WEBDAV_URL;
+      const username = form.username.trim();
+      const password = form.password;
+      const remoteFolder = form.remoteFolder.trim() || (getPref('sync.remoteFolder' as any) as string) || DEFAULT_REMOTE_FOLDER;
+      const includeApiKeys = Boolean(form.includeApiKeys);
+      setPref('sync.webdavUrl' as any, webdavUrl);
+      setPref('sync.username' as any, username);
+      await setWebDavPassword(password);
+      setPref('sync.remoteFolder' as any, remoteFolder);
+      setPref('sync.includeApiKeys' as any, includeApiKeys);
+      return { webdavUrl, username, password, remoteFolder, includeApiKeys };
+    };
+    webDavSyncView = ui.webDavSync(syncHost, {
+      prefix: config.addonRef,
+      initial: readWebDavForm(),
+      initialStatus: readInitialSyncStatus(),
+      labels: {
+        webdavUrl: getString('pref-sync-webdav-url'),
+        username: getString('pref-sync-username'),
+        remoteFolder: getString('pref-sync-remote-folder'),
+        password: getString('pref-sync-password'),
+        autoSync: getString('pref-sync-auto-sync', 'label'),
+        includeApiKeys: getString('pref-sync-include-api-keys', 'label'),
+        testConnection: getString('pref-sync-test-connection'),
+        syncNow: getString('pref-sync-now'),
+        push: getString('pref-sync-push'),
+        pull: getString('pref-sync-pull'),
+      },
+      async loadPassword() {
+        try {
+          return await getWebDavPassword();
+        } catch (error) {
+          ztoolkit.log('[webdavSync] Could not load saved password:', error);
+          return '';
         }
-        await updatePrefsUI();
+      },
+      saveField(key, value) {
+        if (key === 'webdavUrl') setPref('sync.webdavUrl' as any, value);
+        else if (key === 'username') setPref('sync.username' as any, value);
+        else if (key === 'remoteFolder') setPref('sync.remoteFolder' as any, value);
+        else if (key === 'includeApiKeys') setPref('sync.includeApiKeys' as any, value);
+        else if (key === 'autoSync') {
+          setPref('sync.autoSync' as any, value);
+          startWebDavAutoSync();
+        }
+      },
+      async savePassword(password) {
+        await setWebDavPassword(password);
         startWebDavAutoSync();
-      } catch (err: any) {
-        setStatusText(err?.message || String(err), true);
-      } finally {
-        setButtonsDisabled(false);
-      }
+      },
+      pendingStatus(action: WebDavSyncAction) {
+        return getString(action === 'test' ? 'pref-sync-status-testing' : 'pref-sync-status-syncing');
+      },
+      async runAction(action: WebDavSyncAction, form: WebDavSyncForm) {
+        const overrides = await commitSyncOverrides(form);
+        if (action === 'test') {
+          await testWebDavConnection(overrides);
+          startWebDavAutoSync();
+          return { status: getString('pref-sync-status-test-ok'), form: overrides };
+        }
+        const result = await syncWithWebDav(action, overrides);
+        await refreshAllControls();
+        startWebDavAutoSync();
+        const status =
+          action === 'push'
+            ? getString('pref-sync-status-pushed')
+            : getString('pref-sync-status-ok', {
+                args: {
+                  imported: result.imported,
+                  updated: result.updated,
+                  deleted: result.deleted,
+                },
+              });
+        return { status, form: overrides };
+      },
     });
-  };
+    cleanups.push(() => {
+      webDavSyncView?.destroy();
+      webDavSyncView = undefined;
+    });
+  }
 
-  bindSyncButton(syncNowBtn, 'sync');
-  bindSyncButton(pushBtn, 'push');
-  bindSyncButton(pullBtn, 'pull');
-}
-
-function bindInputToLabel(input: HTMLInputElement, label: HTMLElement, initValue: number, scale: number = 1) {
-  input.addEventListener('input', () => {
-    label.textContent = (Number(input.value) * scale).toFixed(2);
+  // Bind one-time listeners on untouched native XML controls
+  on(modelSelector, 'change', () => {
+    if (modelSelector) setActiveFromCompositeKey(modelSelector.value);
   });
-  label.textContent = (initValue * scale).toFixed(2);
-}
+  on(modelEditButton, 'click', () => {
+    void openDialog(refreshModelSelectors);
+  });
+  on(temperatureInput, 'input', () => {
+    if (temperatureInput && temperatureLabel) {
+      temperatureLabel.textContent = (Number(temperatureInput.value) * 0.01).toFixed(2);
+    }
+  });
+  on(temperatureCheckbox, 'change', () => {
+    if (!temperatureCheckbox || !temperatureInput) return;
+    temperatureInput.disabled = !temperatureCheckbox.checked;
+    if (temperatureLabel) temperatureLabel.style.opacity = temperatureCheckbox.checked ? '1' : '0.5';
+  });
+  on(maxTokensCheckbox, 'change', () => {
+    if (!maxTokensCheckbox || !maxTokensInput) return;
+    maxTokensInput.disabled = !maxTokensCheckbox.checked;
+    setPref('llm.maxTokensEnabled', maxTokensCheckbox.checked);
+  });
+  on(maxTokensInput, 'change', () => {
+    if (!maxTokensInput) return;
+    const value = Number(maxTokensInput.value);
+    if (Number.isFinite(value)) setPref('llm.maxTokens', value);
+  });
+  on(thinkingInput, 'input', () => {
+    if (!thinkingInput || !thinkingValue) return;
+    const effort = THINKING_EFFORTS[Number(thinkingInput.value)] ?? 'none';
+    thinkingValue.textContent = getString(`thinking-effort-${effort}`);
+    setPref('chat.thinkingEffort', effort);
+  });
+  on(chatFontSizeInput, 'input', () => {
+    if (!chatFontSizeInput || !chatFontSizeValue) return;
+    const index = normalizeChatFontSizeIndex(chatFontSizeInput.value);
+    chatFontSizeInput.value = String(index);
+    chatFontSizeValue.textContent = getChatFontSizeValue(index);
+    setPref('chat.fontSize', index);
+    refreshChatFontSize();
+  });
+  on(translateModelSelector, 'change', () => {
+    if (translateModelSelector) setPref('translate.modelId', translateModelSelector.value);
+  });
+  on(useTranslateModelCheckbox, 'command', () => syncTranslationModelState(true));
+  on(useTranslateModelCheckbox, 'change', () => syncTranslationModelState(true));
+  on(promptEditButton, 'click', () => {
+    void openPromptEditor(refreshPromptPreview);
+  });
+  const syncSeparateTranslation = () => {
+    if (separateTranslation) setSeparateTranslationEnabled(!!separateTranslation.checked);
+  };
+  on(separateTranslation, 'change', syncSeparateTranslation);
+  on(separateTranslation, 'command', syncSeparateTranslation);
+  on(_window, 'focus', () => {
+    refreshModelSelectors();
+    refreshSkinPicker();
+    refreshPromptPreview();
+  });
 
-async function renderPromptPreview() {
-  const renderLock = ztoolkit.getGlobal('Zotero').Promise.defer();
-  const prefsWindow = addon.data.prefs?.window;
-  if (!prefsWindow) return;
-  const doc = prefsWindow.document;
-  ztoolkit.log('Rendering prompt preview...');
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    for (const cleanup of cleanups.splice(0).reverse()) {
+      try {
+        cleanup();
+      } catch (error) {
+        ztoolkit.log('[preferenceScript] cleanup failed:', error);
+      }
+    }
+    if (addon.data.prefs?.window === _window) addon.data.prefs = undefined;
+  };
+  const onUnload = () => disposePrefsWindow(_window);
+  _window.addEventListener('unload', onUnload, { once: true });
+  cleanups.push(() => {
+    if (isWindowAlive(_window)) _window.removeEventListener('unload', onUnload);
+  });
+  activeSessions.set(_window, dispose);
 
-  const orderLabel = (await (doc as any).l10n?.formatValue?.(getLocaleID('pref-order'))) || getString('pref-order');
-  const nameLabel =
-    (await (doc as any).l10n?.formatValue?.(getLocaleID('pref-prompteditor-name-label'))) || getString('pref-prompteditor-name-label');
-  const descriptionLabel =
-    (await (doc as any).l10n?.formatValue?.(getLocaleID('pref-prompteditor-description-label'))) || getString('pref-prompteditor-description-label');
-
-  const columns = [
-    {
-      dataKey: 'name',
-      label: nameLabel,
-    },
-    {
-      dataKey: 'description',
-      label: descriptionLabel,
-    },
-  ];
-  const tableHelper = new ztoolkit.VirtualizedTable(prefsWindow)
-    .setContainerId(`${config.addonRef}-prompt-table-container`)
-    .setProp({
-      id: `${config.addonRef}-prompt-table`,
-      columns: columns,
-      showHeader: true,
-      multiSelect: true,
-      staticColumns: true,
-      disableFontSizeScaling: true,
-    })
-    .setProp('getRowCount', () => addon.data.userPrompts?.length || 0)
-    .setProp('getRowData', (index) => {
-      const prompt = addon.data.userPrompts?.at(index);
-      return prompt
-        ? {
-            name: prompt.name,
-            description: prompt.description || '',
-          }
-        : {
-            name: 'no data',
-            description: 'no data',
-          };
-    })
-    // Render the table.
-    .render(-1, () => {
-      renderLock.resolve();
-    });
-  await renderLock.promise;
+  await refreshAllControls();
 }

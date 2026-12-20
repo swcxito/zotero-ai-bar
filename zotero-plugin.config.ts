@@ -62,6 +62,7 @@ export default defineConfig({
           chat: process.env.NODE_ENV === 'production' ? 'src/ui/chat/index.ts' : 'src/ui/chat/development.ts',
           modelDialog: 'src/ui/modelDialog/index.ts',
           promptEditor: 'src/ui/promptEditor/index.ts',
+          preferences: 'src/ui/preferences/index.ts',
         },
         outdir: '.scaffold/build/addon/content/scripts',
         bundle: true,

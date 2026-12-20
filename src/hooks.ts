@@ -1,5 +1,5 @@
 import { initLocale } from './utils/locale';
-import { registerPrefsScripts } from './modules/preferenceScript';
+import { disposePrefsScripts, registerPrefsScripts } from './modules/preferenceScript';
 import { createZToolkit } from './utils/ztoolkit';
 import { cancelCaptureMode } from './modules/capture';
 import { registerAIBarStyleSheet, registerKaTeXFontSheet, registerReaderInitializer, unregisterReaderInitializer } from './modules/readerBarPopup';
@@ -175,6 +175,7 @@ async function onMainWindowUnload(win: Window): Promise<void> {
 }
 
 async function onShutdown(): Promise<void> {
+  disposePrefsScripts();
   closePromptEditorForShutdown();
   await closeModelDialogsForShutdown(true);
   stopWebDavAutoSync();
