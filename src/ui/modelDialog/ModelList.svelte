@@ -3,14 +3,14 @@
   import Apps from './Apps.svelte';
   import InlineButton from '../shared/InlineButton.svelte';
   import IconButton from '../shared/IconButton.svelte';
+  import Icon from '../shared/Icon.svelte';
   let {
     models,
     t,
-    icon,
     edit,
     enableModel,
     subscription,
-  }: Pick<DialogProps, 't' | 'icon'> & {
+  }: Pick<DialogProps, 't'> & {
     models: ModelRow[];
     edit?: (row?: ModelRow) => void;
     enableModel?: DialogProps['enableModel'];
@@ -37,7 +37,6 @@
       <div class="relative flex min-w-0 flex-1 items-center">
         {#if edit}
           <IconButton
-            {icon}
             name="QuickInput"
             class="mr-2 inline-flex shrink-0 items-center justify-center rounded-md p-1.5 text-gray-400 transition-all duration-200 hover:bg-white hover:text-rose-400 dark:hover:bg-zinc-700"
             label={t('model-dialog-browse-model')}
@@ -50,13 +49,12 @@
             onclick={() => edit?.(row)}>{row.name}</button
           >
         {:else}
-          <span class="mr-2 inline-flex shrink-0 items-center justify-center p-1.5" use:icon={row.family ?? 'gpt'}></span>
+          <span class="mr-2 inline-flex shrink-0 items-center justify-center p-1.5"><Icon name={row.family ?? 'gpt'} /></span>
           <span class="model-row-name min-w-0 flex-1 truncate text-left text-sm font-semibold" title={row.name}>{row.name}</span>
         {/if}
       </div>
       {#if edit}
         <IconButton
-          {icon}
           name="Delete"
           class="inline-flex shrink-0 items-center justify-center rounded-lg p-2 text-gray-300 transition-all duration-200 hover:text-red-500"
           label={t('model-dialog-delete-model')}
@@ -66,12 +64,11 @@
     </div>
   {/each}
   <InlineButton
-    {icon}
     name={edit ? 'Add' : 'Redo'}
     label={t(edit ? 'model-dialog-add-model' : 'codex-refresh-models')}
     disabled={subscription?.busy}
     id={subscription ? subscription.key + '-refresh-models' : undefined}
     onclick={() => (edit ? edit() : subscription?.refresh(subscription.settings.path.trim()))}
   />
-  {#if subscription?.apps}<Apps apps={subscription.apps} {t} {icon} />{/if}
+  {#if subscription?.apps}<Apps apps={subscription.apps} {t} />{/if}
 </div>

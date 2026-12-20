@@ -1,5 +1,5 @@
 import type { ContextTokenInfo } from '../../utils/tokenCount';
-import type { Render, WindowServices, DropdownData, DropdownMenuItem, MenuOptions } from '../shared/contract';
+import type { Render, WindowServices, DropdownMenuItem, MenuOptions } from '../shared/contract';
 
 export interface HistoryItem {
   id: string;
@@ -284,14 +284,11 @@ export interface ModelSelectorBridge {
   select: (provider: string, id: string) => void;
   add: () => void;
   subscribe: (anchor: HTMLElement, refresh: () => void) => () => void;
-  draw: (target: HTMLElement, markup: string, label: boolean) => void;
-  menuIcon: NonNullable<DropdownData['icon']>;
 }
 export interface ReaderToolbarProps extends Pick<WindowServices, 't'> {
   container: HTMLElement;
   model: ModelSelectorBridge;
   commands: { id: string; label: string; icon: string }[];
-  draw: (target: HTMLElement, markup: string, size: number) => void;
   expandIcon: string;
   sendIcon: string;
   menuId: string;

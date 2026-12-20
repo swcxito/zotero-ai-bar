@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { AppsData, DialogProps } from './contract';
   import InlineButton from '../shared/InlineButton.svelte';
-  let { apps, t, icon }: Pick<DialogProps, 't' | 'icon'> & { apps: AppsData } = $props();
+  let { apps, t }: Pick<DialogProps, 't'> & { apps: AppsData } = $props();
 </script>
 
 <details
@@ -14,7 +14,7 @@
   <summary class="cursor-pointer font-medium">{t('codex-apps-title')}</summary>
   <div data-codex-apps-content="" class="mt-2 flex flex-col gap-2">
     <p>{t('codex-apps-help')}</p>
-    <InlineButton {icon} name="Redo" label={t('codex-apps-refresh')} onclick={apps.refresh} disabled={apps.loading} />
+    <InlineButton name="Redo" label={t('codex-apps-refresh')} onclick={apps.refresh} disabled={apps.loading} />
     <p role="status">{apps.loading ? t('codex-apps-loading') : apps.status}</p>
     {#each apps.rows as row (row.id)}
       <div class="flex flex-wrap items-center gap-2">

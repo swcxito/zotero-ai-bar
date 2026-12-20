@@ -1,6 +1,7 @@
 <script lang="ts">
   import { flushSync, untrack } from 'svelte';
   import MenuTrigger from '../shared/MenuTrigger.svelte';
+  import Icon from '../shared/Icon.svelte';
   import type { DropdownMenuGroup, WindowServices, MenuOptions } from '../shared/contract';
   import type { ModelSelectorBridge } from './contract';
   let {
@@ -43,13 +44,9 @@
       menuId: 'ai-bar-model-dropdown',
       groups: [...groups.values()],
       dropUp: label,
-      icon: bridge.menuIcon,
       emptyText: t('no-models-available'),
       footer: { label: t('model-dialog-add-model'), action: bridge.add },
     };
-  }
-  function draw(target: HTMLElement, markup: string) {
-    bridge.draw(target, markup, label);
   }
 </script>
 
@@ -63,7 +60,7 @@
   class={['model-info-container', label && 'is-label input-status-btn']}
   data-variant={label ? 'label' : 'badge'}
 >
-  {#key model.icon}<span style="display:contents" use:draw={model.icon}></span>{/key}
+  <Icon markup={model.icon} size={label ? 0.875 : 1.5} class={label ? 'model-info-label-icon' : 'model-info-icon'} />
   {#if label}<span class="model-info-label-text">{name}</span>
   {:else}
     {#if version}<span class="model-info-version">{version}</span>{/if}

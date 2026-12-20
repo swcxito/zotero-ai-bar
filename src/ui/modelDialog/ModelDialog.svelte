@@ -3,10 +3,11 @@
   import Connections from './Connections.svelte';
   import Card from './Card.svelte';
   import Picker from './Picker.svelte';
+  import Icon from '../shared/Icon.svelte';
   import type { Choice, DialogProps, ModelRow, ProviderDraft, Subscription, SubscriptionState } from './contract';
 
   const bridge: DialogProps = $props();
-  const { t, icon, fallbackIcon } = untrack(() => bridge);
+  const { t, fallbackIcon } = untrack(() => bridge);
   // Copy plain values into the window's realm.
   function draft(data: ProviderDraft) {
     return { ...data, envValues: { ...data.envValues }, models: Array.from(data.models, (m) => ({ ...m })), collapsed: false };
@@ -100,7 +101,7 @@
         disabled={!visible.length}
         onclick={toggle}>{toggleLabel}</button
       >
-      <Connections cards={subscriptions} {t} {icon} connect={bridge.connect} />
+      <Connections cards={subscriptions} {t} connect={bridge.connect} />
       <button
         id="add-provider-button"
         type="button"
@@ -108,7 +109,7 @@
         onclick={showProviders}
         class="relative z-10 flex items-center gap-2 rounded-full bg-rose-500 px-5 py-2.5 text-sm font-semibold text-white shadow-lg transition-all hover:bg-rose-400 active:scale-95"
       >
-        <span class="inline-flex" use:icon={'Add'}></span>
+        <span class="inline-flex"><Icon name="Add" /></span>
         <span>{t('model-dialog-add-provider')}</span>
       </button>
     </div>
@@ -130,5 +131,5 @@
   </div>
 </div>
 {#if picker}
-  <Picker kind={picker.kind} choices={picker.choices} {t} {icon} {fallbackIcon} {choose} close={() => (picker = undefined)} />
+  <Picker kind={picker.kind} choices={picker.choices} {t} {fallbackIcon} {choose} close={() => (picker = undefined)} />
 {/if}

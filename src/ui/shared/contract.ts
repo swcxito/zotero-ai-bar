@@ -2,7 +2,6 @@ import type { FluentMessageId } from '../../../typings/i10n';
 
 export interface WindowServices {
   t: (id: FluentMessageId) => string;
-  icon: (target: HTMLElement, key: string) => void;
 }
 
 export type View<T> = { update: (next: T) => void; destroy: () => void };
@@ -33,7 +32,6 @@ export interface DropdownData {
   emptyText?: string;
   presentation?: { menu: string; title: string; item: string; list?: string; minWidth?: string };
   footer?: { label: string; action: () => void };
-  icon?: (target: HTMLElement, markup: string, model: boolean) => void;
   close: () => void;
 }
 

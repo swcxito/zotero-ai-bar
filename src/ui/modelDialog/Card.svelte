@@ -4,6 +4,7 @@
   import RuntimeSettings from './RuntimeSettings.svelte';
   import ModelList from './ModelList.svelte';
   import IconButton from '../shared/IconButton.svelte';
+  import Icon from '../shared/Icon.svelte';
   import type { DialogProps, ProviderDraft, Subscription, ModelRow } from './contract';
   let {
     card,
@@ -16,7 +17,7 @@
     edit?: (row?: ModelRow) => void;
     remove?: () => void;
   } = $props();
-  const { t, icon } = untrack(() => bridge);
+  const { t } = untrack(() => bridge);
 </script>
 
 <div
@@ -80,7 +81,6 @@
       <div class="flex shrink-0 items-center gap-1">
         {#if remove}
           <IconButton
-            {icon}
             name="Delete"
             class="inline-flex items-center justify-center rounded-lg p-2 text-zinc-500 transition-colors duration-200 hover:bg-white/50 hover:text-red-600 dark:hover:bg-red-950"
             onclick={remove}
@@ -97,7 +97,7 @@
               card.collapsed = !card.collapsed;
             })}
         >
-          <span class="inline-flex transition-transform duration-300 ease-in-out" class:rotate-90={card.collapsed} use:icon={'Chevron'}></span>
+          <span class="inline-flex transition-transform duration-300 ease-in-out" class:rotate-90={card.collapsed}><Icon name="Chevron" /></span>
         </button>
       </div>
     </div>
@@ -116,13 +116,13 @@
           {/if}
           <section id={card.key + '-connected-settings'} class="flex flex-col gap-2" hidden={!card.connected}>
             <h3 class="text-xs font-semibold text-zinc-600 dark:text-zinc-300">{t('codex-models-label')}</h3>
-            <ModelList {t} {icon} models={card.models} subscription={card} enableModel={bridge.enableModel} />
+            <ModelList {t} models={card.models} subscription={card} enableModel={bridge.enableModel} />
           </section>
           <RuntimeSettings {card} {t} />
         </div>
       {:else}
         <div class="m-4 px-1 text-[10px] font-bold uppercase tracking-widest text-zinc-400">{t('codex-models-label')}</div>
-        <ModelList {t} {icon} models={card.models} {edit} />
+        <ModelList {t} models={card.models} {edit} />
       {/if}
     </div>
   </div>

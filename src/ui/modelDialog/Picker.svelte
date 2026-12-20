@@ -1,16 +1,16 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { BUTTON_VARIANTS } from '../shared/buttonVariants';
+  import Icon from '../shared/Icon.svelte';
   import type { Choice, DialogProps } from './contract';
   let {
     kind,
     choices,
     t,
-    icon,
     fallbackIcon,
     choose,
     close,
-  }: Pick<DialogProps, 't' | 'icon' | 'fallbackIcon'> & {
+  }: Pick<DialogProps, 't' | 'fallbackIcon'> & {
     kind: 'provider' | 'model';
     choices: Choice[];
     choose: (item?: Choice) => void;
@@ -98,7 +98,7 @@
               }}
             />
           {:else}
-            <span class="inline-flex h-4 w-4 shrink-0 items-center justify-center" use:icon={item.family ?? 'unknown'}></span>
+            <span class="inline-flex h-4 w-4 shrink-0 items-center justify-center"><Icon name={item.family ?? 'unknown'} /></span>
           {/if}
           <span>{item.name}</span>
         </button>

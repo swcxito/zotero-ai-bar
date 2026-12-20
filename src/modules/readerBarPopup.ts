@@ -28,7 +28,6 @@ import { getChatUI, ownChatView, releaseChatView } from '../runtime/chatRuntime'
 import { modelSelector, unregisterModelInfoAnchors } from './chat/modelSelection';
 import type { DropdownMenuItem } from '../ui/shared/contract';
 import { Icons } from '../utils/icons';
-import { IconView } from '../utils/iconView';
 import { refreshSelectionHints } from './selectionHint';
 import { getArticleSessionId } from './chatWorkspace';
 
@@ -455,9 +454,6 @@ function renderAIBar(doc: Document, reader: _ZoteroTypes.ReaderInstance<'pdf' | 
     send: handleAction,
     sendIcon: Icons.Send,
     expandIcon: Icons.Chevron,
-    draw(target, iconMarkup, sizeRem) {
-      ztoolkit.UI.appendElement(IconView({ iconMarkup, sizeRem }), target);
-    },
     menuId: 'expand-' + crypto.randomUUID(),
     menuItems: expandMenuItems,
   });

@@ -1,7 +1,7 @@
 <script lang="ts">
   import IconButton from '../shared/IconButton.svelte';
   import type { ImageStripData } from './contract';
-  let { images, open, remove, icon, t }: ImageStripData = $props();
+  let { images, open, remove, t }: ImageStripData = $props();
 </script>
 
 <div
@@ -17,7 +17,6 @@
         <img {src} class="pointer-events-none h-full w-full rounded-lg object-cover" alt={t('chat-image-preview') + ' ' + (index + 1)} />
       </button>
       <IconButton
-        {icon}
         name="CloseCircle"
         class="absolute right-0.5 top-0.5 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border-0 bg-black/60 p-0 text-white opacity-0 transition-opacity duration-200 hover:bg-black/80 focus:opacity-100 group-hover:opacity-100"
         label={t('chat-image-remove')}

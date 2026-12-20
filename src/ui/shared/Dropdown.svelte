@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { autoUpdate, computePosition, flip, offset, shift, size } from '@floating-ui/dom';
   import type { DropdownData } from './contract';
+  import Icon from './Icon.svelte';
   const {
     visible,
     enter,
@@ -14,18 +15,11 @@
     presentation,
     emptyText,
     footer,
-    icon,
     close,
   }: DropdownData & { visible: boolean; enter: () => void; leave: () => void } = $props();
   let dropdown: HTMLElement;
   export function element() {
     return dropdown;
-  }
-  function draw(target: HTMLElement, markup: string) {
-    icon?.(target, markup, false);
-  }
-  function drawModel(target: HTMLElement, markup: string) {
-    icon?.(target, markup, true);
   }
   onMount(() => {
     const doc = anchor.ownerDocument;
@@ -149,8 +143,10 @@
             }
           }}
         >
-          {#if item.modelIcon}<span class="model-dropdown-icon-holder" aria-hidden="true" use:drawModel={item.modelIcon}></span>
-          {:else if item.iconMarkup}<span class="dropdown-item-icon-text" aria-hidden="true" use:draw={item.iconMarkup}></span>
+          {#if item.modelIcon}<span class="model-dropdown-icon-holder" aria-hidden="true"
+              ><Icon markup={item.modelIcon} size={1.2} class="model-dropdown-icon" /></span
+            >
+          {:else if item.iconMarkup}<span class="dropdown-item-icon-text" aria-hidden="true"><Icon markup={item.iconMarkup} /></span>
           {:else if item.iconText}<span class="dropdown-item-icon-text" aria-hidden="true">{item.iconText}</span>{/if}<span>{item.label}</span>
         </button>
       {/each}

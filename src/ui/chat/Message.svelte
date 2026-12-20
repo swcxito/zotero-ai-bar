@@ -3,7 +3,8 @@
   import { formatTokenCount } from '../../utils/tokenCount';
   import type { MessageProps, ReplyUsage } from './contract';
   import MessageAction from './MessageAction.svelte';
-  const { root, user, source, response, t, icon, text, images, reference, openImage, copy, retry }: MessageProps & { root?: HTMLElement } = $props();
+  import Icon from '../shared/Icon.svelte';
+  const { root, user, source, response, t, text, images, reference, openImage, copy, retry }: MessageProps & { root?: HTMLElement } = $props();
   const layout = $derived(
     user
       ? 'items-end min-w-[160px] justify-end self-end ' + (text !== undefined || images ? 'max-w-[95%] sm:max-w-[85%]' : 'w-full')
@@ -64,7 +65,7 @@
   {#if reference}
     <div class="chat-reference-card w-full px-2.5 text-left text-xs text-slate-500 dark:text-neutral-400">
       <div class="flex items-start gap-1.5">
-        <span class="mt-1 shrink-0 select-none opacity-70" use:icon={'Quote'}></span>
+        <span class="mt-1 shrink-0 select-none opacity-70"><Icon name="Quote" /></span>
         <div class="min-w-0 flex-1">
           <div
             class="chat-reference-text overflow-hidden whitespace-pre-wrap break-words leading-5"
@@ -140,10 +141,10 @@
         !user && !complete && 'hidden',
       ]}
     >
-      <MessageAction {icon} name="Copy" label="Copy" title={t('chat-copy-text')} run={() => copy(false)} />
-      <MessageAction {icon} name="Markdown" label="COPY MD" title={t('chat-copy-markdown')} run={() => copy(true)} />
+      <MessageAction name="Copy" label="Copy" title={t('chat-copy-text')} run={() => copy(false)} />
+      <MessageAction name="Markdown" label="COPY MD" title={t('chat-copy-markdown')} run={() => copy(true)} />
       {#if !user && retry}
-        <MessageAction {icon} name="Redo" disabled={retryDisabled} label="Retry" title={t('chat-regenerate-response')} run={retry} />
+        <MessageAction name="Redo" disabled={retryDisabled} label="Retry" title={t('chat-regenerate-response')} run={retry} />
       {/if}
       {#if usage && breakdown}
         <span

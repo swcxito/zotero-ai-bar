@@ -1,9 +1,9 @@
 <script lang="ts" generics="T extends string">
-  import type { WindowServices, MenuOptions } from '../shared/contract';
+  import type { MenuOptions } from '../shared/contract';
   import MenuTrigger from '../shared/MenuTrigger.svelte';
+  import Icon from '../shared/Icon.svelte';
   let {
     kind,
-    icon,
     title,
     tooltip,
     values,
@@ -12,7 +12,7 @@
     glyph,
     adjustable = true,
     select,
-  }: Pick<WindowServices, 'icon'> & {
+  }: {
     kind: 'chat-mode' | 'thinking-effort';
     title: string;
     tooltip: string;
@@ -35,7 +35,6 @@
       menuId: name,
       dropUp: true,
       align: mode ? 'left' : 'right',
-      icon,
       presentation: {
         menu: name + ' rounded-lg pb-[3px] text-xs',
         title: name + '-title pt-2 px-2.5 pb-2 text-[10px] font-semibold uppercase select-none',
@@ -71,6 +70,6 @@
     kind === 'chat-mode' && value !== 'normal' ? 'text-rose-500 dark:text-rose-400' : 'text-slate-500 dark:text-neutral-400',
   ]}
 >
-  {#key glyph(value)}<span class="inline-flex" aria-hidden="true" use:icon={glyph(value)}></span>{/key}
+  <span class="inline-flex" aria-hidden="true"><Icon name={glyph(value)} /></span>
   <span>{label(value)}</span>
 </MenuTrigger>

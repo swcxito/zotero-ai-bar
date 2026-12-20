@@ -19,9 +19,9 @@
 <script lang="ts">
   import type { ToolData, ToolDetails } from './contract';
   import ChatBlock from './ChatBlock.svelte';
+  import Icon from '../shared/Icon.svelte';
   import { flushSync, untrack } from 'svelte';
   const { root, initial }: { root?: HTMLElement; initial: ToolData } = $props();
-  const { icon } = untrack(() => initial);
   let data = $state.raw(untrack(() => initial));
   let expanded = $state(untrack(() => initial.expanded));
   export function update(summary: string, details: ToolDetails = data.details, expand?: boolean) {
@@ -51,14 +51,13 @@
     aria-expanded={expanded}
     onclick={() => flushSync(() => (expanded = !expanded))}
   >
-    <span class="tool-call-icon flex shrink-0 items-center justify-center" use:icon={ICON_MAP[data.name] || 'Wrench'}></span>
+    <span class="tool-call-icon flex shrink-0 items-center justify-center"><Icon name={ICON_MAP[data.name] || 'Wrench'} /></span>
     <span class="tool-call-name shrink-0 text-xs font-semibold leading-none text-slate-600 dark:text-zinc-300">{data.name}</span>
     <span class="tool-call-summary truncate text-xs leading-none text-slate-500 dark:text-zinc-400">{data.summary}</span>
     <span
       class="tool-call-chevron ml-auto flex shrink-0 items-center justify-center transition-transform duration-300"
-      class:rotate-180={expanded}
-      use:icon={'Chevron'}
-    ></span>
+      class:rotate-180={expanded}><Icon name="Chevron" /></span
+    >
   </button>
   <div
     class={[
@@ -94,10 +93,10 @@
           {#each data.details.answers as answer}
             <div class="flex flex-col gap-2 border-b border-slate-200 pb-3 last:border-0 dark:border-zinc-700">
               <div class="flex items-center gap-2 font-medium">
-                <span class="shrink-0 text-rose-500" use:icon={'CircleQuestion'}></span>{answer.question}
+                <span class="shrink-0 text-rose-500"><Icon name="CircleQuestion" /></span>{answer.question}
               </div>
               <div class="flex items-center gap-2">
-                <span class="shrink-0 text-emerald-500" use:icon={'MessageSquare'}></span>{[...answer.selectedOptions, answer.customInput]
+                <span class="shrink-0 text-emerald-500"><Icon name="MessageSquare" /></span>{[...answer.selectedOptions, answer.customInput]
                   .filter(Boolean)
                   .join(', ') || '—'}
               </div>

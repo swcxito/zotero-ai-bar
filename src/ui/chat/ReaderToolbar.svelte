@@ -5,8 +5,9 @@
   import type { ReaderToolbarProps } from './contract';
   import { showRipple } from '../shared/ripple';
   import ModelSelector from './ModelSelector.svelte';
+  import Icon from '../shared/Icon.svelte';
 
-  const { container, t, model, commands, expandIcon, sendIcon, menuId, menuItems, draw, send }: ReaderToolbarProps = $props();
+  const { container, t, model, commands, expandIcon, sendIcon, menuId, menuItems, send }: ReaderToolbarProps = $props();
   let disabled = $state(false);
   let text = $state('');
   let shield: HTMLElement | undefined;
@@ -32,12 +33,6 @@
     text = value;
     container.classList.toggle('has-input', !!text);
   }
-  function icon(target: HTMLElement, markup: string) {
-    draw(target, markup, 1);
-  }
-  function sendGlyph(target: HTMLElement) {
-    draw(target, sendIcon, 0.875);
-  }
   export function disable() {
     disabled = true;
     timer = doc.defaultView!.setTimeout(() => (container.style.display = 'none'), 500);
@@ -59,7 +54,7 @@
       send(command.id);
     }}
   >
-    <span style="display:contents" use:icon={command.icon}></span><span class="btn-label">{command.label}</span>
+    <Icon markup={command.icon} size={1} /><span class="btn-label">{command.label}</span>
   </button>
 {/each}
 <div class="expand-container">
@@ -68,7 +63,7 @@
     bind:this={menu}
     hover
     enabled={!text}
-    options={() => ({ menuId, groups: [{ items: menuItems }], icon })}
+    options={() => ({ menuId, groups: [{ items: menuItems }] })}
     {disabled}
     aria-haspopup="menu"
     onclick={(e) => {
@@ -76,7 +71,7 @@
       menu.open();
     }}
   >
-    <span style="display:contents" use:icon={expandIcon}></span><span class="btn-label">{t('reader-bar-expand')}</span>
+    <Icon markup={expandIcon} size={1} /><span class="btn-label">{t('reader-bar-expand')}</span>
   </MenuTrigger>
 </div>
 <div class="input-group">
@@ -91,6 +86,6 @@
     onblur={blur}
   />
   <button type="button" class="ai-send-btn" {disabled} aria-label={t('reader-bar-ask-placeholder')} onclick={() => send(text.trim())}
-    ><span style="display:contents" use:sendGlyph></span></button
+    ><Icon markup={sendIcon} size={0.875} /></button
   >
 </div>

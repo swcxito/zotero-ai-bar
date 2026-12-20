@@ -21,7 +21,6 @@ import type { ModelSelectorBridge } from '../../ui/chat/contract';
 import { setPref } from '../../utils/prefs';
 import { saveV2Config } from '../../utils/providers';
 import { analyzeModelName, getModelIconPath } from '../../utils/modelAnalyzer';
-import { IconView } from '../../utils/iconView';
 import { openDialog } from '../modelDialog';
 
 function resolveModelDisplayName(): string {
@@ -52,12 +51,6 @@ function readModel() {
 const refreshers = new WeakMap<HTMLElement, () => void>();
 export const modelSelector: ModelSelectorBridge = {
   read: readModel,
-  draw(target, iconMarkup, label) {
-    ztoolkit.UI.appendElement(
-      IconView({ iconMarkup, extraClasses: [label ? 'model-info-label-icon' : 'model-info-icon'], sizeRem: label ? 0.875 : 1.5 }),
-      target
-    );
-  },
   subscribe(anchor, refresh) {
     registerModelInfoAnchor(anchor);
     refreshers.set(anchor, refresh);
@@ -88,9 +81,6 @@ export const modelSelector: ModelSelectorBridge = {
     void saveV2Config(config);
   },
   add: () => void openDialog(refreshAllModelInfoAnchors),
-  menuIcon(target, iconMarkup) {
-    ztoolkit.UI.appendElement(IconView({ iconMarkup, extraClasses: ['model-dropdown-icon'], sizeRem: 1.2 }), target);
-  },
 };
 
 /**

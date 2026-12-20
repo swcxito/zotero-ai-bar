@@ -3,8 +3,9 @@
   import type { HeaderData, WorkspaceKind } from './contract';
   import { untrack, onDestroy } from 'svelte';
   import { syncChatTabHighlight, disposeChatTabHighlight } from '../../utils/chatTabHighlight';
+  import Icon from '../shared/Icon.svelte';
   const { data }: { data: Readable<HeaderData> } = $props();
-  const { sidebar, icon, t, contentUrl } = untrack(() => $data);
+  const { sidebar, t, contentUrl } = untrack(() => $data);
   const tabClass = sidebar ? 'zaibar-workspace-tab' : 'zaibar-window-tab';
   const actionClass = sidebar ? 'zaibar-sidepane-btn' : 'zaibar-window-clear';
   const switchTitle = $derived(t($data.blocked ? 'chat-host-switch-busy' : sidebar ? 'chat-host-switch-to-window' : 'chat-host-switch-to-sidebar'));
@@ -49,7 +50,7 @@
     >
       <span class={tabClass + '-icon'} style="display:inline-flex;flex:0 0 auto">
         {#if tab.kind === 'article'}<img src={$data.contentUrl + 'icons/favicon.svg'} alt="" width="16" height="16" />
-        {:else}<span use:icon={tab.kind === 'translation' ? 'Translate' : 'Agent'}></span>{/if}
+        {:else}<Icon name={tab.kind === 'translation' ? 'Translate' : 'Agent'} />{/if}
       </span>
       <span class={tabClass + '-label'}>{tab.label}</span>
       {#if tab.kind === 'translation'}

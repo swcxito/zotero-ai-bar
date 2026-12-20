@@ -8,8 +8,9 @@
     type SubscriptionConnectKey,
   } from '../../utils/subscriptionConnectState';
   import type { DialogProps, Subscription } from './contract';
+  import Icon from '../shared/Icon.svelte';
 
-  let { cards, t, icon, connect }: Pick<DialogProps, 't' | 'icon' | 'connect'> & { cards: Subscription[] } = $props();
+  let { cards, t, connect }: Pick<DialogProps, 't' | 'connect'> & { cards: Subscription[] } = $props();
   const meta = {
     codex: { slug: 'chatgpt', label: 'model-dialog-connect-chatgpt', name: 'ChatGPT', family: 'gpt' },
     agy: { slug: 'agy', label: 'model-dialog-connect-agy', name: 'Antigravity', family: 'antigravity' },
@@ -77,7 +78,7 @@
         connect(key);
       }}
     >
-      <span id={'connect-' + info.slug + '-icon'} class="subscription-connect-icon" use:icon={info.family}></span>
+      <span id={'connect-' + info.slug + '-icon'} class="subscription-connect-icon"><Icon name={info.family} /></span>
       <span
         id={'connect-' + info.slug + '-label'}
         class="subscription-connect-label"

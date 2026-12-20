@@ -6,11 +6,11 @@
   import ImageStrip from './ImageStrip.svelte';
   import ModelSelector from './ModelSelector.svelte';
   import ChoiceSelector from './ChoiceSelector.svelte';
+  import Icon from '../shared/Icon.svelte';
   import type { ComposerContext, ChatMode, ComposerProps } from './contract';
 
   const {
     t,
-    icon,
     root,
     selectMode,
     selectEffort,
@@ -133,7 +133,7 @@
   class="selection-hint-bar flex w-full shrink-0 select-none items-center gap-1.5 rounded-t-2xl border border-slate-200 bg-slate-100 px-2.5 text-xs text-slate-500 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-400"
   style="position:absolute;left:0;top:0;z-index:1;height:28px;min-height:28px;overflow:hidden;border-width:1px 1px 0;pointer-events:none;transition:transform 220ms cubic-bezier(0.22,1,0.36,1),visibility 0s"
 >
-  <span class="shrink-0 opacity-70" use:icon={'Quote'}></span>
+  <span class="shrink-0 opacity-70"><Icon name="Quote" /></span>
   <span class="selection-hint-text min-w-0 flex-1 truncate">“{hint}”</span>
 </div>
 <!-- Replace the top border with padding so the hint never moves the message viewport. -->
@@ -145,7 +145,7 @@
   style:border-top-right-radius={showHint ? '0' : undefined}
   class="input-area flex w-full flex-col rounded-2xl border border-slate-200 bg-white px-1.5 py-1.5 shadow-sm transition-all duration-300 focus-within:border-rose-300 dark:border-neutral-700 dark:bg-neutral-900 dark:focus-within:border-rose-900"
 >
-  <ImageStrip {images} {icon} {t} {...preview} />
+  <ImageStrip {images} {t} {...preview} />
   <div class="flex items-end gap-1">
     <button
       type="button"
@@ -160,8 +160,9 @@
       title={t(imagesFull ? 'input-screenshot-full-tooltip' : 'input-screenshot-tooltip')}
       aria-label={t('input-screenshot-tooltip')}
       class="input-screenshot-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-rose-500 dark:text-neutral-500 dark:hover:bg-neutral-800"
-      use:icon={'Screenshot'}
-    ></button>
+    >
+      <Icon name="Screenshot" />
+    </button>
     <PromptInput
       value={draft}
       change={(value) => {
@@ -189,9 +190,7 @@
         enabled ? 'bg-rose-500 hover:bg-rose-600 dark:bg-rose-600' : 'bg-slate-200 text-slate-400 dark:bg-neutral-800 dark:text-neutral-600',
       ]}
     >
-      {#key streaming}
-        <span class="inline-flex text-white" use:icon={streaming ? 'Stop' : 'Send'}></span>
-      {/key}
+      <span class="inline-flex text-white"><Icon name={streaming ? 'Stop' : 'Send'} /></span>
     </button>
   </div>
 </div>
@@ -199,7 +198,6 @@
   <ChoiceSelector
     bind:this={modeMenu}
     kind="chat-mode"
-    {icon}
     values={modes}
     value={context.mode}
     adjustable={context.adjustable}
@@ -215,7 +213,6 @@
   <ChoiceSelector
     bind:this={effortMenu}
     kind="thinking-effort"
-    {icon}
     values={context.efforts}
     value={context.effort}
     title={t('thinking-effort-title')}

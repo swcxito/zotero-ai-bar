@@ -3,10 +3,9 @@
   import { onDestroy } from 'svelte';
   import { BUTTON_VARIANTS } from '../shared/buttonVariants';
   import { showRipple } from '../shared/ripple';
-  import type { WindowServices } from '../shared/contract';
+  import Icon from '../shared/Icon.svelte';
 
   let {
-    icon,
     name,
     title,
     label,
@@ -14,7 +13,7 @@
     code = false,
     copiedLabel = 'Copied',
     disabled = false,
-  }: Pick<WindowServices, 'icon'> & {
+  }: {
     name: 'Copy' | 'Markdown' | 'Redo';
     title: string;
     label?: string;
@@ -39,7 +38,6 @@
 
 {#if code}
   <IconButton
-    {icon}
     class={copied ? 'chat-code-copy is-copied' : 'chat-code-copy'}
     name={copied ? 'Check' : 'Copy'}
     label={copied ? copiedLabel : title}
@@ -55,7 +53,7 @@
     {title}
     onclick={click}
   >
-    <span class="inline-flex" aria-hidden="true" use:icon={name}></span>
+    <span class="inline-flex" aria-hidden="true"><Icon {name} /></span>
     <span class="btn-label">{copied ? copiedLabel : label}</span>
   </button>
 {/if}

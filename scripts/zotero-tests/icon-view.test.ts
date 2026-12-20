@@ -1,6 +1,7 @@
 import { assert } from 'chai';
 import { Icons, ModelIcons } from '../../src/utils/icons';
 import { IconView } from '../../src/utils/iconView';
+import { buildSafeSvgElement } from '../../src/ui/shared/safeSvg';
 import { createImageViewer } from '../../src/modules/chat/imagePreview';
 
 describe('SVG icons in native Zotero XHTML', function () {
@@ -103,5 +104,26 @@ describe('SVG icons in native Zotero XHTML', function () {
     assert.lengthOf(arrows, 2);
     for (const arrow of arrows) assert.equal(arrow.namespaceURI, svgNamespace);
     viewer.close();
+  });
+
+  it('builds sanitized SVG elements directly on the browser side without native sanitizer warnings', function () {
+    for (const [name, markup] of Object.entries({ ...Icons, ...ModelIcons })) {
+      const svg = buildSafeSvgElement(doc, markup);
+      assert.isNotNull(svg, name);
+      assert.equal(svg!.namespaceURI, svgNamespace, name);
+      host.appendChild(svg!);
+      assert.isAbove((svg as SVGSVGElement).getBBox().width, 0, `${name} geometry`);
+      svg!.remove();
+    }
+    const unsafe = buildSafeSvgElement(
+      doc,
+      `<svg xmlns="${svgNamespace}" onload="throw 1"><script>throw 1</script><path d="M0 0L10 10" onclick="throw 1" fill="url(https://example.invalid/x)" style="fill: url(#ok)"/></svg>`
+    )!;
+    host.appendChild(unsafe);
+    assert.isNull(unsafe.querySelector('script'));
+    assert.isNull(unsafe.querySelector('[onload], [onclick]'));
+    assert.isFalse(unsafe.querySelector('path')!.hasAttribute('fill'));
+    assert.equal((unsafe.querySelector('path') as SVGElement).style.fill, 'url("#ok")');
+    unsafe.remove();
   });
 });

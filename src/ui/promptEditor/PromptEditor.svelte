@@ -3,9 +3,10 @@
   import type { UserPrompt } from '../../types';
   import InlineButton from '../shared/InlineButton.svelte';
   import IconButton from '../shared/IconButton.svelte';
+  import Icon from '../shared/Icon.svelte';
   import type { PromptEditorProps } from './contract';
 
-  const { initial, t, icon }: PromptEditorProps = $props();
+  const { initial, t }: PromptEditorProps = $props();
   const prompts = $state(untrack(() => Array.from(initial, (item) => ({ ...item }))));
   const blank = { id: '', name: '', description: '', prompt: '' };
   let draft = $state<UserPrompt>({ ...blank });
@@ -94,14 +95,13 @@
               aria-pressed={selected}
               onclick={() => (draft = { ...item })}
             >
-              <span class="cursor-grab text-zinc-400" title={t('pref-prompteditor-drag')} use:icon={'Grip'}></span>
+              <span class="cursor-grab text-zinc-400" title={t('pref-prompteditor-drag')}><Icon name="Grip" /></span>
               <span class="flex min-w-0 flex-col">
                 <span class="truncate font-medium">{item.name}</span>
                 <span class="truncate text-sm text-zinc-500 dark:text-zinc-400">{item.description || t('pref-prompteditor-no-description')}</span>
               </span>
             </button>
             <IconButton
-              {icon}
               name="Close"
               label={t('pref-prompteditor-delete')}
               onclick={() => remove(index)}
@@ -116,7 +116,6 @@
       </ul>
       <div id="prompt-add-button-host" class="pr-2">
         <InlineButton
-          {icon}
           label={t('pref-prompteditor-button-add')}
           onclick={add}
           class="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-zinc-300 p-4 text-sm font-semibold text-zinc-500 transition-all duration-200 ease-out hover:-translate-y-[1px] hover:border-zinc-400 hover:text-zinc-700 active:translate-y-0 dark:border-zinc-600 dark:text-zinc-400 dark:hover:border-zinc-500 dark:hover:text-zinc-300"
