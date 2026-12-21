@@ -48,7 +48,8 @@
   let activeIndex = $state(-1);
   let hoveredIndex = $state<number | null>(null);
   let pointerInside = false;
-  let suppressedPointerIndex: number | null = null;
+  let pointerDown = false;
+  let suppressHoverUntilLeave = false;
   let keyboardFocused = false;
   let scheduledFrame: number | undefined;
   let disposed = false;
@@ -57,6 +58,11 @@
   const observedTurns = new Set<HTMLElement>();
 
   const reducedMotion = () => view?.matchMedia('(prefers-reduced-motion: reduce)')?.matches ?? false;
+  const isRailFocused = () => {
+    const root = rail?.getRootNode?.();
+    const active = root && 'activeElement' in root ? (root as Document | ShadowRoot).activeElement : doc.activeElement;
+    return active === rail;
+  };
 
   const getRootFontSize = () => {
     const root = doc.documentElement;
@@ -102,6 +108,10 @@
     shell.dataset.navigatorVisible = String(visible);
 
     if (!visible) {
+      pointerInside = false;
+      pointerDown = false;
+      suppressHoverUntilLeave = false;
+      keyboardFocused = false;
       hoveredIndex = null;
       markerPositions = [];
       maskBounds = undefined;
@@ -153,10 +163,9 @@
   const onPointerMove = (event: PointerEvent) => {
     if (shell.dataset.navigatorVisible !== 'true') return;
     pointerInside = true;
+    if (suppressHoverUntilLeave) return;
     const rect = rail.getBoundingClientRect();
     const targetIndex = getMarkerHitIndex(markerPositions, event.clientY - rect.top);
-    if (targetIndex >= 0 && targetIndex === suppressedPointerIndex) return;
-    if (targetIndex >= 0) suppressedPointerIndex = null;
     if (targetIndex >= 0) {
       showIndex(targetIndex);
     } else {
@@ -165,25 +174,43 @@
   };
   const onPointerLeave = () => {
     pointerInside = false;
-    suppressedPointerIndex = null;
-    if (keyboardFocused) return;
+    pointerDown = false;
+    suppressHoverUntilLeave = false;
+    if (keyboardFocused && isRailFocused()) return;
+    keyboardFocused = false;
     hoveredIndex = null;
   };
   const onPointerDown = (event: PointerEvent) => {
     if (event.button !== 0 || shell.dataset.navigatorVisible !== 'true') return;
     event.preventDefault();
-    const rect = rail.getBoundingClientRect();
-    const targetIndex = getMarkerHitIndex(markerPositions, event.clientY - rect.top);
-    if (targetIndex < 0) return;
-    jumpToTurn(targetIndex);
-    suppressedPointerIndex = targetIndex;
+    pointerDown = true;
     keyboardFocused = false;
     hoveredIndex = null;
+    const rect = rail.getBoundingClientRect();
+    const targetIndex = getMarkerHitIndex(markerPositions, event.clientY - rect.top);
+    if (targetIndex >= 0) {
+      jumpToTurn(targetIndex);
+      suppressHoverUntilLeave = true;
+    }
     rail.blur();
   };
+  const onPointerUp = () => {
+    pointerDown = false;
+  };
+  const onMouseDown = (event: MouseEvent) => {
+    if (event.button !== 0 || shell.dataset.navigatorVisible !== 'true') return;
+    // Gecko still focuses tabindex="0" on mousedown even when pointerdown calls preventDefault().
+    event.preventDefault();
+  };
   const onFocus = () => {
+    if (pointerDown || shell.dataset.navigatorVisible !== 'true') {
+      keyboardFocused = false;
+      hoveredIndex = null;
+      rail.blur();
+      return;
+    }
+    suppressHoverUntilLeave = false;
     keyboardFocused = true;
-    if (suppressedPointerIndex !== null) return;
     showIndex(activeIndex >= 0 ? activeIndex : 0);
   };
   const onBlur = () => {
@@ -193,7 +220,11 @@
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (!turns.length) return;
-    suppressedPointerIndex = null;
+    suppressHoverUntilLeave = false;
+    if (event.key === 'Escape') {
+      hoveredIndex = null;
+      return;
+    }
     let nextIndex = hoveredIndex ?? Math.max(0, activeIndex);
     if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') nextIndex = Math.max(0, nextIndex - 1);
     else if (event.key === 'ArrowDown' || event.key === 'ArrowRight') nextIndex = Math.min(turns.length - 1, nextIndex + 1);
@@ -213,6 +244,14 @@
   onMount(() => {
     shell.classList.add('chat-turn-navigator-shell');
     messageContainer.addEventListener('scroll', scheduleRefresh, { passive: true });
+    const onWindowBlur = () => {
+      pointerInside = false;
+      pointerDown = false;
+      suppressHoverUntilLeave = false;
+      keyboardFocused = false;
+      hoveredIndex = null;
+    };
+    view?.addEventListener('blur', onWindowBlur);
 
     const MutationObserverCtor = view?.MutationObserver;
     const structureObserver = MutationObserverCtor ? new MutationObserverCtor(() => scheduleRefresh()) : undefined;
@@ -241,6 +280,7 @@
       resizeObserver?.disconnect();
       observedTurns.clear();
       if (!resizeObserver) view?.removeEventListener('resize', scheduleRefresh);
+      view?.removeEventListener('blur', onWindowBlur);
       messageContainer.removeEventListener('scroll', scheduleRefresh);
       if (scheduledFrame !== undefined) view?.cancelAnimationFrame(scheduledFrame);
       scheduledFrame = undefined;
@@ -261,6 +301,9 @@
   onpointermove={onPointerMove}
   onpointerleave={onPointerLeave}
   onpointerdown={onPointerDown}
+  onpointerup={onPointerUp}
+  onpointercancel={onPointerLeave}
+  onmousedown={onMouseDown}
   onfocus={onFocus}
   onblur={onBlur}
   onkeydown={onKeyDown}

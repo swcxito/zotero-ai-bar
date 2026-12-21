@@ -107,6 +107,12 @@
     overflow: hidden;
   }
 
+  .message-container {
+    flex: 1 1 0%;
+    min-width: 0;
+    min-height: 0;
+  }
+
   .message-container :global(::selection) {
     background: var(--za-accent-soft, rgba(244, 63, 94, 0.22));
     color: var(--za-accent-soft-ink, inherit);

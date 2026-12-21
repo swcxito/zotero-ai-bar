@@ -179,6 +179,107 @@ describe('review regressions in isolated Zotero', function () {
     }
   });
 
+  it('keeps the turn navigator preview hidden after a click jump and mouse exit', async function () {
+    const win = doc.defaultView!;
+    const navigator = getChatUI(doc).sessionPage(host, { sidebar: false, t: getString, turnLabel: String, translationLabel: String });
+    const messages = navigator.messageContainer;
+    messages.style.cssText = 'height:240px;overflow:auto';
+    for (let i = 0; i < 10; i++) {
+      const turn = doc.createElement('div');
+      turn.dataset.chatRole = 'user';
+      turn.dataset.chatPreviewText = 'Question ' + i;
+      turn.style.height = '80px';
+      messages.appendChild(turn);
+    }
+    navigator.shell.style.cssText = 'width:600px;height:240px';
+    try {
+      await wait();
+      const rail = navigator.shell.querySelector<HTMLElement>('.chat-turn-navigator')!;
+      const preview = rail.querySelector<HTMLElement>('.chat-turn-navigator-preview')!;
+      const markers = Array.from(rail.querySelectorAll<HTMLElement>('.chat-turn-navigator-marker'));
+      assert.lengthOf(markers, 10);
+
+      const markerPoint = (index: number) => {
+        const railRect = rail.getBoundingClientRect();
+        const markerRect = markers[index].getBoundingClientRect();
+        return { x: railRect.left + railRect.width / 2, y: markerRect.top + markerRect.height / 2 };
+      };
+
+      const p3 = markerPoint(3);
+      const p4 = markerPoint(4);
+      const p5 = markerPoint(5);
+
+      rail.dispatchEvent(new win.PointerEvent('pointermove', { bubbles: true, clientX: p3.x, clientY: p3.y }));
+      await wait();
+      assert.isFalse(preview.hidden, 'hovering a marker opens the preview');
+      assert.equal(rail.querySelector('.chat-turn-navigator-preview-user')?.textContent?.trim(), 'Question 3');
+
+      const pointerDown = new win.PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: p3.x, clientY: p3.y });
+      rail.dispatchEvent(pointerDown);
+      const mouseDown = new win.MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, clientX: p3.x, clientY: p3.y });
+      rail.dispatchEvent(mouseDown);
+      assert.isTrue(mouseDown.defaultPrevented, 'mousedown prevents Gecko from focusing the rail on pointer clicks');
+      // Even if a platform still dispatches focus during pointerdown, it must not latch keyboardFocused.
+      rail.dispatchEvent(new win.FocusEvent('focus'));
+      rail.dispatchEvent(new win.PointerEvent('pointerup', { bubbles: true, button: 0, clientX: p3.x, clientY: p3.y }));
+      await wait();
+      assert.isTrue(preview.hidden, 'clicking a marker hides the preview immediately');
+      assert.notStrictEqual(doc.activeElement, rail, 'clicking a marker must not leave the rail focused');
+
+      // Moving across a neighboring marker while leaving the rail must not reopen or stick the preview.
+      rail.dispatchEvent(new win.PointerEvent('pointermove', { bubbles: true, clientX: p4.x, clientY: p4.y }));
+      await wait();
+      assert.isTrue(preview.hidden, 'passing an adjacent marker before leaving stays hidden');
+      rail.dispatchEvent(new win.PointerEvent('pointerleave', { bubbles: false, clientX: p4.x - 40, clientY: p4.y }));
+      await wait();
+      assert.isTrue(preview.hidden, 'leaving the rail after a click keeps the preview hidden');
+
+      // Re-entering the rail restores normal hover preview and dismisses on leave.
+      rail.dispatchEvent(new win.PointerEvent('pointermove', { bubbles: true, clientX: p5.x, clientY: p5.y }));
+      await wait();
+      assert.isFalse(preview.hidden, 're-entering the rail restores hover previews');
+      assert.equal(rail.querySelector('.chat-turn-navigator-preview-user')?.textContent?.trim(), 'Question 5');
+      rail.dispatchEvent(new win.PointerEvent('pointerleave', { bubbles: false, clientX: p5.x - 40, clientY: p5.y }));
+      await wait();
+      assert.isTrue(preview.hidden, 'leaving the rail dismisses the hover preview');
+
+      // Native Gecko mouse synthesis verifies EventStateManager never focuses the rail on click.
+      const utils = (win as any).windowUtils;
+      if (utils?.sendMouseEvent) {
+        const p6 = markerPoint(6);
+        const p7 = markerPoint(7);
+        const railRect = rail.getBoundingClientRect();
+        utils.sendMouseEvent('mousemove', p6.x, p6.y, 0, 0, 0);
+        await wait();
+        assert.isFalse(preview.hidden, 'native mousemove opens preview');
+        utils.sendMouseEvent('mousedown', p6.x, p6.y, 0, 1, 0);
+        utils.sendMouseEvent('mouseup', p6.x, p6.y, 0, 1, 0);
+        await wait();
+        assert.isTrue(preview.hidden, 'native click hides preview');
+        assert.notStrictEqual(doc.activeElement, rail, 'native click does not focus rail');
+        utils.sendMouseEvent('mousemove', p7.x, p7.y, 0, 0, 0);
+        utils.sendMouseEvent('mousemove', railRect.left - 30, p7.y, 0, 0, 0);
+        await wait();
+        assert.isTrue(preview.hidden, 'moving away natively after click keeps preview hidden');
+      }
+
+      // Keyboard focus still opens previews and Escape / blur dismisses them.
+      rail.focus();
+      if (!doc.hasFocus()) rail.dispatchEvent(new win.FocusEvent('focus'));
+      await wait();
+      assert.isFalse(preview.hidden, 'keyboard focus shows the preview');
+      rail.dispatchEvent(new win.KeyboardEvent('keydown', { bubbles: true, key: 'Escape' }));
+      await wait();
+      assert.isTrue(preview.hidden, 'Escape hides the keyboard preview');
+      rail.blur();
+      if (!doc.hasFocus()) rail.dispatchEvent(new win.FocusEvent('blur'));
+      await wait();
+      assert.isTrue(preview.hidden);
+    } finally {
+      navigator.destroy();
+    }
+  });
+
   it('keeps the preferences model selector separated from the Edit Models button', async function () {
     const pane = Zotero.PreferencePanes.pluginPanes.find((entry) => entry.pluginID === addon.data.config.addonID);
     assert.isDefined(pane, 'plugin preference pane should be registered');
