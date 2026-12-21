@@ -218,9 +218,13 @@ export function registerReaderInitializer() {
         };
         let timer: number | undefined;
         let stopped = false;
+        // Clear the selection before cleanup, so a cleanup error cannot leave a stale reference in the chat.
         const onDocumentUnload = () => {
-          stop();
-          clearReaderSelection(reader);
+          try {
+            clearReaderSelection(reader);
+          } finally {
+            stop();
+          }
         };
         function stop() {
           if (stopped) return;
@@ -236,12 +240,14 @@ export function registerReaderInitializer() {
           unregisterModelInfoAnchors(popupContainer);
         }
         const onPopupGone = () => {
-          stop();
-          clearAutoTranslation(reader);
-          // Selecting new text re-renders the popup: a newer selection has
-          // already overwritten the cached state — leave it alone.
-          if (addon.data.selection.currentAnnotation !== annotation) return;
-          clearReaderSelection(reader);
+          try {
+            clearAutoTranslation(reader);
+            // Selecting new text re-renders the popup: a newer selection has
+            // already overwritten the cached state — leave it alone.
+            if (addon.data.selection.currentAnnotation === annotation) clearReaderSelection(reader);
+          } finally {
+            stop();
+          }
         };
         if (view) {
           selectionPopupWatchers.set(readerKey, stop);
