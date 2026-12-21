@@ -4,6 +4,7 @@ import { InputArea, type InputAreaAPI } from '../src/components/inputArea';
 import { getPref, setPref } from '../src/utils/prefs';
 import type { UserPrompt } from '../src/types';
 import { getString } from '../src/utils/locale';
+import { config } from '../package.json';
 
 const styles: UserPrompt[] = [
   { id: 'style-reviewer', name: 'Reviewer', description: 'Point out weaknesses first', prompt: 'Answer as a critical reviewer.' },
@@ -32,8 +33,20 @@ describe('reply style', function () {
   const sessionIds: string[] = [];
   const conversationIds: string[] = [];
 
+  // Each suite in test/ sets up the plugin globals itself; another suite may have restored them.
+  const scope = globalThis as any;
+  let originalGlobals: { addon: any; ztoolkit: any };
+
   before(function () {
     assert.include(PathUtils.profileDir.replace(/\\/g, '/'), '/.scaffold/test/profile');
+    originalGlobals = { addon: scope.addon, ztoolkit: scope.ztoolkit };
+    scope.addon = (Zotero as any)[config.addonInstance];
+    scope.ztoolkit = scope.addon.data.ztoolkit;
+  });
+
+  after(function () {
+    scope.addon = originalGlobals.addon;
+    scope.ztoolkit = originalGlobals.ztoolkit;
   });
 
   beforeEach(function () {
