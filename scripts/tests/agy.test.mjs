@@ -715,6 +715,7 @@ test('cancellation sends session/cancel, kills stalled child and never starts if
 
 // Backend-to-UI contract tests.
 let uiEvents = [];
+let renderContexts = [];
 let fakeResponse;
 let capturedModel;
 let capturedPrompt;
@@ -741,7 +742,10 @@ globalThis.__agyBackendFixture = {
     return { tools: [{ name: 'read' }], call: async () => ({ content: [] }) };
   },
   start: () => uiEvents.push('start'),
-  update: async (data) => uiEvents.push(['update', data.fullText, data.segmentText, data.force]),
+  update: async (data) => {
+    renderContexts.push(data.renderContext);
+    uiEvents.push(['update', data.fullText, data.segmentText, data.force]);
+  },
   end: (_session, usage, aborted) => uiEvents.push(['end', usage, aborted]),
   error: (data) => uiEvents.push(['error', data.error]),
   translation: (_session, value) => uiEvents.push(['translation', value]),
@@ -801,6 +805,28 @@ test('backend renders streamed text, reports usage and triggers version refresh'
   assert.match(JSON.stringify(capturedPrompt), /question/);
   assert.deepEqual(uiEvents.at(-1), ['end', { promptTokens: 5, completionTokens: 4, totalTokens: 9 }, undefined]);
   assert.deepEqual(globalThis.__agyBackendFixture.refreshes, [['1.5.18']]);
+});
+
+test('streaming text renders every delta with one render cache, so a slow answer does not arrive in jumps', async () => {
+  const fixture = globalThis.__agyBackendFixture;
+  fixture.agentRun = async (onText) => {
+    for (const text of ['The', 'The method', 'The method uses', 'The method uses EEG.']) await onText(text, text);
+    return { text: 'The method uses EEG.', segment: 'The method uses EEG.', path: '/bin/agy', version: '1.0.0' };
+  };
+  renderContexts = [];
+  try {
+    await streamAgy([{ role: 'user', content: 'q' }], makeSession('normal'));
+  } finally {
+    fixture.agentRun = undefined;
+  }
+  const updates = uiEvents.filter((event) => event[0] === 'update');
+  // Each delta is shorter than the chat's 20-character gate, so every update must be forced.
+  assert.deepEqual(
+    updates.slice(0, 4).map((update) => [update[1], update[3]]),
+    ['The', 'The method', 'The method uses', 'The method uses EEG.'].map((text) => [text, true])
+  );
+  assert.ok(renderContexts[0] instanceof Map);
+  assert.ok(renderContexts.every((context) => context === renderContexts[0]));
 });
 
 test('backend Agent mode flushes pre-tool text before tool card and renders post-tool text below it', async () => {
