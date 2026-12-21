@@ -1,7 +1,7 @@
 import { asSchema, type ModelMessage } from 'ai';
 import type { Session } from '../chatManager';
-import { getSharedToolDefinitions } from '../agentTools';
-import { onToolCallEndV2, onToolCallStartV2 } from '../../ui/hosts/chat/chatUI';
+import type { ChatUIMessageChunk } from '../../types/chatUIMessage';
+import { createAgentToolsContext, executeSharedTool, getSharedToolDefinitions } from '../agentTools';
 import type { ClaudeToolResult, ClaudeToolServer } from './protocol';
 
 const MAX_TOOL_CALLS = 30;
@@ -22,19 +22,26 @@ export function toolOutput(output: unknown): ClaudeToolResult {
 
 /**
  * AI Bar's Agent tools for one Claude Code turn: the same handlers, validation and
- * limits as the Codex path. `beforeTool` lets the caller finish rendering the text
- * written before the call, so the tool card appears below it.
+ * limits as the API and Codex paths. Emits standard `UIMessageChunk` tool events
+ * into the unified host stream runner (`session.pending.streamRunner`).
  */
 export function zoteroToolServer(
   session: Session,
   signal: AbortSignal | undefined,
   messages: ModelMessage[],
-  beforeTool: () => Promise<void> = async () => {}
+  beforeTool: () => Promise<void> = async () => {},
+  emitChunk?: (chunk: ChatUIMessageChunk) => void
 ): ClaudeToolServer {
   const definitions = getSharedToolDefinitions(session.kind);
+  const toolsContext = createAgentToolsContext(session, { imageSupport: true, turnSignal: signal });
   const writes = new Map<string, Promise<ClaudeToolResult>>();
   let count = 0;
   let questionQueue = Promise.resolve();
+  const pushChunk = (chunk: ChatUIMessageChunk) => {
+    if (emitChunk) emitChunk(chunk);
+    else session.pending?.streamRunner?.chunks.push(chunk);
+  };
+
   return {
     tools: Object.entries(definitions).map(([name, definition]) => ({
       name,
@@ -42,7 +49,6 @@ export function zoteroToolServer(
       inputSchema: asSchema(definition.inputSchema).jsonSchema,
     })),
     call(name, args, toolUseId) {
-      // A repeated add_paper with identical arguments must not add the paper twice.
       const writeKey = name === 'add_paper' ? JSON.stringify(args) : undefined;
       if (writeKey && writes.has(writeKey)) return writes.get(writeKey)!;
       const definition = Object.hasOwn(definitions, name) ? definitions[name] : undefined;
@@ -54,28 +60,30 @@ export function zoteroToolServer(
         if (signal?.aborted) return toolError('操作已取消。');
         await beforeTool();
         if (signal?.aborted) return toolError('操作已取消。');
-        const ui = { toolCallId: toolUseId ?? `claude-tool-${callNumber}`, toolName: name, input: args };
-        // ask_user renders its own question card instead of a tool box.
-        if (name !== 'ask_user') onToolCallStartV2(session, ui);
+        const toolCallId = toolUseId ?? `claude-tool-${callNumber}`;
+        if (name !== 'ask_user') {
+          pushChunk({ type: 'tool-input-available', toolCallId, toolName: name, input: args ?? {}, dynamic: true } as ChatUIMessageChunk);
+        }
         try {
-          const input = definition.inputSchema.parse(args);
-          const output = await definition.execute(input, {
-            experimental_context: session,
-            imageSupport: true,
+          const output = await executeSharedTool(definition, args, {
+            context: (toolsContext as Record<string, unknown>)[name],
             abortSignal: signal,
-            toolCallId: ui.toolCallId,
+            toolCallId,
             messages,
           });
           if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-          if (name !== 'ask_user') onToolCallEndV2(session, { ...ui, output });
+          if (name !== 'ask_user') {
+            pushChunk({ type: 'tool-output-available', toolCallId, toolName: name, output: output ?? {}, dynamic: true } as ChatUIMessageChunk);
+          }
           return toolOutput(output);
         } catch (error) {
           const message = signal?.aborted ? '操作已取消。' : (error as Error).message || 'Tool failed.';
-          if (!signal?.aborted) onToolCallEndV2(session, { ...ui, output: { error: message } });
+          if (!signal?.aborted && name !== 'ask_user') {
+            pushChunk({ type: 'tool-output-available', toolCallId, toolName: name, output: { error: message }, dynamic: true } as ChatUIMessageChunk);
+          }
           return toolError(message);
         }
       };
-      // The shared chat UI owns only one pending question per session.
       const work = name === 'ask_user' ? questionQueue.then(execute) : execute();
       if (name === 'ask_user')
         questionQueue = work.then(

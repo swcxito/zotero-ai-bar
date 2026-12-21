@@ -52,8 +52,8 @@
     return {
       ...app.elements(),
       refreshEmpty: app.refreshEmpty,
-      appendMessage: app.appendMessage,
-      removeMessage: app.removeMessage,
+      setEntries: app.setEntries,
+      getEntryElement: app.getEntryElement,
       clearMessages: app.clearMessages,
       destroy() {},
     };

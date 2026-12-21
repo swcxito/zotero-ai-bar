@@ -20,13 +20,16 @@
   import type { ToolDetails } from './contract';
   import Icon from '../shared/Icon.svelte';
   import { flushSync } from 'svelte';
+
   let {
     name,
     summary,
     details,
     expanded = $bindable(false),
     isReasoning = false,
-    reasoningNode,
+    onToggle,
+    resolvePayload,
+    openImage,
     onElement,
   }: {
     name: string;
@@ -34,21 +37,55 @@
     details: ToolDetails;
     expanded?: boolean;
     isReasoning?: boolean;
-    reasoningNode?: Text;
+    onToggle?: (next: boolean) => void;
+    resolvePayload?: (payloadRef: string) => string | undefined;
+    openImage?: (anchor: HTMLElement, images: string[], index: number) => void;
     onElement?: (el: HTMLElement) => void;
   } = $props();
 
+  let rootEl = $state<HTMLElement>();
+
   function report(el: HTMLElement) {
+    rootEl = el;
     onElement?.(el);
   }
 
+  function handleToggle() {
+    const next = !expanded;
+    if (onToggle) {
+      onToggle(next);
+    } else {
+      flushSync(() => (expanded = next));
+    }
+  }
+
+  // Lazy-resolve deferred heavy tool payloads only when expanded (or for images).
+  const resolvedDeferredText = $derived(
+    typeof details === 'object' && details.kind === 'deferred-text' ? (expanded ? (resolvePayload?.(details.payloadRef) ?? details.preview) : '') : ''
+  );
+
+  const resolvedGrepResults = $derived(
+    typeof details === 'object' && details.kind === 'grep'
+      ? details.results !== undefined
+        ? details.results
+        : expanded && details.payloadRef
+          ? (resolvePayload?.(details.payloadRef) ?? '')
+          : ''
+      : ''
+  );
+
+  const resolvedImageSrc = $derived(
+    typeof details === 'object' && details.kind === 'image'
+      ? details.src || (details.payloadRef ? resolvePayload?.(details.payloadRef) : undefined)
+      : undefined
+  );
+
   function reasoning(target: HTMLElement, text: string) {
-    const node = reasoningNode ?? target.ownerDocument.createTextNode(text);
-    if (node.data !== text) node.data = text;
+    const node = target.ownerDocument.createTextNode(text);
     target.replaceChildren(node);
     return {
       update(next: string) {
-        if (next.length > node.length) {
+        if (next.length > node.length && next.startsWith(node.data)) {
           node.appendData(next.slice(node.length));
         } else if (next !== node.data) {
           node.data = next;
@@ -71,7 +108,7 @@
     type="button"
     class="tool-call-header flex w-full cursor-pointer select-none items-center gap-2 p-2 text-left"
     aria-expanded={expanded}
-    onclick={() => flushSync(() => (expanded = !expanded))}
+    onclick={handleToggle}
   >
     <span class="tool-call-icon flex shrink-0 items-center justify-center"><Icon name={ICON_MAP[name] || 'Wrench'} /></span>
     <span class="tool-call-name shrink-0 text-xs font-semibold leading-none text-skin-base">{name}</span>
@@ -87,9 +124,14 @@
       expanded ? 'max-h-[32rem] overflow-y-auto overflow-x-hidden' : 'max-h-0 overflow-hidden',
     ]}
   >
-    <div class="tool-call-details-inner p-2 font-mono text-xs text-skin-base" class:whitespace-pre-wrap={typeof details === 'string'}>
+    <div
+      class="tool-call-details-inner p-2 font-mono text-xs text-skin-base"
+      class:whitespace-pre-wrap={typeof details === 'string' || (typeof details === 'object' && details.kind === 'deferred-text')}
+    >
       {#if typeof details === 'string'}
         {details}
+      {:else if details.kind === 'deferred-text'}
+        {resolvedDeferredText}
       {:else if details.kind === 'reasoning'}
         <div class="chat-reasoning-text whitespace-pre-wrap" use:reasoning={details.text}></div>
       {:else if details.kind === 'grep'}
@@ -98,12 +140,20 @@
             {#each details.params as param}<span class="inline-flex items-center rounded-skin-sm bg-skin-soft px-1.5 text-skin-muted">{param}</span
               >{/each}
           </div>
-          <div class="whitespace-pre-wrap">{details.results}</div>
+          <div class="whitespace-pre-wrap">{resolvedGrepResults}</div>
         </div>
       {:else if details.kind === 'image'}
-        <button type="button" onclick={details.open}
-          ><img src={details.src} alt={summary} class="max-h-96 max-w-full cursor-pointer rounded-skin-sm object-contain" /></button
-        >
+        {#if resolvedImageSrc}
+          <button
+            type="button"
+            onclick={(event) => {
+              if (details.open) details.open();
+              else if (openImage && resolvedImageSrc) openImage(rootEl ?? event.currentTarget, [resolvedImageSrc], 0);
+            }}
+          >
+            <img src={resolvedImageSrc} alt={summary} class="max-h-96 max-w-full cursor-pointer rounded-skin-sm object-contain" />
+          </button>
+        {/if}
       {:else if details.kind === 'error'}
         <span class="text-skin-danger">{details.message}</span>
       {:else if details.kind === 'answers'}

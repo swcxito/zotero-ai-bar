@@ -27,7 +27,7 @@ import { getPref, setPref } from './prefs';
 import { getString } from './locale';
 import { openChatConfirmDialog } from '../runtime/chatDialog';
 
-Zotero.debug('[zaibar-providers] module loaded');
+if (typeof Zotero !== 'undefined') Zotero.debug?.('[zaibar-providers] module loaded');
 
 /** 模态类型 */
 export type ModalityType = 'audio' | 'image' | 'pdf' | 'text' | 'video';

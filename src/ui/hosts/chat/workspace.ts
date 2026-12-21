@@ -10,13 +10,13 @@ import { sessionMessageContainer } from '../../../utils/chatSessionDOM';
 import { registerChatSkinRoot } from '../../../utils/chatSkin';
 import { getString } from '../../../utils/locale';
 import { renderMarkdown } from '../../../utils/markdown';
-import { attachMarkdownHandlers, createSkinPreview, renderPersistedTranscript } from './chatUI';
+import { attachMarkdownHandlers, createChatViewCommands, createSkinPreview, renderPersistedTranscript } from './chatUI';
 import { createChatHistoryController, workspaceSession, workspaceInputContext } from './chatViewController';
 import { GLOBAL_AGENT_SESSION_ID, subscribeChatWorkspace, type ChatWorkspaceHost } from '../../../modules/chatWorkspace';
 import { createChatEmptyBinding, syncChatEmptyState } from './chatEmptyState';
 import { createHeaderState } from './chatHeader';
 import { createInputAreaSession } from './inputArea';
-import { registerChatMessageList } from './messages';
+import { bindSessionPageToStore, copyTranscriptEntry } from './messages';
 
 const SIDEBAR_STYLESHEETS = ['styles/katex.min.css', 'styles/atom-one.css', 'app.css', 'scripts/ui.css', 'styles/skins.css'].map(
   (path) => chatContentUrl + path
@@ -57,17 +57,6 @@ export function mountChatWorkspace(root: HTMLElement, host: ChatWorkspaceHost, l
     skin: sidebar ? registerChatSkinRoot : undefined,
     userSelectNone: !sidebar,
     resolveMessageContainer: sessionMessageContainer,
-    onRenderUserBubble: sidebar
-      ? undefined
-      : async (bubble, text, sessionId) => {
-          const body = bubble.querySelector<HTMLElement>('.chat-message');
-          if (!body || !text) return;
-          const html = await renderMarkdown(text, addon.chatManager.sessionsMap.get(sessionId)?.itemId);
-          if (!body.isConnected) return;
-          body.innerHTML = html;
-          attachMarkdownHandlers(body);
-          body.dataset.markdown = text;
-        },
   });
 
   const workspace = ui.workspace(root, {
@@ -79,12 +68,29 @@ export function mountChatWorkspace(root: HTMLElement, host: ChatWorkspaceHost, l
     createPage(id) {
       const empty = createChatEmptyBinding();
       emptyBindings.set(id, empty);
+      const commands = createChatViewCommands({
+        sessionId: id,
+        getContainer: () => sessionMessageContainer(id),
+      });
       return {
         sidebar,
         t: getString,
         translationLabel: (text) => getString('chat-turn-navigator-translation', { args: { text } }),
         turnLabel: (index) => getString('chat-turn-navigator-turn-label', { args: { index: index + 1 } }),
         empty: empty.props,
+        commands,
+        itemId: addon.chatManager.sessionsMap.get(id)?.itemId,
+        renderUserMarkdown: sidebar
+          ? undefined
+          : async (body, text) => {
+              if (!text) return;
+              const html = await renderMarkdown(text, addon.chatManager.sessionsMap.get(id)?.itemId);
+              if (!body.isConnected) return;
+              body.innerHTML = html;
+              attachMarkdownHandlers(body);
+              body.dataset.markdown = text;
+            },
+        copyEntry: (entry, element, markdown) => copyTranscriptEntry(entry, element, markdown, commands.copyText),
       };
     },
   });
@@ -101,12 +107,14 @@ export function mountChatWorkspace(root: HTMLElement, host: ChatWorkspaceHost, l
       registerChatSkinRoot(shell);
       applyChatFontSize(messageContainer);
       const releaseSelection = registerChatSelectionCopyContainer(messageContainer);
-      const releaseMessages = registerChatMessageList(messageContainer, view);
+      const storeBinding = bindSessionPageToStore(id, view, {
+        getItemId: () => addon.chatManager.sessionsMap.get(id)?.itemId,
+      });
       const releaseEmpty = empty.bind(messageContainer, view.refreshEmpty);
       pages.set(id, page);
       ownChatView(page, () => {
         releaseSelection();
-        releaseMessages();
+        storeBinding.dispose();
         releaseEmpty();
         pages.delete(id);
         if (!disposed) workspace.remove(id);

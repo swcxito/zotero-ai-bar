@@ -16,7 +16,7 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
-import { imageDraft, showChatImages, MAX_IMAGES } from './imagePreview';
+import { imageDraft, MAX_IMAGES } from './imagePreview';
 import { modelSelector } from './modelSelection';
 import { getString } from '../../../utils/locale';
 import { codexEfforts } from '../../../modules/codex/settings';
@@ -33,7 +33,7 @@ import { windowServices } from '../../../runtime/windowServices';
 import type { ComposerProps, ComposerView } from '../../chat/contract';
 import { checkModelSupportsImage, getActiveModelContextLimit, promptModelImageUnsupported } from '../../../utils/providers';
 import { contextTokenInfo, type ContextTokenInfo } from '../../../utils/tokenUsage';
-import { appendUserMessageBubble } from './messages';
+import { chatStreamStore } from '../../../modules/chatStreamStore';
 import { readChatTextDraft, writeChatTextDraft } from '../../../utils/chatDraft';
 import { applyChatInputFontSize } from '../../../utils/chatFontSize';
 import { isUsableNode } from '../../../utils/domLife';
@@ -216,10 +216,6 @@ export function createInputAreaSession(
     if (!disposed) composer?.setHint(text, tab);
   }
 
-  function openBubbleImageViewer(images: string[], index: number) {
-    if (element) showChatImages(element, images, index, sourceTabId);
-  }
-
   async function handleSend(text: string) {
     const imageCount = preview.getCount();
     if (!text && imageCount === 0) return;
@@ -256,11 +252,11 @@ export function createInputAreaSession(
       preview.render();
     }
 
-    const userBubble = appendUserMessageBubble(messageContainer, text, imageUrls, openBubbleImageViewer, selectionSnapshot.text);
-    if (opts?.onRenderUserBubble) {
-      await opts.onRenderUserBubble(userBubble, text, requestContext.sessionId);
-      if (disposed || !messageContainer.isConnected || !userBubble.isConnected) return;
-    }
+    chatStreamStore.appendUserEntry(requestContext.sessionId, {
+      text,
+      images: imageUrls.length > 0 ? imageUrls : undefined,
+      reference: selectionSnapshot.text,
+    });
     messageContainer.scrollTo({ top: messageContainer.scrollHeight, behavior: 'smooth' });
 
     composer?.clearDraft();

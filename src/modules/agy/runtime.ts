@@ -12,6 +12,7 @@ import {
   agyPermissionResult,
   agyTierFromSessionNew,
   ensureLoopbackNoProxy,
+  isAllowedAgyToolCall,
   redactAgyError,
   resolveAgySessionModel,
   type AgyModel,
@@ -167,7 +168,7 @@ async function startAcpProcess(
     if (message.method === 'session/request_permission') {
       const reply = agyPermissionResult(message.params, allowedToolNames);
       const toolName = typeof message.params?.toolCall?.name === 'string' ? message.params.toolCall.name : '';
-      const allowed = !!(allowedToolNames && toolName && allowedToolNames.has(toolName));
+      const allowed = isAllowedAgyToolCall(message.params?.toolCall, allowedToolNames);
       if (!allowed && toolName) {
         onDeniedTool?.(toolName);
       }

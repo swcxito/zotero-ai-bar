@@ -1,5 +1,5 @@
 import type { ModelMessage } from 'ai';
-import { createCheckpointMessage, type ContextCheckpoint } from './contextCompaction';
+import { createCheckpointMessage, isCheckpointMessage, type ContextCheckpoint } from './contextCompaction';
 import { sanitizeCodexBinding, type CodexBinding } from './codex/policy';
 
 export type ConversationScope = `article:${number}` | 'global-agent';
@@ -519,7 +519,7 @@ function contentToText(content: any): string {
 
 export function normalizeTextContext(messages: ModelMessage[], maxRounds: number): PersistedTextMessage[] {
   const textMessages = messages
-    .filter((message) => message.role === 'user' || message.role === 'assistant')
+    .filter((message) => (message.role === 'user' || message.role === 'assistant') && !isCheckpointMessage(message))
     .map((message) => ({ role: message.role as 'user' | 'assistant', content: contentToText((message as any).content) }))
     .filter(isTextMessage);
   const starts: number[] = [];
