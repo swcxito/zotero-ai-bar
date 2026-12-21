@@ -120,7 +120,20 @@ export class PromptEditor {
     desc.className = 'truncate text-sm text-zinc-500 dark:text-zinc-400';
     desc.textContent = prompt.description || 'No description';
 
-    textWrap.append(name, desc);
+    const nameRow = this.doc.createElement('div');
+    nameRow.className = 'flex items-center gap-1.5 overflow-hidden';
+    nameRow.appendChild(name);
+    // A prompt without text is kept as a draft and left out of every menu.
+    if (!prompt.prompt?.trim()) {
+      const draft = this.doc.createElement('span');
+      draft.className = 'prompt-draft-badge shrink-0 rounded px-1.5 text-xs text-zinc-500 bg-zinc-100 dark:bg-zinc-800 dark:text-zinc-400';
+      draft.setAttribute('data-l10n-id', getLocaleID('pref-prompteditor-draft'));
+      draft.textContent = 'Draft';
+      nameRow.appendChild(draft);
+      void (this.doc as any).l10n?.translateFragment(draft);
+    }
+
+    textWrap.append(nameRow, desc);
     content.append(handle, textWrap);
 
     const deleteButton = this.doc.createElement('button');

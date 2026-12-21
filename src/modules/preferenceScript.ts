@@ -18,6 +18,7 @@
 
 import { config } from '../../package.json';
 import { getPref, setPref } from '../utils/prefs';
+import { defaultReplyStyleId, findReplyStyle } from '../utils/replyStyle';
 import type { ProviderId } from '../utils/providers';
 import { saveV2Config } from '../utils/providers';
 import { openDialog } from './modelDialog';
@@ -309,11 +310,34 @@ async function updatePrefsUI() {
   }
 
   renderPromptPreview();
+  renderDefaultReplyStyle(doc);
   const promptEditButton = doc.querySelector(makeId('prompt-edit-button'));
   if (promptEditButton) {
     promptEditButton.addEventListener('click', () => {
-      openPromptEditor(() => renderPromptPreview());
+      openPromptEditor(() => {
+        renderPromptPreview();
+        renderDefaultReplyStyle(doc);
+      });
     });
+  }
+}
+
+/** Fill the default reply style menu with the custom prompts that have text. */
+function renderDefaultReplyStyle(doc: Document) {
+  const select = doc.querySelector(makeId('default-reply-style')) as HTMLSelectElement | null;
+  if (!select) return;
+  while (select.options.length > 1) select.remove(1);
+  for (const prompt of addon.data.userPrompts ?? []) {
+    if (!findReplyStyle(prompt.id)) continue;
+    const option = doc.createElement('option');
+    option.value = prompt.id;
+    option.textContent = prompt.name;
+    select.appendChild(option);
+  }
+  select.value = defaultReplyStyleId();
+  if (!select.dataset.bound) {
+    select.dataset.bound = 'true';
+    select.addEventListener('change', () => setPref('chat.defaultReplyStyle', select.value));
   }
 }
 

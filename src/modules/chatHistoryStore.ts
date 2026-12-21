@@ -36,6 +36,8 @@ export interface PersistedConversation {
   contextMessages: ModelMessage[];
   checkpoint?: ContextCheckpoint;
   codex?: CodexBinding;
+  /** Id of the custom prompt used as this conversation's reply style. */
+  replyStyle?: string;
 }
 
 export interface PersistedChatHistoryFile {
@@ -293,6 +295,7 @@ function sanitizeConversation(value: any): PersistedConversation | undefined {
     contextMessages: Array.isArray(value.contextMessages) ? value.contextMessages.filter(isModelMessage) : [],
     checkpoint: sanitizeCheckpoint(value.checkpoint),
     codex: sanitizeCodexBinding(value.codex),
+    ...(typeof value.replyStyle === 'string' && value.replyStyle ? { replyStyle: value.replyStyle } : {}),
   };
 }
 

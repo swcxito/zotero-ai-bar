@@ -5,6 +5,7 @@ import type { AgentUserAnswer, Session, TokenCounts, TokenUsage } from '../chatM
 import { getSharedToolDefinitions } from '../agentTools';
 import { askUserSchema, type AskUserPayload } from '../../utils/agentSchemas';
 import { getPref } from '../../utils/prefs';
+import { replyStyleFingerprint } from '../../utils/replyStyle';
 import { normalizeTokenCounts } from '../../utils/tokenUsage';
 import { TOOL_PROGRESS_INSTRUCTIONS } from '../../utils/prompts';
 import { stripToolAnswerMarker } from '../../utils/toolAnswer';
@@ -302,13 +303,16 @@ export async function streamCodex(
     const toolContext = session.kind === 'global-agent' ? 'explicit-item-id:' : '';
     const before = toolContext + contextFingerprint(session.conversationHistory);
     const existing = session.pending.codexRetry ? session.lastTurnSnapshot?.codexBefore : session.codex;
+    // A resumed thread keeps the instructions it started with, so a changed reply style needs a new thread.
+    const style = translation ? '' : replyStyleFingerprint(session.replyStyleId);
     const canReuse =
       !translation &&
       existing?.account === account &&
       existing.model === model.model &&
       existing.mode === mode &&
       existing.context === before &&
-      (existing.apps || '[]') === appsKey;
+      (existing.apps || '[]') === appsKey &&
+      (existing.style || '') === style;
     if (!session.pending.codexRetry && session.lastTurnSnapshot) session.lastTurnSnapshot.codexBefore = canReuse ? { ...existing! } : undefined;
     if (canReuse) {
       try {
@@ -327,7 +331,7 @@ export async function streamCodex(
       threadId = result.thread.id;
     }
     if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-    binding = { threadId: threadId!, account, model: model.model, mode, context: before, apps: appsKey };
+    binding = { threadId: threadId!, account, model: model.model, mode, context: before, apps: appsKey, ...(style ? { style } : {}) };
     if (appIds.length) {
       // Catalog access alone does not prove that tools are callable under this thread's policy.
       const installed = await rpc.request('app/installed', { threadId, forceRefresh: true }, 60000);
