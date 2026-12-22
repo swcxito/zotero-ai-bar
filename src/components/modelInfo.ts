@@ -126,7 +126,11 @@ export function registerModelInfoAnchor(el: HTMLElement) {
 
 export function unregisterModelInfoAnchors(root: HTMLElement) {
   for (const anchor of addon.data.modelInfoAnchors) {
-    if (!isConnectedNode(anchor) || anchor === root || (isUsableNode(root) && root.contains(anchor))) addon.data.modelInfoAnchors.delete(anchor);
+    // An anchor in another document cannot be inside root. Asking anyway throws when root is
+    // in the PDF view's document, which rejects main-window nodes.
+    if (!isConnectedNode(anchor) || anchor === root || (isUsableNode(root) && anchor.ownerDocument === root.ownerDocument && root.contains(anchor))) {
+      addon.data.modelInfoAnchors.delete(anchor);
+    }
   }
 }
 
