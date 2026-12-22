@@ -71,7 +71,9 @@ export async function renderPersistedTranscript(session: Session, container: HTM
     if (!isCurrentRender()) return;
     const fragment = container.ownerDocument.createDocumentFragment();
     if (turn.userText) {
-      fragment.appendChild(createUserMessageBubble(container.ownerDocument, turn.userText, [], () => undefined, turn.referenceText));
+      fragment.appendChild(
+        createUserMessageBubble(container.ownerDocument, turn.userText, [], () => undefined, turn.referenceText, turn.referenceLocation)
+      );
     }
     const pop = ChatBox({ doc: container.ownerDocument, isUser: false }) as HTMLElement;
     setChatTranslationPreview(pop, !turn.userText ? turn.referenceText : undefined);
@@ -459,7 +461,8 @@ export function onLLMStreamStartV2(session: Session) {
         session.pending.displayUserText.trim(),
         [],
         () => undefined,
-        session.pending.displayReferenceText
+        session.pending.displayReferenceText,
+        session.pending.displayReferenceLocation
       )
     );
     session.pending.shouldRenderUserBubble = false;

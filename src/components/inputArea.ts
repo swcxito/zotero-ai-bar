@@ -711,7 +711,7 @@ export function InputArea(
       updateScreenshotBtnState();
     }
 
-    const userBubble = createUserMessageBubble(doc, text, imageUrls, openBubbleImageViewer, selectionSnapshot.text);
+    const userBubble = createUserMessageBubble(doc, text, imageUrls, openBubbleImageViewer, selectionSnapshot.text, selectionSnapshot.location);
     await opts?.onRenderUserBubble?.(userBubble, text, requestContext.sessionId);
     messageContainer.appendChild(userBubble);
     scrollToBottom();

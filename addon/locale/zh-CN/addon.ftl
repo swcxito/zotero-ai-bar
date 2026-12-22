@@ -15,6 +15,7 @@ chat-save-as-note = 保存为笔记
 chat-regenerate-response = 重新生成
 chat-reference-expand = 展开
 chat-reference-collapse = 收起
+chat-reference-locate = 第 { $page } 页，点击跳到原文
 chat-turn-navigator-label = 对话定位
 chat-empty-greeting = 你好，有什么可以帮你？
 chat-empty-next-poem = 换一句诗词

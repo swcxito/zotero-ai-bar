@@ -31,6 +31,7 @@ import { ExpandButton, ExpandMenuItem } from '../components/buttons/expandButton
 import { Icons } from '../components/common';
 import { IconView } from '../components/iconView';
 import { refreshSelectionHints } from './selectionHint';
+import { getSelectionLocation } from './referenceLocation';
 import { getArticleSessionId } from './chatWorkspace';
 
 function getTargetLanguage(): string {
@@ -383,6 +384,7 @@ function renderAIBar(doc: Document, reader: _ZoteroTypes.ReaderInstance<'pdf' | 
     const command = aiBarCommands[input];
     const selectedText = addon.data.selection.text;
     const contextPromise = selectedText ? addon.data.selection.contextPromise : undefined;
+    const location = selectedText ? getSelectionLocation() : undefined;
 
     if (!selectedText && command) return;
 
@@ -398,7 +400,7 @@ function renderAIBar(doc: Document, reader: _ZoteroTypes.ReaderInstance<'pdf' | 
       // If input matches a command, use the command's prompt; otherwise treat input as a custom prompt
       userPrompt: command?.getPrompt(getTargetLanguage()) ?? input,
       displayUserText: command ? formatPopupActionLabel(getString(command.label)) : input,
-      selectionSnapshot: { text: selectedText, contextPromise },
+      selectionSnapshot: { text: selectedText, contextPromise, location },
       sourceLabel: getReaderSourceLabel(reader),
       isFromPopup: true,
       // Enable auto-copy for smartCopy command only
@@ -451,7 +453,7 @@ function renderAIBar(doc: Document, reader: _ZoteroTypes.ReaderInstance<'pdf' | 
         await addon.chatManager.sendChatRequest({
           userPrompt: up.prompt,
           displayUserText: formatPopupActionLabel(up.name),
-          selectionSnapshot: { text: selectedText, contextPromise: addon.data.selection.contextPromise },
+          selectionSnapshot: { text: selectedText, contextPromise: addon.data.selection.contextPromise, location: getSelectionLocation() },
           sourceLabel: getReaderSourceLabel(reader),
           isFromPopup: true,
           itemId: reader.itemID!,

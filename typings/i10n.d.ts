@@ -24,6 +24,7 @@ export type FluentMessageId =
   | 'chat-mode-title'
   | 'chat-reference-collapse'
   | 'chat-reference-expand'
+  | 'chat-reference-locate'
   | 'chat-regenerate-response'
   | 'chat-save-as-note'
   | 'chat-selection-copy-actions'
