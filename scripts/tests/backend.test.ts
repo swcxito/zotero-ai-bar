@@ -259,6 +259,36 @@ describe('Codex chat backend', function () {
     assert.lengthOf(turns[1].params.input, 1);
   });
 
+  it('starts a new thread when the reply style changes, since a resumed thread keeps its first instructions', async function () {
+    addon.data.userPrompts = [
+      { id: 'storyteller', name: 'Storyteller', description: '', prompt: 'Open with a story.' },
+      { id: 'engineer', name: 'Engineer', description: '', prompt: 'Start with TL;DR.' },
+    ];
+    const starts = () => state.server.requests.filter((r: any) => r.method === 'thread/start').length;
+    const session = sessionFixture();
+    session.replyStyleId = 'storyteller';
+    await streamCodex(messagesFor(session), session);
+    prepareTurn(session);
+    await streamCodex(messagesFor(session), session);
+    assert.equal(starts(), 1, 'an unchanged style resumes the thread');
+    session.replyStyleId = 'engineer';
+    prepareTurn(session);
+    await streamCodex(messagesFor(session), session);
+    assert.equal(starts(), 2, 'switching the style starts a new thread');
+    addon.data.userPrompts[1].prompt = 'End with EOF.';
+    prepareTurn(session);
+    await streamCodex(messagesFor(session), session);
+    assert.equal(starts(), 3, 'editing the active style starts a new thread');
+    session.replyStyleId = '';
+    prepareTurn(session);
+    await streamCodex(messagesFor(session), session);
+    assert.equal(starts(), 4, 'turning the style off starts a new thread');
+    prepareTurn(session);
+    await streamCodex(messagesFor(session), session);
+    assert.equal(starts(), 4);
+    assert.isEmpty(state.errors);
+  });
+
   it('retries by forking before the replaced turn', async function () {
     const session = sessionFixture();
     await streamCodex(messagesFor(session), session);

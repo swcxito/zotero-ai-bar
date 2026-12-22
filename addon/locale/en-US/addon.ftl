@@ -194,6 +194,12 @@ thinking-effort-default = Auto
 
 input-chat-mode-tooltip = Chat mode
 chat-mode-title = Chat mode
+input-reply-style-tooltip = Reply style
+input-reply-style-none-label = Style
+input-reply-style-active = Reply style: { $name }
+reply-style-title = Reply style
+reply-style-none = None
+reply-style-manage = Edit custom prompts…
 chat-mode-normal = Normal
 chat-mode-full-text = Full Text
 chat-mode-agent = Agent

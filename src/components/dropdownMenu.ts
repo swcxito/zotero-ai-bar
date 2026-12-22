@@ -31,6 +31,8 @@ export interface DropdownMenuItem {
   label: string;
   selected?: boolean;
   disabled?: boolean;
+  /** Tooltip, such as a longer description. */
+  title?: string;
   iconText?: string;
   iconMarkup?: string;
   renderLeading?: (doc: Document) => HTMLElement | null;
@@ -114,6 +116,7 @@ export function openDropdownMenu({
         itemEl.disabled = item.disabled ?? false;
         itemEl.dataset.zaibarCopyIgnore = 'true';
         itemEl.className = presentation?.item ?? 'model-dropdown-item';
+        if (item.title) itemEl.title = item.title;
         itemEl.style.userSelect = 'none';
         if (item.disabled) itemEl.style.opacity = '0.45';
         if (item.selected) {

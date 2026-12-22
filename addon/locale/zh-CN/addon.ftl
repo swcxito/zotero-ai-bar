@@ -194,6 +194,12 @@ thinking-effort-default = 默认
 
 input-chat-mode-tooltip = 对话模式
 chat-mode-title = 对话模式
+input-reply-style-tooltip = 回复风格
+input-reply-style-none-label = 风格
+input-reply-style-active = 回复风格：{ $name }
+reply-style-title = 回复风格
+reply-style-none = 无
+reply-style-manage = 编辑自定义提示词…
 chat-mode-normal = 普通
 chat-mode-full-text = 全文
 chat-mode-agent = Agent

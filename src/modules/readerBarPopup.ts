@@ -437,6 +437,8 @@ function renderAIBar(doc: Document, reader: _ZoteroTypes.ReaderInstance<'pdf' | 
   // Add user prompts from addon.data.userPrompts
   const userPrompts = addon.data.userPrompts || [];
   for (const up of userPrompts) {
+    // Drafts (prompts without text) stay in the editor only.
+    if (!up.prompt?.trim()) continue;
     expandMenuItems.push({
       id: `user-${up.id}`,
       icon: Icons.Sparkle,

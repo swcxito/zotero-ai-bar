@@ -23,6 +23,8 @@ import { IconView } from './iconView';
 import { ImagePreview, createImageViewer } from './imagePreview';
 import { MODEL_CHANGE_EVENT, ModelInfo, registerModelInfoAnchor, unregisterModelInfoAnchors } from './modelInfo';
 import { getString } from '../utils/locale';
+import { findReplyStyle } from '../utils/replyStyle';
+import { openPromptEditor } from '../modules/promptEditor';
 import { codexEfforts } from '../modules/codex/settings';
 import { claudeCodeEfforts } from '../modules/claudeCode/settings';
 import { CLAUDE_CODE_PROVIDER_ID, claudeEffort } from '../modules/claudeCode/protocol';
@@ -321,6 +323,49 @@ export function InputArea(
   }
   updateChatModeBtnAppearance();
 
+  // ── reply style button (left, next to chat mode) ──────────────────────────
+  // A saved custom prompt applied to every question in this conversation.
+  // Shows a short "Style" label when none is chosen; the highlighted style name otherwise.
+  const replyStyleBtn = ztoolkit.UI.createElement(doc, 'button', { namespace: 'html' }) as HTMLButtonElement;
+  replyStyleBtn.type = 'button';
+  replyStyleBtn.dataset.zaibarCopyIgnore = 'true';
+  replyStyleBtn.classList.add(
+    'input-reply-style-btn',
+    'input-status-btn',
+    'flex',
+    'items-center',
+    'gap-1',
+    'px-1.5',
+    'py-0.5',
+    'rounded-md',
+    'text-xs',
+    'transition-colors',
+    'min-w-0',
+    'flex-shrink'
+  );
+  replyStyleBtn.style.position = 'relative';
+  replyStyleBtn.setAttribute('aria-haspopup', 'menu');
+
+  function updateReplyStyleBtnAppearance() {
+    const style = findReplyStyle(session.replyStyleId);
+    replyStyleBtn.textContent = '';
+    replyStyleBtn.appendChild(ztoolkit.UI.createElement(doc, 'span', IconView({ iconMarkup: Icons.ReplyStyle, sizeRem: 0.875 })));
+    const label = doc.createElement('span');
+    label.classList.add('truncate');
+    label.style.maxWidth = '7rem';
+    label.textContent = style ? style.name : getString('input-reply-style-none-label');
+    replyStyleBtn.appendChild(label);
+    replyStyleBtn.title = style ? getString('input-reply-style-active', { args: { name: style.name } }) : getString('input-reply-style-tooltip');
+    replyStyleBtn.classList.toggle('text-rose-500', !!style);
+    replyStyleBtn.classList.toggle('dark:text-rose-400', !!style);
+    replyStyleBtn.classList.toggle('text-slate-500', !style);
+    replyStyleBtn.classList.toggle('dark:text-neutral-400', !style);
+  }
+  updateReplyStyleBtnAppearance();
+  const unsubscribeReplyStyle = addon.chatManager.subscribeHistory(() => {
+    if (!disposed) updateReplyStyleBtnAppearance();
+  });
+
   // ── screenshot button (left) ──────────────────────────────────────────
   const screenshotBtn = doc.createElement('button');
   screenshotBtn.title = getString('input-screenshot-tooltip');
@@ -505,7 +550,7 @@ export function InputArea(
 
   const contextRing = createContextRingIndicator(doc, wrapper);
 
-  statusRow.append(chatModeBtn, statusSpacer, contextRing.element, modelInfoBtn, thinkingBtn);
+  statusRow.append(chatModeBtn, replyStyleBtn, statusSpacer, contextRing.element, modelInfoBtn, thinkingBtn);
 
   const disclaimer = doc.createElement('div');
   disclaimer.classList.add('input-disclaimer', 'text-[11px]', 'leading-4', 'text-center', 'text-slate-400', 'dark:text-neutral-500', 'select-none');
@@ -835,6 +880,58 @@ export function InputArea(
       ),
     'click'
   );
+  const replyStyleMenu = bindMenu(
+    replyStyleBtn,
+    () => {
+      const current = findReplyStyle(session.replyStyleId)?.id ?? '';
+      const choose = (id: string) => {
+        addon.chatManager.setReplyStyle(session, id);
+        updateReplyStyleBtnAppearance();
+      };
+      const styles = (addon.data.userPrompts ?? []).filter((prompt) => findReplyStyle(prompt.id));
+      const itemClass = 'chat-mode-dropdown-item flex items-center gap-2 py-2 px-2.5 cursor-pointer whitespace-nowrap text-left w-full';
+      return openDropdownMenu({
+        menuId: 'reply-style-dropdown',
+        anchor: replyStyleBtn,
+        container: wrapper,
+        dropUp: true,
+        align: 'left',
+        presentation: {
+          // Shares the chat mode menu's classes, which the skins style.
+          menu: 'chat-mode-dropdown reply-style-dropdown rounded-lg pb-[3px] text-xs',
+          title: 'chat-mode-dropdown-title pt-2 px-2.5 pb-2 text-[10px] font-semibold uppercase select-none',
+          item: itemClass,
+          list: 'flex flex-col',
+          minWidth: '96px',
+        },
+        groups: [
+          {
+            title: getString('reply-style-title'),
+            items: [
+              { id: '', label: getString('reply-style-none'), selected: current === '', onClick: () => choose('') },
+              ...styles.map((style) => ({
+                id: style.id,
+                label: style.name.length > 40 ? `${style.name.slice(0, 39)}…` : style.name,
+                title: style.description?.trim() || undefined,
+                selected: current === style.id,
+                onClick: () => choose(style.id),
+              })),
+            ],
+          },
+          {
+            items: [
+              {
+                id: 'manage',
+                label: getString('reply-style-manage'),
+                onClick: () => void openPromptEditor(() => !disposed && updateReplyStyleBtnAppearance()),
+              },
+            ],
+          },
+        ],
+      });
+    },
+    'click'
+  );
   const removeThinkingDropdown = () => thinkingMenu.close();
   const removeChatModeDropdown = () => modeMenu.close();
   function syncContextRing() {
@@ -894,6 +991,7 @@ export function InputArea(
       if (resizeFrame !== undefined) doc.defaultView?.cancelAnimationFrame(resizeFrame);
       streamingBySession.clear();
       disposeMenusWithin(wrapper);
+      unsubscribeReplyStyle();
       contextRing.dispose();
       unregisterModelInfoAnchors(wrapper);
       for (const reader of clipboardReaders) {
@@ -924,7 +1022,9 @@ export function InputArea(
       });
       removeThinkingDropdown();
       removeChatModeDropdown();
+      replyStyleMenu.close();
       updateChatModeBtnAppearance();
+      updateReplyStyleBtnAppearance();
       updateThinkingBtnAppearance();
       updateScreenshotBtnState();
       // The mode button is permanently present in every workspace; it is not
