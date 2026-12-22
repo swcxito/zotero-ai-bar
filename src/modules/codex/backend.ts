@@ -5,6 +5,7 @@ import type { AgentUserAnswer, Session, TokenCounts, TokenUsage } from '../chatM
 import { getSharedToolDefinitions } from '../agentTools';
 import { askUserSchema, type AskUserPayload } from '../../utils/agentSchemas';
 import { getPref } from '../../utils/prefs';
+import { replyStyleFingerprint } from '../../utils/replyStyle';
 import { normalizeTokenCounts } from '../../utils/tokenUsage';
 import { TOOL_PROGRESS_INSTRUCTIONS } from '../../utils/prompts';
 import { stripToolAnswerMarker } from '../../utils/toolAnswer';
@@ -302,13 +303,16 @@ export async function streamCodex(
     const toolContext = session.kind === 'global-agent' ? 'explicit-item-id:' : '';
     const before = toolContext + contextFingerprint(session.conversationHistory);
     const existing = session.pending.codexRetry ? session.lastTurnSnapshot?.codexBefore : session.codex;
+    // A resumed thread keeps the instructions it started with, so a changed reply style needs a new thread.
+    const style = translation ? '' : replyStyleFingerprint(session.replyStyleId);
     const canReuse =
       !translation &&
       existing?.account === account &&
       existing.model === model.model &&
       existing.mode === mode &&
       existing.context === before &&
-      (existing.apps || '[]') === appsKey;
+      (existing.apps || '[]') === appsKey &&
+      (existing.style || '') === style;
     if (!session.pending.codexRetry && session.lastTurnSnapshot) session.lastTurnSnapshot.codexBefore = canReuse ? { ...existing! } : undefined;
     if (canReuse) {
       try {
@@ -327,7 +331,7 @@ export async function streamCodex(
       threadId = result.thread.id;
     }
     if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-    binding = { threadId: threadId!, account, model: model.model, mode, context: before, apps: appsKey };
+    binding = { threadId: threadId!, account, model: model.model, mode, context: before, apps: appsKey, ...(style ? { style } : {}) };
     if (appIds.length) {
       // Catalog access alone does not prove that tools are callable under this thread's policy.
       const installed = await rpc.request('app/installed', { threadId, forceRefresh: true }, 60000);
@@ -343,7 +347,7 @@ export async function streamCodex(
         ? session.codexTokenTotal!.usage
         : resumed
           ? undefined
-          : { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+          : { promptTokens: 0, completionTokens: 0, totalTokens: 0, cachedTokens: 0 };
     // Invalidate BEFORE starting a turn. A crash/abort must never resume a remote partial turn.
     if (!translation) {
       session.codex = undefined;
@@ -515,8 +519,11 @@ export async function streamCodex(
           promptTokens: difference(total.promptTokens, last.promptTokens),
           completionTokens: difference(total.completionTokens, last.completionTokens),
           totalTokens: difference(total.totalTokens, last.totalTokens),
+          cachedTokens: difference(total.cachedTokens, last.cachedTokens),
         };
+        const cachedTokens = difference(total.cachedTokens, usageBaseline.cachedTokens);
         turnUsage = {
+          ...(cachedTokens !== undefined && { cachedTokens }),
           promptTokens: difference(total.promptTokens, usageBaseline.promptTokens),
           completionTokens: difference(total.completionTokens, usageBaseline.completionTokens),
           totalTokens: difference(total.totalTokens, usageBaseline.totalTokens),
@@ -527,7 +534,9 @@ export async function streamCodex(
         if (consumptionBefore) {
           const add = (before: number | undefined, value: number | undefined) =>
             before !== undefined && value !== undefined ? before + value : undefined;
+          const cumulativeCachedTokens = add(consumptionBefore.cachedTokens, cachedTokens);
           turnUsage.cumulative = {
+            ...(cumulativeCachedTokens !== undefined && { cachedTokens: cumulativeCachedTokens }),
             promptTokens: add(consumptionBefore.promptTokens, turnUsage.promptTokens),
             completionTokens: add(consumptionBefore.completionTokens, turnUsage.completionTokens),
             totalTokens: add(consumptionBefore.totalTokens, turnUsage.totalTokens),

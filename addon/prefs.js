@@ -23,6 +23,7 @@ pref('llm.modelId', '');
 pref('chat.formulaOptimization', true);
 pref('chat.contextRounds', 8);
 pref('chat.defaultMode', 'normal');
+pref('chat.defaultReplyStyle', '');
 pref('chat.fontSize', 2);
 pref('chat.skin', 'rose');
 pref('poem.token', '');

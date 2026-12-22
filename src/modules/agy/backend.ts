@@ -3,6 +3,7 @@ import type { Session, TokenUsage } from '../chatManager';
 import { normalizeTranslationResultCandidate, type TranslationRequestMeta } from '../../utils/translation';
 import { onLLMStreamStartV2, onLLMStreamUpdateV2, onLLMStreamEndV2, onLLMStreamErrorV2, onTranslationResultV2 } from '../chatUI';
 import { getPref } from '../../utils/prefs';
+import type { MarkdownRenderContext } from '../../utils/markdown';
 import { agyEffort, agyModelSelection, buildAgyPrompt, redactAgyError } from './protocol';
 import { runAgy } from './runtime';
 import { agyEfforts, refreshAgyModels, updateAgyModelContextWindow } from './settings';
@@ -33,12 +34,14 @@ export async function streamAgy(
     );
     // Agent mode: each assistant segment renders in its own text block so text written
     // after a tool call renders below that tool's card.
+    // Render every delta with a render cache, as the Claude Code, API and Codex paths do.
+    const renderContext: MarkdownRenderContext = new Map();
     let unflushed: { fullText: string; segmentText: string } | undefined;
     const server = agent
       ? zoteroAgyToolServer(session, signal, messages, async () => {
           const pending = unflushed;
           unflushed = undefined;
-          if (pending?.segmentText.trim() && !signal?.aborted) await onLLMStreamUpdateV2({ session, ...pending, force: true });
+          if (pending?.segmentText.trim() && !signal?.aborted) await onLLMStreamUpdateV2({ session, ...pending, force: true, renderContext });
         })
       : undefined;
     const result = await runAgy(
@@ -51,9 +54,12 @@ export async function streamAgy(
       signal,
       async (fullText, segmentText) => {
         if (translation || signal?.aborted) return;
-        if (!agent) return onLLMStreamUpdateV2({ session, fullText });
+        if (!agent) return onLLMStreamUpdateV2({ session, fullText, force: true, renderContext });
         unflushed = { fullText, segmentText };
-        if (segmentText.trim()) await onLLMStreamUpdateV2({ session, fullText, segmentText });
+        if (!segmentText.trim()) return;
+        await onLLMStreamUpdateV2({ session, fullText, segmentText, force: true, renderContext });
+        // Already shown in full, so the flush before the next tool card has nothing to add.
+        if (unflushed?.fullText === fullText && unflushed.segmentText === segmentText) unflushed = undefined;
       },
       effort,
       server
@@ -83,9 +89,9 @@ export async function streamAgy(
       if (!normalized) throw new Error('Antigravity returned an incomplete translation. Please retry.');
       onTranslationResultV2(session, normalized);
     } else if (!agent) {
-      await onLLMStreamUpdateV2({ session, fullText: result.text, force: true });
+      await onLLMStreamUpdateV2({ session, fullText: result.text, force: true, renderContext });
     } else if (result.segment.trim()) {
-      await onLLMStreamUpdateV2({ session, fullText: result.text, segmentText: result.segment, force: true });
+      await onLLMStreamUpdateV2({ session, fullText: result.text, segmentText: result.segment, force: true, renderContext });
     }
     onLLMStreamEndV2(session, usage);
   } catch (error) {

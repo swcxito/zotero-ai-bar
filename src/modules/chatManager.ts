@@ -23,6 +23,7 @@ import { sessionMessageContainer } from '../utils/chatSessionDOM';
 // todo !! 一个tab不止对应一个文件
 import { getItemFullText, getItemMetadata } from '../utils/itemContext';
 import { getPref } from '../utils/prefs';
+import { defaultReplyStyleId, findReplyStyle, replyStyleSection } from '../utils/replyStyle';
 import {
   SYSTEM_PROMPT_PREFIX,
   getAutoImagePrompt,
@@ -98,6 +99,8 @@ export class Session {
   agyThinkingEffort?: string;
   sourceLabel?: string;
   chatMode: 'normal' | 'full-text' | 'agent' = 'normal';
+  /** Id of the custom prompt used as this conversation's reply style; '' for none. */
+  replyStyleId = '';
   thinkingEffort: 'none' | 'low' | 'medium' | 'high' | 'xhigh' = 'none';
   itemId?: number;
   capturedPageImages?: string[];
@@ -197,6 +200,7 @@ export class Session {
     this.lockedChatMode = options?.lockedChatMode;
     this.chatMode = (getPref('chat.defaultMode') as Session['chatMode'] | undefined) ?? 'normal';
     if (this.lockedChatMode) this.chatMode = this.lockedChatMode;
+    this.replyStyleId = this.kind === 'translation' ? '' : defaultReplyStyleId();
     const savedEffort = getPref('chat.thinkingEffort') as Session['thinkingEffort'] | undefined;
     this.thinkingEffort = savedEffort ?? 'none';
     ztoolkit.log('[chat] new Session', id, 'chatMode=', this.chatMode, 'thinkingEffort=', this.thinkingEffort);
@@ -226,9 +230,14 @@ export type AgentUserAnswer = {
 };
 
 export interface TokenCounts {
+  /** All input tokens, cached ones included. */
   promptTokens?: number;
   completionTokens?: number;
   totalTokens?: number;
+  /** Input tokens read from the provider's prompt cache. */
+  cachedTokens?: number;
+  /** Input tokens written to the prompt cache (Anthropic bills these above normal input). */
+  cacheWriteTokens?: number;
 }
 
 export interface TokenUsage extends TokenCounts {
@@ -416,6 +425,8 @@ export class ChatManager {
     session.codexConsumption = undefined;
     session.codexContextWindow = undefined;
     session.codex = conversation?.codex ? { ...conversation.codex } : undefined;
+    // A new conversation starts with the default reply style; a saved one keeps its own.
+    session.replyStyleId = session.kind === 'translation' ? '' : conversation ? (conversation.replyStyle ?? '') : defaultReplyStyleId();
     if (!conversation) {
       session.conversationId = this.createConversationId();
       session.conversationTitle = undefined;
@@ -566,7 +577,7 @@ export class ChatManager {
     return true;
   }
 
-  recordCompletedTurn(session: Session, assistantMarkdown: string, aborted?: boolean): void {
+  recordCompletedTurn(session: Session, assistantMarkdown: string, aborted?: boolean, usage?: TokenCounts): void {
     if (aborted || !assistantMarkdown.trim() || session.kind === 'translation') {
       if (session.conversationId && this.pendingSyncedConversations.delete(session.conversationId)) {
         const stored = this.historyStore.get(session.conversationId);
@@ -585,6 +596,7 @@ export class ChatManager {
       referenceText: session.pending.displayReferenceText?.trim() ? session.pending.displayReferenceText : undefined,
       assistantMarkdown,
       sourceLabel: session.pending.displaySourceLabel,
+      ...(usage && { usage }),
     };
     const wasSyncedDuringPending = session.conversationId ? this.pendingSyncedConversations.delete(session.conversationId) : false;
     const preStoreTurnIds = new Set(session.persistedTurns.map((t) => t.id));
@@ -660,6 +672,7 @@ export class ChatManager {
       contextMessages: session.persistedContextMessages,
       checkpoint: session.contextCheckpoint,
       codex: session.codex,
+      ...(session.replyStyleId ? { replyStyle: session.replyStyleId } : {}),
     };
     session.persistedTurns = conversation.turns.map((entry) => ({ ...entry }));
     this.historyStore.upsert(conversation);
@@ -686,6 +699,7 @@ export class ChatManager {
     if (!existing) return;
     this.historyStore.upsert({
       ...existing,
+      ...(session.replyStyleId ? { replyStyle: session.replyStyleId } : { replyStyle: undefined }),
       contextMessages: session.persistedContextMessages,
       checkpoint: session.contextCheckpoint,
       codex: session.codex,
@@ -727,7 +741,23 @@ export class ChatManager {
       contextMessages: session.persistedContextMessages,
       checkpoint: session.contextCheckpoint,
       codex: session.codex,
+      ...(session.replyStyleId ? { replyStyle: session.replyStyleId } : {}),
     });
+  }
+
+  /** Change the reply style of the session's conversation, for this and every later question. */
+  setReplyStyle(session: Session, replyStyleId: string): void {
+    if (session.kind === 'translation') return;
+    const id = findReplyStyle(replyStyleId) ? replyStyleId : '';
+    for (const candidate of this.sessionsMap.values()) {
+      if (candidate === session || (session.conversationId && candidate.conversationId === session.conversationId)) candidate.replyStyleId = id;
+    }
+    const existing = session.conversationId ? this.historyStore.get(session.conversationId) : undefined;
+    if (existing && (existing.replyStyle ?? '') !== id) {
+      const { replyStyle: _previous, ...rest } = existing;
+      this.historyStore.upsert({ ...rest, ...(id ? { replyStyle: id } : {}), updatedAt: Math.max(Date.now(), existing.updatedAt ?? 0) });
+    }
+    this.notifyHistoryChanged();
   }
 
   private getSessionMessageContainer(sessionId: string): HTMLElement | null {
@@ -988,6 +1018,9 @@ export class ChatManager {
         systemPrompt += IMAGE_ANALYSIS_AGENT_SUFFIX;
       }
     }
+
+    const replyStyle = session && session.kind !== 'translation' ? findReplyStyle(session.replyStyleId) : undefined;
+    if (replyStyle) systemPrompt += replyStyleSection(replyStyle);
 
     return systemPrompt;
   }

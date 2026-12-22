@@ -11,6 +11,7 @@ import {
   onTranslationResultV2,
 } from '../chatUI';
 import { getPref } from '../../utils/prefs';
+import type { MarkdownRenderContext } from '../../utils/markdown';
 import { buildClaudeFollowUp, buildClaudeInput, claudeCodeModelSelection, claudeEffort, redactClaudeError, type ClaudeToolEvent } from './protocol';
 import { ClaudeLiveProcess, runClaudeCode } from './runtime';
 import { contextFingerprint } from '../codex/policy';
@@ -146,20 +147,27 @@ export async function streamClaudeCode(
     );
     // Agent mode: each assistant message is its own text block, so text written
     // after a tool call renders below that tool's card. Before a tool card is
-    // added, the text written so far is rendered in full (streaming renders are throttled).
+    // added, the text written so far is rendered in full.
+    // Render every delta, as the API and Codex paths do. Without force the chat waits for 20 new
+    // characters, which shows a slow model's answer in visible jumps. The cache keeps each render cheap,
+    // and the CLI reader waits for the render, so fast output is coalesced.
+    const renderContext: MarkdownRenderContext = new Map();
     let unflushed: { fullText: string; segmentText: string } | undefined;
     let segmented = agent;
     const flushBeforeTool = async () => {
       const pending = unflushed;
       unflushed = undefined;
-      if (pending?.segmentText.trim() && !signal?.aborted) await onLLMStreamUpdateV2({ session, ...pending, force: true });
+      if (pending?.segmentText.trim() && !signal?.aborted) await onLLMStreamUpdateV2({ session, ...pending, force: true, renderContext });
     };
     const server = agent ? zoteroToolServer(session, signal, messages, flushBeforeTool) : undefined;
     const onText = async (fullText: string, segmentText: string) => {
       if (translation || signal?.aborted) return;
       unflushed = { fullText, segmentText };
-      if (!segmented) return onLLMStreamUpdateV2({ session, fullText });
-      if (segmentText.trim()) await onLLMStreamUpdateV2({ session, fullText, segmentText });
+      if (!segmented) return onLLMStreamUpdateV2({ session, fullText, force: true, renderContext });
+      if (!segmentText.trim()) return;
+      await onLLMStreamUpdateV2({ session, fullText, segmentText, force: true, renderContext });
+      // Already shown in full, so the flush before the next tool card has nothing to add.
+      if (unflushed?.fullText === fullText && unflushed.segmentText === segmentText) unflushed = undefined;
     };
     const onToolEvent = async (event: ClaudeToolEvent) => {
       if (signal?.aborted) return;
@@ -189,13 +197,15 @@ export async function streamClaudeCode(
     // After a CLI upgrade the aliases point at new versions; update the menu names in the background.
     void refreshClaudeCodeModels(result.path, result.version).catch(() => undefined);
     if (result.usage) {
-      const promptTokens =
-        (result.usage.input_tokens || 0) + (result.usage.cache_read_input_tokens || 0) + (result.usage.cache_creation_input_tokens || 0);
-      const completionTokens = result.usage.output_tokens || 0;
+      const { cache_read_input_tokens: cachedTokens, cache_creation_input_tokens: cacheWriteTokens } = result.usage;
+      const promptTokens = (result.usage.input_tokens ?? 0) + (cachedTokens ?? 0) + (cacheWriteTokens ?? 0);
+      const completionTokens = result.usage.output_tokens ?? 0;
       usage = {
         promptTokens,
         completionTokens,
         totalTokens: promptTokens + completionTokens,
+        ...(cachedTokens !== undefined && { cachedTokens }),
+        ...(cacheWriteTokens !== undefined && { cacheWriteTokens }),
         ...(result.contextWindow && result.contextWindow > 0 ? { contextWindow: result.contextWindow } : {}),
       };
     }
@@ -213,8 +223,9 @@ export async function streamClaudeCode(
       const normalized = normalizeTranslationResultCandidate(parsed, translation.selectedText);
       if (!normalized) throw new Error('Claude Code returned an incomplete translation. Please retry.');
       onTranslationResultV2(session, normalized);
-    } else if (!segmented) await onLLMStreamUpdateV2({ session, fullText: result.text, force: true });
-    else if (result.segment.trim()) await onLLMStreamUpdateV2({ session, fullText: result.text, segmentText: result.segment, force: true });
+    } else if (!segmented) await onLLMStreamUpdateV2({ session, fullText: result.text, force: true, renderContext });
+    else if (result.segment.trim())
+      await onLLMStreamUpdateV2({ session, fullText: result.text, segmentText: result.segment, force: true, renderContext });
     onLLMStreamEndV2(session, usage);
     // Keep the process only if AI Bar's recorded history still matches what the CLI saw.
     // Remote history merges (e.g. WebDAV sync while the turn ran) invalidate the CLI's context.
