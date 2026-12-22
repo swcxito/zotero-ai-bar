@@ -35,7 +35,7 @@ import { createImageViewer } from '../components/imagePreview';
 import { getReaderByTabId } from './tabObserver';
 import { buildErrorMessage } from './llm';
 import { getActiveModelContextLimit, saveV2Config } from '../utils/providers';
-import { contextTokenInfo, formatTokenCount, normalizeUsage } from '../utils/tokenUsage';
+import { contextTokenInfo, formatTokenCount, normalizeUsage, persistedTokenCounts } from '../utils/tokenUsage';
 import { openCitation } from './citationAction';
 import { getItemFullTextByPage } from '../utils/zoteroItemAccess';
 import { normalizePartOfSpeech, type TranslationResult } from '../utils/translation';
@@ -96,7 +96,9 @@ export async function renderPersistedTranscript(session: Session, container: HTM
     }
     pop.dataset.markdown = turn.assistantMarkdown;
     captureAssistantPreviewSnapshot(pop);
-    pop.querySelector('.chat-actions')?.classList.remove('hidden');
+    const actions = pop.querySelector('.chat-actions') as HTMLElement | null;
+    actions?.classList.remove('hidden');
+    if (actions && turn.usage) appendUsageBadge(actions, turn.usage);
     fragment.appendChild(pop);
     container.appendChild(fragment);
   }
@@ -824,7 +826,7 @@ export function onLLMStreamEndV2(session: Session, usage?: TokenUsage, aborted?:
         });
       }
     }
-    addon.chatManager.recordCompletedTurn(session, (pop as HTMLElement).dataset.markdown || '', aborted);
+    addon.chatManager.recordCompletedTurn(session, (pop as HTMLElement).dataset.markdown || '', aborted, persistedTokenCounts(usage));
   }
   updateSectionInputArea(session.id, false);
   cleanupRequestData(session);
@@ -878,9 +880,17 @@ function appendUsageBadge(actions: HTMLElement, usage: any): void {
   );
   const promptStr = formatTokenCount(normalized.promptTokens);
   const compStr = formatTokenCount(normalized.completionTokens);
-  badge.textContent = `↑${promptStr} ↓${compStr}`;
+  // Show how much of the input came from the prompt cache: cached input costs a
+  // fraction of fresh input, so the raw input count alone overstates the cost.
+  const cached = normalized.cachedTokens;
+  const prompt = normalized.promptTokens;
+  const cachedShare = cached !== undefined && prompt && cached <= prompt ? Math.round((cached / prompt) * 100) : undefined;
+  badge.textContent = `↑${promptStr}${cachedShare !== undefined ? ` (${getString('token-usage-cached-short', { args: { percent: cachedShare } })})` : ''} ↓${compStr}`;
   const titleParts: string[] = [];
   if (normalized.promptTokens !== undefined) titleParts.push(`${getString('token-usage-input')}: ${normalized.promptTokens.toLocaleString()}`);
+  if (cached !== undefined) titleParts.push(`${getString('token-usage-cache-read')}: ${cached.toLocaleString()}`);
+  if (normalized.cacheWriteTokens !== undefined)
+    titleParts.push(`${getString('token-usage-cache-write')}: ${normalized.cacheWriteTokens.toLocaleString()}`);
   if (normalized.completionTokens !== undefined)
     titleParts.push(`${getString('token-usage-output')}: ${normalized.completionTokens.toLocaleString()}`);
   if (normalized.totalTokens !== undefined) titleParts.push(`${getString('token-usage-total')}: ${normalized.totalTokens.toLocaleString()}`);

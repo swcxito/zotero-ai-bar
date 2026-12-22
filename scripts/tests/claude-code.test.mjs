@@ -694,10 +694,15 @@ beforeEach(() => {
 });
 
 test('backend renders final text and reports usage through the existing UI', async () => {
+  fakeResponse.usage.cache_creation_input_tokens = 5;
   await streamClaudeCode([{ role: 'user', content: 'question' }], session('full-text'));
   assert.equal(capturedModel, 'sonnet');
   assert.match(capturedInput, /question/);
-  assert.deepEqual(uiEvents.at(-1), ['end', { promptTokens: 5, completionTokens: 4, totalTokens: 9 }, undefined]);
+  assert.deepEqual(uiEvents.at(-1), [
+    'end',
+    { promptTokens: 10, completionTokens: 4, totalTokens: 14, cachedTokens: 3, cacheWriteTokens: 5 },
+    undefined,
+  ]);
   assert.ok(uiEvents.some((event) => event[0] === 'update'));
   // Every successful reply lets the menu catch up with the CLI version that answered.
   assert.deepEqual(globalThis.__claudeBackendFixture.refreshes, [['/bin/claude', '2.1.302']]);

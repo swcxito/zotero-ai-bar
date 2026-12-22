@@ -226,9 +226,14 @@ export type AgentUserAnswer = {
 };
 
 export interface TokenCounts {
+  /** All input tokens, cached ones included. */
   promptTokens?: number;
   completionTokens?: number;
   totalTokens?: number;
+  /** Input tokens read from the provider's prompt cache. */
+  cachedTokens?: number;
+  /** Input tokens written to the prompt cache (Anthropic bills these above normal input). */
+  cacheWriteTokens?: number;
 }
 
 export interface TokenUsage extends TokenCounts {
@@ -566,7 +571,7 @@ export class ChatManager {
     return true;
   }
 
-  recordCompletedTurn(session: Session, assistantMarkdown: string, aborted?: boolean): void {
+  recordCompletedTurn(session: Session, assistantMarkdown: string, aborted?: boolean, usage?: TokenCounts): void {
     if (aborted || !assistantMarkdown.trim() || session.kind === 'translation') {
       if (session.conversationId && this.pendingSyncedConversations.delete(session.conversationId)) {
         const stored = this.historyStore.get(session.conversationId);
@@ -585,6 +590,7 @@ export class ChatManager {
       referenceText: session.pending.displayReferenceText?.trim() ? session.pending.displayReferenceText : undefined,
       assistantMarkdown,
       sourceLabel: session.pending.displaySourceLabel,
+      ...(usage && { usage }),
     };
     const wasSyncedDuringPending = session.conversationId ? this.pendingSyncedConversations.delete(session.conversationId) : false;
     const preStoreTurnIds = new Set(session.persistedTurns.map((t) => t.id));

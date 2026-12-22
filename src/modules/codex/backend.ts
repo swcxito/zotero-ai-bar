@@ -343,7 +343,7 @@ export async function streamCodex(
         ? session.codexTokenTotal!.usage
         : resumed
           ? undefined
-          : { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+          : { promptTokens: 0, completionTokens: 0, totalTokens: 0, cachedTokens: 0 };
     // Invalidate BEFORE starting a turn. A crash/abort must never resume a remote partial turn.
     if (!translation) {
       session.codex = undefined;
@@ -515,8 +515,11 @@ export async function streamCodex(
           promptTokens: difference(total.promptTokens, last.promptTokens),
           completionTokens: difference(total.completionTokens, last.completionTokens),
           totalTokens: difference(total.totalTokens, last.totalTokens),
+          cachedTokens: difference(total.cachedTokens, last.cachedTokens),
         };
+        const cachedTokens = difference(total.cachedTokens, usageBaseline.cachedTokens);
         turnUsage = {
+          ...(cachedTokens !== undefined && { cachedTokens }),
           promptTokens: difference(total.promptTokens, usageBaseline.promptTokens),
           completionTokens: difference(total.completionTokens, usageBaseline.completionTokens),
           totalTokens: difference(total.totalTokens, usageBaseline.totalTokens),
@@ -527,7 +530,9 @@ export async function streamCodex(
         if (consumptionBefore) {
           const add = (before: number | undefined, value: number | undefined) =>
             before !== undefined && value !== undefined ? before + value : undefined;
+          const cumulativeCachedTokens = add(consumptionBefore.cachedTokens, cachedTokens);
           turnUsage.cumulative = {
+            ...(cumulativeCachedTokens !== undefined && { cachedTokens: cumulativeCachedTokens }),
             promptTokens: add(consumptionBefore.promptTokens, turnUsage.promptTokens),
             completionTokens: add(consumptionBefore.completionTokens, turnUsage.completionTokens),
             totalTokens: add(consumptionBefore.totalTokens, turnUsage.totalTokens),

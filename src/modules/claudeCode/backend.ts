@@ -197,13 +197,15 @@ export async function streamClaudeCode(
     // After a CLI upgrade the aliases point at new versions; update the menu names in the background.
     void refreshClaudeCodeModels(result.path, result.version).catch(() => undefined);
     if (result.usage) {
-      const promptTokens =
-        (result.usage.input_tokens || 0) + (result.usage.cache_read_input_tokens || 0) + (result.usage.cache_creation_input_tokens || 0);
-      const completionTokens = result.usage.output_tokens || 0;
+      const { cache_read_input_tokens: cachedTokens, cache_creation_input_tokens: cacheWriteTokens } = result.usage;
+      const promptTokens = (result.usage.input_tokens ?? 0) + (cachedTokens ?? 0) + (cacheWriteTokens ?? 0);
+      const completionTokens = result.usage.output_tokens ?? 0;
       usage = {
         promptTokens,
         completionTokens,
         totalTokens: promptTokens + completionTokens,
+        ...(cachedTokens !== undefined && { cachedTokens }),
+        ...(cacheWriteTokens !== undefined && { cacheWriteTokens }),
         ...(result.contextWindow && result.contextWindow > 0 ? { contextWindow: result.contextWindow } : {}),
       };
     }
