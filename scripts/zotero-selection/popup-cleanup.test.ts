@@ -54,6 +54,21 @@ describe('Reader selection popup cleanup in real Zotero', function () {
     if (pdfPath) await IOUtils.remove(pdfPath, { ignoreAbsent: true });
   });
 
+  it('drops anchors from destroyed windows before reading their owner document', function () {
+    const dead = new Proxy({} as HTMLElement, {
+      get() {
+        throw new Error('dead object');
+      },
+    });
+    addon.data.modelInfoAnchors.add(dead);
+    try {
+      unregisterModelInfoAnchors(Zotero.getMainWindow().document.documentElement);
+      assert.isFalse(addon.data.modelInfoAnchors.has(dead));
+    } finally {
+      addon.data.modelInfoAnchors.delete(dead);
+    }
+  });
+
   it('unregisters a reader popup while the sidebar keeps a model selector in the main window', async function () {
     // Zotero renders the selection popup in the PDF view's document. Its nodes cannot take a
     // main-window node as an argument, where the chat sidebar's model selector lives.
