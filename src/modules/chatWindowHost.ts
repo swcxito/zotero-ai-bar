@@ -6,6 +6,7 @@ import { Icons } from '../components/common';
 import { IconView } from '../components/iconView';
 import { InputArea, type InputAreaAPI } from '../components/inputArea';
 import { createChatTurnNavigator, disposeChatTurnNavigatorHost, setChatTurnNavigatorHost } from '../components/chatTurnNavigator';
+import { installChatFindShortcut } from '../components/chatFind';
 import { mountChatEmptyState, syncChatEmptyState } from '../components/chatEmptyState';
 import { renderMarkdown } from '../utils/markdown';
 import { getString } from '../utils/locale';
@@ -348,6 +349,10 @@ export function ensureChatWindowUI(doc: Document) {
 
 export function onChatWindowLoad(window: Window) {
   ensureChatWindowUI(window.document);
+  const disposeChatFind = installChatFindShortcut(window.document.documentElement!, () => {
+    const session = getCurrentWindowSession();
+    return session ? getWindowMessageContainer(session.id) : null;
+  });
   const preventCloseWhileStreaming = (event: BeforeUnloadEvent) => {
     if (!window.arguments?.[0]?.shouldPreventClose?.(window)) return;
     event.preventDefault();
@@ -355,6 +360,7 @@ export function onChatWindowLoad(window: Window) {
   };
   window.addEventListener('beforeunload', preventCloseWhileStreaming);
   window.addEventListener('unload', () => {
+    disposeChatFind();
     uninstallChatSelectionCopyHandler(window.document);
     window.removeEventListener('beforeunload', preventCloseWhileStreaming);
     windowHistory(window.document).dispose();

@@ -54,6 +54,7 @@ import { createChatHistoryController, workspaceSession, workspaceInputContext } 
 import { config } from '../../package.json';
 import { InputArea, type InputAreaAPI } from '../components/inputArea';
 import { createChatTurnNavigator, disposeChatTurnNavigatorHost, setChatTurnNavigatorHost } from '../components/chatTurnNavigator';
+import { installChatFindShortcut } from '../components/chatFind';
 import { mountChatEmptyState, syncChatEmptyState } from '../components/chatEmptyState';
 import { getString } from '../utils/locale';
 import { getPref, setPref } from '../utils/prefs';
@@ -107,6 +108,7 @@ let sidePaneRenderedWidth = DEFAULT_WIDTH;
 let sidePaneCollapsed = false;
 let sidePaneResizeCleanup: (() => void) | undefined;
 let sidePaneBoundsCleanup: (() => void) | undefined;
+let disposeChatFind: (() => void) | undefined;
 
 export function injectCSS(doc: Document | ShadowRoot, filename: string) {
   // 获取插件内资源的 URL
@@ -494,6 +496,11 @@ export function registerMainWindowSidePane(win: _ZoteroTypes.MainWindow): void {
   hbox.append(splitter, pane);
 
   addon.data.sidePaneElements = { splitter, pane, deck, tabs };
+  disposeChatFind?.();
+  disposeChatFind = installChatFindShortcut(pane, () => {
+    const session = getCurrentSidePaneSession();
+    return session ? getSessionMessageContainer(session.id) : null;
+  });
 
   // Restore the state from the previous Zotero session before syncing the
   // toolbar button, so startup follows the state in which the pane was closed.
@@ -606,6 +613,8 @@ export function unregisterMainWindowSidePane(win?: Window, options: { removeTool
   if (doc) uninstallChatSelectionCopyHandler(doc);
   if (options.removeToolbar !== false) unregisterChatToolbarButton(win);
   if (!els) return;
+  disposeChatFind?.();
+  disposeChatFind = undefined;
   disposeChatTabHighlight(els.tabs);
   cancelReaderReadyCheck();
   sidePaneResizeCleanup?.();

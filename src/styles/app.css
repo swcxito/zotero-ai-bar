@@ -136,6 +136,88 @@
   overflow: hidden;
 }
 
+.chat-find-bar {
+  display: flex;
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  height: 34px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--za-control-line);
+  border-radius: min(var(--radius), 17px);
+  background: var(--raised);
+  color: var(--text);
+  font-size: 13px;
+}
+
+/* The whole bar shows the focus, so the input inside it draws no box of its own. */
+.chat-find-bar:focus-within {
+  border-color: var(--accent);
+}
+
+.chat-find-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  margin-inline-end: 6px;
+  color: var(--muted);
+}
+
+#zaibar-find-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 !important;
+  border: 0 !important;
+  outline: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-size: inherit;
+}
+
+.chat-find-count {
+  flex: 0 0 auto;
+  padding: 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.chat-find-button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.chat-find-button:hover:not(:disabled) {
+  background: var(--soft);
+  color: var(--accent-soft-ink);
+}
+
+.chat-find-button:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+
+.chat-find-previous {
+  transform: rotate(180deg);
+}
+
+::highlight(zaibar-find) {
+  background-color: #ffe066;
+  color: #1f1f1f;
+}
+
+::highlight(zaibar-find-current) {
+  background-color: #ff8c1a;
+  color: #1f1f1f;
+}
+
 .chat-empty-state {
   position: absolute;
   z-index: 1;
