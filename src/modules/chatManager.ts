@@ -17,6 +17,7 @@
  */
 
 import { getCurrentSelectionSnapshot } from './selectionHint';
+import type { ReferenceLocation } from './referenceLocation';
 import { sessionMessageContainer } from '../utils/chatSessionDOM';
 // todo 拆分文件
 // TODO 优化provider管理，适配sdk
@@ -152,6 +153,7 @@ export class Session {
     /** Visible user text and quoted selection for the local transcript. */
     displayUserText?: string;
     displayReferenceText?: string;
+    displayReferenceLocation?: ReferenceLocation;
     displaySourceLabel?: string;
     /** Popup turns create their own user bubble when the target host is ready. */
     shouldRenderUserBubble?: boolean;
@@ -183,6 +185,7 @@ export class Session {
     historyLengthBeforeTurn: number;
     displayUserText?: string;
     displayReferenceText?: string;
+    displayReferenceLocation?: ReferenceLocation;
     displaySourceLabel?: string;
     persistedTurnId?: string;
     codexBefore?: CodexBinding;
@@ -277,6 +280,7 @@ type ChatRequestParams = (
   selectionSnapshot?: {
     text?: string;
     contextPromise?: Promise<string[] | undefined>;
+    location?: ReferenceLocation;
   };
   /** Active PDF captured before asynchronous composer work. Null means no active PDF. */
   globalReaderContext?: GlobalReaderContext | null;
@@ -289,6 +293,7 @@ type ChatRequestParams = (
   /** Internal transcript metadata retained by Retry. */
   displayUserText?: string;
   displayReferenceText?: string;
+  displayReferenceLocation?: ReferenceLocation;
   displaySourceLabel?: string;
 };
 
@@ -594,6 +599,7 @@ export class ChatManager {
       createdAt: now,
       userText: session.pending.displayUserText?.trim() || undefined,
       referenceText: session.pending.displayReferenceText?.trim() ? session.pending.displayReferenceText : undefined,
+      ...(session.pending.displayReferenceLocation && { referenceLocation: session.pending.displayReferenceLocation }),
       assistantMarkdown,
       sourceLabel: session.pending.displaySourceLabel,
       ...(usage && { usage }),
@@ -855,6 +861,7 @@ export class ChatManager {
       translationRequest: snap.translationRequest,
       displayUserText: snap.displayUserText,
       displayReferenceText: snap.displayReferenceText,
+      displayReferenceLocation: snap.displayReferenceLocation,
       displaySourceLabel: snap.displaySourceLabel,
     });
   }
@@ -1039,6 +1046,11 @@ export class ChatManager {
     const currentSelection = params.selectionSnapshot === undefined && canUseCurrentSelection ? getCurrentSelectionSnapshot(params.sourceTabId) : {};
     const selectedText =
       params.translationRequest?.selectedText ?? (params.selectionSnapshot !== undefined ? params.selectionSnapshot.text : currentSelection.text);
+    const referenceLocation = params.translationRequest
+      ? undefined
+      : params.selectionSnapshot !== undefined
+        ? params.selectionSnapshot.location
+        : currentSelection.location;
     const sessionId = params.sessionId;
     const sourceTabId = params.sourceTabId;
     const itemId = params.itemId ?? (sourceTabId ? getItemIdFromTab(sourceTabId) : undefined);
@@ -1126,6 +1138,7 @@ export class ChatManager {
           historyLengthBeforeTurn: session.conversationHistory.length,
           displayUserText: params.displayUserText,
           displayReferenceText: params.displayReferenceText,
+          displayReferenceLocation: params.displayReferenceLocation,
           displaySourceLabel: params.displaySourceLabel,
         };
         if (params.translationRequest) return [systemMsg, userMsg];
@@ -1246,6 +1259,7 @@ export class ChatManager {
         historyLengthBeforeTurn: session.conversationHistory.length,
         displayUserText: params.translationRequest ? undefined : (params.displayUserText ?? params.userPrompt),
         displayReferenceText: selectedText,
+        displayReferenceLocation: referenceLocation,
         displaySourceLabel: session.pending.isNewSource ? params.sourceLabel : undefined,
       };
 
@@ -1276,6 +1290,7 @@ export class ChatManager {
         ? undefined
         : (params.displayUserText ?? params.userPrompt);
     session.pending.displayReferenceText = params.messagesOverride ? params.displayReferenceText : selectedText;
+    session.pending.displayReferenceLocation = params.messagesOverride ? params.displayReferenceLocation : referenceLocation;
     session.pending.displaySourceLabel = params.messagesOverride
       ? params.displaySourceLabel
       : session.pending.isNewSource
@@ -1310,7 +1325,8 @@ export class ChatManager {
             session.pending.displayUserText.trim(),
             [],
             () => undefined,
-            session.pending.displayReferenceText
+            session.pending.displayReferenceText,
+            session.pending.displayReferenceLocation
           )
         );
         container.scrollTop = container.scrollHeight;

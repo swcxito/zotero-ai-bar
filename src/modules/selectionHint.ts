@@ -16,6 +16,8 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
+import { getSelectionLocation, type ReferenceLocation } from './referenceLocation';
+
 /**
  * Pushes the current reader text-selection state into every selection hint
  * bar (one per sidebar section, plus the standalone chat window). Called
@@ -61,7 +63,11 @@ export function refreshSelectionHints() {
 }
 
 /** Read live selection state at send time, before a popup polling tick can run. */
-export function getCurrentSelectionSnapshot(sourceTabId?: string): { text?: string; contextPromise?: Promise<string[] | undefined> } {
+export function getCurrentSelectionSnapshot(sourceTabId?: string): {
+  text?: string;
+  contextPromise?: Promise<string[] | undefined>;
+  location?: ReferenceLocation;
+} {
   const selection = addon.data.selection;
   const reader = selection.currentReader as any;
   if (!sourceTabId || reader?.tabID !== sourceTabId) return {};
@@ -79,5 +85,5 @@ export function getCurrentSelectionSnapshot(sourceTabId?: string): { text?: stri
     refreshSelectionHints();
     return {};
   }
-  return selection.text?.trim() ? { text: selection.text, contextPromise: selection.contextPromise } : {};
+  return selection.text?.trim() ? { text: selection.text, contextPromise: selection.contextPromise, location: getSelectionLocation() } : {};
 }

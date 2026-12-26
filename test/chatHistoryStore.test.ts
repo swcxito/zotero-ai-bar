@@ -114,6 +114,19 @@ describe('chatHistoryStore', function () {
     assert.isUndefined(sanitized.conversations[1].turns[0].referenceText);
   });
 
+  it('keeps a valid quote location and drops a damaged one without losing the turn', function () {
+    const located = conversation(1);
+    const referenceLocation = { attachmentKey: 'ABCD2345', groupId: 7, pageLabel: '12', position: { pageIndex: 3, rects: [[1, 2, 3, 4]] } };
+    located.turns[0].referenceLocation = referenceLocation;
+    const damaged = conversation(2);
+    Object.assign(damaged.turns[0], { referenceLocation: { attachmentKey: 'ABCD2345', position: { pageIndex: 3, rects: [[1, null]] } } });
+    const sanitized = sanitizeHistoryFile({ version: 1, activeByScope: {}, conversations: [located, damaged] });
+    if (!sanitized || sanitized === 'unsupported') return assert.fail('history was rejected');
+    assert.deepEqual(sanitized.conversations[0].turns[0].referenceLocation, referenceLocation);
+    assert.lengthOf(sanitized.conversations[1].turns, 1);
+    assert.notProperty(sanitized.conversations[1].turns[0], 'referenceLocation');
+  });
+
   it('retains the conversation when saved token counts are missing or malformed', function () {
     const counted = conversation(1);
     counted.turns[0].usage = { promptTokens: 9500, completionTokens: 2600, totalTokens: 12100, cachedTokens: 6900, cacheWriteTokens: 2500 };

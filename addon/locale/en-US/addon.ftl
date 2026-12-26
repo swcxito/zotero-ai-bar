@@ -15,6 +15,7 @@ chat-save-as-note = Save as Note
 chat-regenerate-response = Regenerate response
 chat-reference-expand = Show more
 chat-reference-collapse = Show less
+chat-reference-locate = Page { $page }, click to go to the passage
 chat-turn-navigator-label = Conversation navigator
 chat-empty-greeting = Hello, how can I help?
 chat-empty-next-poem = Show another poem

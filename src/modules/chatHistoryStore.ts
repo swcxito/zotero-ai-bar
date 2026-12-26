@@ -2,6 +2,7 @@ import type { ModelMessage } from 'ai';
 import { createCheckpointMessage, type ContextCheckpoint } from './contextCompaction';
 import { sanitizeCodexBinding, type CodexBinding } from './codex/policy';
 import type { TokenCounts } from './chatManager';
+import { sanitizeReferenceLocation, type ReferenceLocation } from './referenceLocation';
 import { persistedTokenCounts } from '../utils/tokenUsage';
 
 export type ConversationScope = `article:${number}` | 'global-agent';
@@ -11,6 +12,8 @@ export interface PersistedTurn {
   createdAt: number;
   userText?: string;
   referenceText?: string;
+  /** Where the quoted text sits in its PDF. Missing in chats saved before it was recorded. */
+  referenceLocation?: ReferenceLocation;
   assistantMarkdown: string;
   sourceLabel?: string;
   /** Token counts of the reply, so its usage badge is drawn again when the chat is reopened. */
@@ -278,9 +281,10 @@ function sanitizeConversation(value: any): PersistedConversation | undefined {
   const updatedAt = typeof value.updatedAt === 'number' && Number.isFinite(value.updatedAt) ? Math.max(value.updatedAt, lastMessageAt) : undefined;
   const favorite = value.favorite === true;
   const turns = Array.isArray(value.turns)
-    ? value.turns.filter(isTurn).map(({ usage, ...turn }: PersistedTurn) => {
+    ? value.turns.filter(isTurn).map(({ usage, referenceLocation, ...turn }: PersistedTurn) => {
         const counts = persistedTokenCounts(usage);
-        return counts ? { ...turn, usage: counts } : turn;
+        const location = sanitizeReferenceLocation(referenceLocation);
+        return { ...turn, ...(location && { referenceLocation: location }), ...(counts && { usage: counts }) };
       })
     : [];
   const itemKey = value.kind === 'article' && typeof value.itemKey === 'string' && value.itemKey.trim() ? value.itemKey.trim() : undefined;

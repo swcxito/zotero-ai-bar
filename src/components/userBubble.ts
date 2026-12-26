@@ -21,6 +21,7 @@ import { getString } from '../utils/locale';
 import { applyChatAuxiliaryFontSize } from '../utils/chatFontSize';
 import { Icons } from './common';
 import { IconView } from './iconView';
+import { highlightReference, openReference, type ReferenceLocation } from '../modules/referenceLocation';
 
 const BUBBLE_ANIMATION_CLASSES = [
   'flex',
@@ -53,7 +54,37 @@ const THUMB_CLASSES = [
 
 const REFERENCE_COLLAPSED_HEIGHT = '2.5rem';
 
-function createReferenceCard(doc: Document, referenceText: string): HTMLElement {
+/** Hovering the quote marks the passage in the PDF, and clicking it goes there. */
+function bindReferenceLocation(card: HTMLElement, target: HTMLElement, location: ReferenceLocation) {
+  const view = card.ownerDocument.defaultView;
+  let clearMark: (() => void) | undefined;
+  let timer: number | undefined;
+  const leave = () => {
+    view?.clearInterval(timer);
+    clearMark?.();
+    clearMark = undefined;
+  };
+  target.style.cursor = 'pointer';
+  target.title = getString('chat-reference-locate' as any, { args: { page: location.pageLabel || String(location.position.pageIndex + 1) } });
+  target.addEventListener('mouseenter', () => {
+    leave();
+    clearMark = highlightReference(location);
+    // A card removed under the pointer, such as by switching chats, never gets mouseleave.
+    timer = view?.setInterval(() => {
+      if (!card.isConnected) leave();
+    }, 500);
+  });
+  target.addEventListener('mouseleave', leave);
+  target.addEventListener('click', () => {
+    // Dragging to copy part of the quote also ends in a click.
+    const root = card.getRootNode() as any;
+    const selection = root.getSelection?.() ?? view?.getSelection();
+    if (selection && !selection.isCollapsed) return;
+    void openReference(location);
+  });
+}
+
+function createReferenceCard(doc: Document, referenceText: string, location?: ReferenceLocation): HTMLElement {
   const card = doc.createElement('div');
   card.classList.add('chat-reference-card', 'w-full', 'px-2.5', 'text-left', 'text-xs', 'text-slate-500', 'dark:text-neutral-400');
 
@@ -95,6 +126,7 @@ function createReferenceCard(doc: Document, referenceText: string): HTMLElement 
     body.style.maxHeight = expanded ? REFERENCE_COLLAPSED_HEIGHT : 'none';
   });
 
+  if (location) bindReferenceLocation(card, body, location);
   content.append(body, toggle);
   contentRow.append(icon, content);
   card.appendChild(contentRow);
@@ -126,7 +158,8 @@ export function createUserMessageBubble(
   text: string,
   imageUrls: string[],
   openImageViewer: (images: string[], index: number) => void,
-  referenceText?: string
+  referenceText?: string,
+  referenceLocation?: ReferenceLocation
 ): HTMLElement {
   const wrapper = doc.createElement('div');
   wrapper.classList.add(...BUBBLE_ANIMATION_CLASSES);
@@ -135,7 +168,7 @@ export function createUserMessageBubble(
     text.trim() || (imageUrls.length > 0 ? getString('chat-turn-navigator-image-message' as any) : referenceText?.trim() || '');
 
   if (referenceText?.trim()) {
-    wrapper.appendChild(createReferenceCard(doc, referenceText));
+    wrapper.appendChild(createReferenceCard(doc, referenceText, referenceLocation));
   }
 
   if (imageUrls.length > 0) {
