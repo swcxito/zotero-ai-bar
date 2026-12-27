@@ -269,7 +269,8 @@ test('AgyAcpClient parses split JSON lines, dispatches server requests and rejec
 });
 
 test('all new TypeScript modules parse', async () => {
-  for (const name of ['protocol', 'runtime', 'backend', 'settings', 'tools', 'mcpServer']) assert.ok(stripTypeScriptTypes(await source(name)));
+  for (const name of ['protocol', 'runtime', 'backend', 'settings', '../subscriptionTools', 'mcpServer'])
+    assert.ok(stripTypeScriptTypes(await source(name)));
 });
 
 // Runtime tests with mocked Gecko Subprocess and loopback MCP server.
@@ -874,13 +875,21 @@ globalThis.__agyBackendFixture = {
 
 let backendCode = stripTypeScriptTypes(await source('backend'));
 backendCode = backendCode.replace(
+  /import \{ publishSubscriptionTranslation, isCancelledTurn \} from '[^']+';/,
+  stripTypeScriptTypes(await source('../subscriptionTurn'))
+);
+backendCode = backendCode.replace(
   /import \{ normalizeTranslationResultCandidate[^;]+;/,
   'const normalizeTranslationResultCandidate = globalThis.__agyBackendFixture.normalize;'
 );
+backendCode = backendCode.replace(
+  /import \{ toTranslationData [^;]+;/,
+  'const toTranslationData = globalThis.__agyBackendFixture.toTranslationData;'
+);
 backendCode = backendCode.replace(/import \{ beginTurnDisplay[^;]+;/, 'const beginTurnDisplay = globalThis.__agyBackendFixture.beginTurnDisplay;');
 backendCode = backendCode.replace(
-  /import \{ CumulativeTextAdapter, toTranslationData \} from '[^']+';/,
-  'const { CumulativeTextAdapter, toTranslationData } = globalThis.__agyBackendFixture;'
+  /import \{ CumulativeTextAdapter \} from '[^']+';/,
+  'const { CumulativeTextAdapter } = globalThis.__agyBackendFixture;'
 );
 backendCode = backendCode.replace("from './protocol'", `from '${protocolUrl}'`);
 backendCode = backendCode.replace(/import \{ runAgy \} from '[^']+';/, 'const runAgy = globalThis.__agyBackendFixture.run;');
@@ -896,6 +905,9 @@ backendCode = backendCode.replace(
 const { streamAgy } = await import(dataUrl(backendCode));
 
 const makeSession = (mode = 'normal', extra = {}) => ({
+  ensureRequestToken() {
+    return { sessionId: this.id, requestId: this.pending.requestId ?? 1, pending: this.pending, abortController: this.pending.abortController };
+  },
   pending: { abortController: new AbortController() },
   effectiveChatMode: mode,
   thinkingEffort: 'none',
@@ -1029,7 +1041,7 @@ globalThis.__agyToolFixture = {
   start: (_s, info) => toolEvents.push(['start', info.toolName]),
   end: (_s, info) => toolEvents.push(['end', info.toolName]),
 };
-let toolsCode = stripTypeScriptTypes(await source('tools'));
+let toolsCode = stripTypeScriptTypes(await source('../subscriptionTools'));
 toolsCode = toolsCode.replace(/import \{ asSchema[^;]+;/, 'const asSchema = globalThis.__agyToolFixture.asSchema;');
 toolsCode = toolsCode.replace(
   /import \{ createAgentToolsContext, executeSharedTool, getSharedToolDefinitions \} from '[^']+';/,

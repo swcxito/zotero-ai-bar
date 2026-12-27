@@ -565,7 +565,7 @@ test('Agent turn rejects control requests for other servers or purposes', async 
 });
 
 test('all new TypeScript modules parse', async () => {
-  for (const name of ['protocol', 'runtime', 'backend', 'settings', 'tools']) assert.ok(stripTypeScriptTypes(await source(name)));
+  for (const name of ['protocol', 'runtime', 'backend', 'settings', '../subscriptionTools']) assert.ok(stripTypeScriptTypes(await source(name)));
 });
 
 // Exercise the backend-to-UI contract without needing a running Zotero window.
@@ -745,13 +745,21 @@ globalThis.__claudeBackendFixture = {
 };
 let backendCode = stripTypeScriptTypes(await source('backend'));
 backendCode = backendCode.replace(
+  /import \{ publishSubscriptionTranslation, isCancelledTurn \} from '[^']+';/,
+  stripTypeScriptTypes(await source('../subscriptionTurn'))
+);
+backendCode = backendCode.replace(
   /import \{ normalizeTranslationResultCandidate[^;]+;/,
   'const normalizeTranslationResultCandidate = globalThis.__claudeBackendFixture.normalize;'
 );
+backendCode = backendCode.replace(
+  /import \{ toTranslationData [^;]+;/,
+  'const toTranslationData = globalThis.__claudeBackendFixture.toTranslationData;'
+);
 backendCode = backendCode.replace(/import \{ beginTurnDisplay[^;]+;/, 'const beginTurnDisplay = globalThis.__claudeBackendFixture.beginTurnDisplay;');
 backendCode = backendCode.replace(
-  /import \{ CumulativeTextAdapter, toTranslationData \} from '[^']+';/,
-  'const { CumulativeTextAdapter, toTranslationData } = globalThis.__claudeBackendFixture;'
+  /import \{ CumulativeTextAdapter \} from '[^']+';/,
+  'const { CumulativeTextAdapter } = globalThis.__claudeBackendFixture;'
 );
 backendCode = backendCode.replace("from './protocol'", `from '${protocolUrl}'`);
 backendCode = backendCode.replace(
@@ -771,6 +779,9 @@ backendCode = backendCode.replace(
 const { streamClaudeCode, stopClaudeLiveProcesses } = await import(dataUrl(backendCode));
 let sessionCount = 0;
 const session = (mode = 'normal', extra = {}) => ({
+  ensureRequestToken() {
+    return { sessionId: this.id, requestId: this.pending.requestId ?? 1, pending: this.pending, abortController: this.pending.abortController };
+  },
   id: `chat-${++sessionCount}`,
   conversationHistory: [],
   pending: { abortController: new AbortController() },
@@ -1225,7 +1236,7 @@ globalThis.__claudeToolsFixture = {
   start: (_session, ui) => toolEvents.push(['start', ui.toolName, ui.toolCallId]),
   end: (_session, ui) => toolEvents.push(['end', ui.toolName, ui.output?.error ? 'error' : (ui.output?.translatedText ?? 'ok')]),
 };
-let toolsCode = stripTypeScriptTypes(await source('tools'));
+let toolsCode = stripTypeScriptTypes(await source('../subscriptionTools'));
 toolsCode = toolsCode.replace(/import \{ asSchema[^;]+;/, 'const asSchema = (...a) => globalThis.__claudeToolsFixture.asSchema(...a);');
 toolsCode = toolsCode.replace(
   /import \{ createAgentToolsContext, executeSharedTool, getSharedToolDefinitions \} from '[^']+';/,

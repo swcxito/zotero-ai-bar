@@ -332,6 +332,9 @@ export function resetFixture() {
 export function sessionFixture() {
   const session: any = {
     id: 'session',
+    ensureRequestToken() {
+      return { sessionId: this.id, requestId: this.pending.requestId ?? 1, pending: this.pending, abortController: this.pending.abortController };
+    },
     conversationHistory: [],
     effectiveChatMode: 'agent',
     thinkingEffort: 'none',

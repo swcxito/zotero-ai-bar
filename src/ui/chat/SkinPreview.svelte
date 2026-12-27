@@ -24,7 +24,6 @@
         completed: true,
       },
     },
-    partMeta: [{ key: 'text:skin-preview' }],
     answerMarkdown: PREVIEW_ANSWER,
     previewText: PREVIEW_ANSWER,
     started: true,

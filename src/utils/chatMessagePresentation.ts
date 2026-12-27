@@ -1,9 +1,10 @@
+import { getToolName, isToolUIPart } from 'ai/ui';
 import type {
   AskUserPartData,
   ChatMessageSnapshot,
   CompactToolDetails,
   CompactToolDisplayOutput,
-  PartIdentityMeta,
+  StreamAnnotation,
   TranslationPartData,
 } from '../types/chatUIMessage';
 import type { Answer, Question, TranslationData } from '../ui/chat/contract';
@@ -110,17 +111,6 @@ export function isCompactToolDisplayOutput(value: unknown): value is CompactTool
   return Boolean(value && typeof value === 'object' && (value as any).__zaibarDisplay === true);
 }
 
-function isToolPartType(part: any): boolean {
-  if (!part || typeof part.type !== 'string') return false;
-  return part.type === 'dynamic-tool' || part.type.startsWith('tool-');
-}
-
-function toolPartName(part: any): string {
-  if (part.type === 'dynamic-tool') return String(part.toolName || 'tool');
-  if (typeof part.type === 'string' && part.type.startsWith('tool-')) return part.type.slice(5);
-  return String(part.toolName || 'tool');
-}
-
 function isSafeExternalUrl(url: unknown): url is string {
   if (typeof url !== 'string') return false;
   const trimmed = url.trim();
@@ -133,7 +123,7 @@ function isSafeExternalUrl(url: unknown): url is string {
   }
 }
 
-function formatReasoningSummary(meta: PartIdentityMeta | undefined, streaming: boolean, t: TranslateFn): string {
+function formatReasoningSummary(meta: StreamAnnotation | undefined, streaming: boolean, t: TranslateFn): string {
   if (streaming) return t('thinking-card-title');
   if (meta?.aborted) return t('thinking-card-stopped');
   const base = t('thinking-card-done');
@@ -146,16 +136,7 @@ function formatReasoningSummary(meta: PartIdentityMeta | undefined, streaming: b
   return base;
 }
 
-function formatFallbackToolInput(input: unknown, meta?: PartIdentityMeta): CompactToolDetails {
-  if (meta?.inputPayloadRef) {
-    return {
-      kind: 'deferred-text',
-      payloadRef: meta.inputPayloadRef,
-      preview: meta.inputPreview ?? '',
-      length: meta.inputPreview?.length ?? 0,
-    };
-  }
-  if (meta?.inputPreview !== undefined) return meta.inputPreview;
+function formatFallbackToolInput(input: unknown): CompactToolDetails {
   if (input === undefined) return '';
   if (typeof input === 'string') return input;
   try {
@@ -165,10 +146,10 @@ function formatFallbackToolInput(input: unknown, meta?: PartIdentityMeta): Compa
   }
 }
 
-function buildToolItem(part: any, meta: PartIdentityMeta | undefined, index: number, t: TranslateFn): ToolPresentationItem | undefined {
-  const toolName = toolPartName(part);
+function buildToolItem(part: any, index: number, t: TranslateFn): ToolPresentationItem | undefined {
+  const toolName = getToolName(part) || 'tool';
   const toolCallId = String(part.toolCallId || `tool-${index}`);
-  const key = meta?.key || `tool:${toolCallId}`;
+  const key = `tool:${index}:${toolCallId}`;
 
   // Dedicated cards own `ask_user` (via data-ask-user) and successful `translate` (via data-translation).
   if (toolName === 'ask_user') return undefined;
@@ -185,18 +166,13 @@ function buildToolItem(part: any, meta: PartIdentityMeta | undefined, index: num
   let summary: string;
   let details: CompactToolDetails;
 
-  if (state === 'input-streaming' || state === 'input-available') {
-    summary = t('tool-call-status-running');
-    details = formatFallbackToolInput(part.input, meta);
-  } else if (state === 'approval-requested') {
-    summary = t('tool-call-status-pending');
-    details = formatFallbackToolInput(part.input, meta);
-  } else if (state === 'output-denied') {
+  if (running) {
+    summary = t(state === 'approval-requested' ? 'tool-call-status-pending' : 'tool-call-status-running');
+    const deferred = part.toolMetadata?.zaibarUI;
+    details = deferred?.kind === 'deferred-text' ? deferred : formatFallbackToolInput(part.input);
+  } else if (state === 'output-denied' || state === 'output-error') {
     summary = t('tool-call-status-error');
-    details = { kind: 'error', message: t('thinking-card-stopped') };
-  } else if (state === 'output-error') {
-    summary = t('tool-call-status-error');
-    details = { kind: 'error', message: String(part.errorText || 'Tool execution failed') };
+    details = { kind: 'error', message: state === 'output-denied' ? t('thinking-card-stopped') : String(part.errorText || 'Tool execution failed') };
   } else if (isCompactToolDisplayOutput(output)) {
     summary = output.summary;
     details = output.details;
@@ -229,6 +205,40 @@ function findLastIndex<T>(list: readonly T[], predicate: (item: T) => boolean): 
   return -1;
 }
 
+export function textPresentationItem(
+  value: string,
+  state: string | undefined,
+  meta: StreamAnnotation | undefined,
+  i: number
+): TextPresentationItem | undefined {
+  const rawText = typeof value === 'string' ? value : '';
+  const parsed = readToolAnswer(rawText);
+  const text = parsed.text;
+  if (!text && rawText) return;
+  if (!text.trim() && state !== 'streaming') return;
+  const commentary = meta?.phase === 'commentary';
+  const isFinal = !commentary && (meta?.phase === 'final_answer' || parsed.isFinal);
+  return {
+    kind: 'text',
+    key: meta?.key || `text:${i}`,
+    text,
+    commentary,
+    pending: false,
+    isFinal,
+    streaming: state === 'streaming',
+  };
+}
+
+function textMarkdown(items: PresentationItem[], trim = true): string {
+  const lines: string[] = [];
+  for (const item of items) {
+    if (item.kind !== 'text' || item.commentary) continue;
+    const text = stripToolAnswerMarker(item.text);
+    if (text.trim()) lines.push(trim ? text.trim() : text);
+  }
+  return lines.join('\n\n');
+}
+
 /**
  * Pure presentation derivation from an immutable `ChatMessageSnapshot`.
  * Drives Svelte 5 `$derived` rendering and host copy/history/preview extraction
@@ -236,7 +246,6 @@ function findLastIndex<T>(list: readonly T[], predicate: (item: T) => boolean): 
  */
 export function deriveMessagePresentation(snapshot: ChatMessageSnapshot, t: TranslateFn): DerivedMessagePresentation {
   const parts = snapshot.message.parts as any[];
-  const partMeta = snapshot.partMeta;
   const rawItems: PresentationItem[] = [];
   const sources: PresentationSource[] = [];
   const seenSourceKeys = new Set<string>();
@@ -246,28 +255,15 @@ export function deriveMessagePresentation(snapshot: ChatMessageSnapshot, t: Tran
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i];
     if (!part || typeof part !== 'object') continue;
-    const meta = partMeta[i];
-    if (meta?.superseded) continue;
+    const meta: StreamAnnotation | undefined = part.providerMetadata?.zaibarUI;
 
     if (part.type === 'step-start') continue;
 
     if (part.type === 'text') {
-      const rawText = typeof part.text === 'string' ? part.text : '';
-      const parsed = readToolAnswer(rawText);
-      const text = parsed.text;
-      if (!text && rawText) continue;
-      if (!text.trim() && part.state !== 'streaming') continue;
-      const commentary = meta?.phase === 'commentary';
-      const isFinal = !commentary && (meta?.phase === 'final_answer' || parsed.isFinal);
-      rawItems.push({
-        kind: 'text',
-        key: meta?.key || `text:${i}`,
-        text,
-        commentary,
-        pending: false,
-        isFinal,
-        streaming: part.state === 'streaming',
-      });
+      const edit = meta?.segment ? snapshot.message.metadata?.textEdits?.[meta.segment] : undefined;
+      if (edit === 'replaced') continue;
+      const item = textPresentationItem(part.text, part.state, meta && edit ? { ...meta, phase: edit } : meta, i);
+      if (item) rawItems.push(item);
       continue;
     }
 
@@ -286,16 +282,16 @@ export function deriveMessagePresentation(snapshot: ChatMessageSnapshot, t: Tran
       continue;
     }
 
-    if (isToolPartType(part)) {
-      const item = buildToolItem(part, meta, i, t);
+    if (typeof part.type === 'string' && isToolUIPart(part)) {
+      const item = buildToolItem(part, i, t);
       if (item) rawItems.push(item);
       continue;
     }
 
     if (part.type === 'data-ask-user') {
       const data = part.data as AskUserPartData | undefined;
-      if (!data || data.status === 'cancelled') continue;
-      const key = meta?.key || (part.id ? `ask:${part.id}` : `ask:${data.requestId}`);
+      if (!data || data.status === 'cancelled' || (data.status === 'pending' && (snapshot.aborted || snapshot.error !== undefined))) continue;
+      const key = part.id ? `ask:${part.id}` : `ask:${data.requestId}`;
       if (data.status === 'pending') {
         rawItems.push({
           kind: 'ask',
@@ -318,7 +314,7 @@ export function deriveMessagePresentation(snapshot: ChatMessageSnapshot, t: Tran
       const data = part.data as TranslationPartData | undefined;
       if (!data || data.cleared) continue;
       if (!data.data.textType && !data.data.translatedText) continue;
-      const key = meta?.key || (part.id ? `translation:${part.id}` : `translation:${i}`);
+      const key = part.id ? `translation:${part.id}` : `translation:${i}`;
       const item: TranslationPresentationItem = {
         kind: 'translation',
         key,
@@ -327,13 +323,9 @@ export function deriveMessagePresentation(snapshot: ChatMessageSnapshot, t: Tran
         final: Boolean(data.final),
         markdown: data.markdown,
       };
-      if (item.isToolTranslation) {
-        lastToolTranslation = item;
-        rawItems.push(item);
-      } else {
-        standaloneTranslation = item;
-        rawItems.push(item);
-      }
+      if (item.isToolTranslation) lastToolTranslation = item;
+      else standaloneTranslation = item;
+      rawItems.push(item);
       continue;
     }
 
@@ -345,7 +337,7 @@ export function deriveMessagePresentation(snapshot: ChatMessageSnapshot, t: Tran
       seenSourceKeys.add(dedupKey);
       const sourceId = String(part.sourceId || canonical);
       sources.push({
-        key: meta?.key || `source-url:${sourceId}`,
+        key: dedupKey,
         kind: 'url',
         sourceId,
         url: canonical,
@@ -362,7 +354,7 @@ export function deriveMessagePresentation(snapshot: ChatMessageSnapshot, t: Tran
       if (seenSourceKeys.has(dedupKey)) continue;
       seenSourceKeys.add(dedupKey);
       sources.push({
-        key: meta?.key || `source-doc:${sourceId}`,
+        key: dedupKey,
         kind: 'document',
         sourceId,
         title,
@@ -375,7 +367,7 @@ export function deriveMessagePresentation(snapshot: ChatMessageSnapshot, t: Tran
     if (part.type === 'file' && typeof part.url === 'string' && /^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(part.url)) {
       rawItems.push({
         kind: 'file',
-        key: meta?.key || `file:${i}`,
+        key: `file:${i}`,
         mediaType: String(part.mediaType || 'image/png'),
         url: part.url,
         filename: typeof part.filename === 'string' ? part.filename : undefined,
@@ -396,14 +388,9 @@ export function deriveMessagePresentation(snapshot: ChatMessageSnapshot, t: Tran
   const hasActivity = lastToolIndex >= 0;
 
   if (!hasActivity) {
-    const visibleText = items
-      .filter((item): item is TextPresentationItem => item.kind === 'text' && !item.commentary)
-      .map((item) => stripToolAnswerMarker(item.text).trim())
-      .filter(Boolean)
-      .join('\n\n');
     const answerMarkdown = standaloneTranslation
       ? (standaloneTranslation.markdown || standaloneTranslation.data.translatedText || '').trim()
-      : visibleText;
+      : textMarkdown(items);
     const inToolPhase = items.some((item) => item.kind === 'reasoning' && item.streaming);
     return {
       activityItems: [],
@@ -440,15 +427,7 @@ export function deriveMessagePresentation(snapshot: ChatMessageSnapshot, t: Tran
       continue;
     }
     // Text item:
-    if (item.commentary || i < lastToolIndex) {
-      activityItems.push(item);
-      continue;
-    }
-    if (hasExplicitFinal && i < firstExplicitFinalAfterTools) {
-      activityItems.push(item);
-      continue;
-    }
-    if (!hasFinalAnswer && i < lastReasoningIndex) {
+    if (item.commentary || i < lastToolIndex || i < firstExplicitFinalAfterTools || (!hasFinalAnswer && i < lastReasoningIndex)) {
       activityItems.push(item);
       continue;
     }
@@ -460,8 +439,8 @@ export function deriveMessagePresentation(snapshot: ChatMessageSnapshot, t: Tran
 
   // Derive live activity status when collapsed while still awaiting final answer.
   let activityStatus = '';
-  if (effectiveHasActivity && !hasFinalAnswer && !snapshot.complete) {
-    const runningTool = [...activityItems].reverse().find((item): item is ToolPresentationItem => item.kind === 'tool' && item.running);
+  if (effectiveHasActivity && !hasFinalAnswer) {
+    const runningTool = activityItems[findLastIndex(activityItems, (item) => item.kind === 'tool' && item.running)];
     const pendingAsk = activityItems.some((item) => item.kind === 'ask');
     const streamingReasoning = activityItems.some((item) => item.kind === 'reasoning' && item.streaming);
     const hasPendingText = visibleItems.some((item) => item.kind === 'text' && item.pending && Boolean(item.text.trim()));
@@ -470,7 +449,7 @@ export function deriveMessagePresentation(snapshot: ChatMessageSnapshot, t: Tran
       activityStatus = snapshot.transientStatus;
     } else if (pendingAsk) {
       activityStatus = t('tool-call-status-pending');
-    } else if (runningTool) {
+    } else if (runningTool?.kind === 'tool') {
       activityStatus = `${runningTool.toolName} · ${t('tool-call-status-running')}`;
     } else if (streamingReasoning) {
       activityStatus = t('thinking-card-title');
@@ -489,23 +468,12 @@ export function deriveMessagePresentation(snapshot: ChatMessageSnapshot, t: Tran
     }
   }
 
-  const visibleAnswer = visibleItems
-    .filter((item): item is TextPresentationItem => item.kind === 'text' && !item.commentary)
-    .map((item) => stripToolAnswerMarker(item.text).trim())
-    .filter(Boolean)
-    .join('\n\n');
-
   const answerMarkdown = standaloneTranslation
     ? (standaloneTranslation.markdown || standaloneTranslation.data.translatedText || '').trim()
-    : visibleAnswer || (lastToolTranslation?.markdown || lastToolTranslation?.data.translatedText || '').trim();
+    : textMarkdown(visibleItems) || (lastToolTranslation?.markdown || lastToolTranslation?.data.translatedText || '').trim();
 
   const hasExplicitPhaseBoundary = hasExplicitFinal || items.some((item) => item.kind === 'text' && item.commentary);
-  const unphasedText = items
-    .filter((item): item is TextPresentationItem => item.kind === 'text' && !item.commentary)
-    .map((item) => stripToolAnswerMarker(item.text))
-    .filter((text) => Boolean(text.trim()))
-    .join('\n\n');
-  const historyMarkdown = standaloneTranslation || hasExplicitPhaseBoundary ? answerMarkdown : unphasedText || answerMarkdown;
+  const historyMarkdown = standaloneTranslation || hasExplicitPhaseBoundary ? answerMarkdown : textMarkdown(items, false) || answerMarkdown;
 
   const lastItem = items.at(-1);
   const inToolPhase =

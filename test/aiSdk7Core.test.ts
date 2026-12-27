@@ -14,14 +14,15 @@ import {
 } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { z } from 'zod';
-import { Session } from '../src/modules/chatManager';
+import { chatStreamStore } from '../src/modules/chatStreamStore';
+import { ChatManager, Session } from '../src/modules/chatManager';
 import {
   buildPromptTransportOptions,
   buildRequestSettings,
   buildTimeoutConfig,
   classifyLLMError,
   clearStructuredOutputUnsupportedCache,
-  compactRequestMessages,
+  consumeTranslationStream,
   createProvider,
   executeAgentTurn,
   executeTranslationTurn,
@@ -830,7 +831,35 @@ describe('AI SDK 7 core migration and business logic', function () {
       assert.include(onlyCumulative.usageText!, '— / 1.0K');
     });
 
-    it('rolls back conversationHistory and contextCheckpoint when overflow retry attempt 1 fails', async function () {
+    it('bounds recent usage without losing totals, unreported fields or the latest non-compaction step', function () {
+      const tracker = createSessionUsageTracker();
+      for (let i = 1; i <= 1000; i++) {
+        const usage = {
+          inputTokens: i,
+          outputTokens: 1,
+          totalTokens: i + 1,
+          inputTokenDetails: { cacheReadTokens: i === 1 ? 12 : undefined, cacheWriteTokens: undefined, noCacheTokens: undefined },
+          outputTokenDetails: { reasoningTokens: 0, textTokens: 1 },
+        };
+        if (i % 5 === 0) tracker.recordCompaction(usage);
+        else tracker.onStepEnd({ usage, stepNumber: i });
+      }
+      assert.equal(tracker.recordCount, 200);
+      assert.deepEqual(tracker.totals, {
+        promptTokens: 500500,
+        completionTokens: 1000,
+        totalTokens: 501500,
+        cacheReadTokens: 12,
+        reasoningTokens: 0,
+      });
+      assert.equal(tracker.lastChatStep?.promptTokens, 999);
+      tracker.reset();
+      assert.equal(tracker.recordCount, 0);
+      assert.isUndefined(tracker.totals);
+      assert.isUndefined(tracker.lastChatStep);
+    });
+
+    async function runOverflowRetry(retry: 'fail' | 'abort' | 'success') {
       const session = createHeadlessSession('overflow-rollback', 'article');
       session.conversationHistory = [
         { role: 'user', content: 'Round 1 ' + 'a'.repeat(500) },
@@ -841,6 +870,11 @@ describe('AI SDK 7 core migration and business logic', function () {
         { role: 'assistant', content: 'Answer 3 ' + 'f'.repeat(500) },
       ];
       const originalHistorySnapshot = JSON.stringify(session.conversationHistory);
+      session.lastTurnSnapshot = {
+        userMessage: { role: 'user', content: 'Current question' },
+        systemMessage: { role: 'system', content: 'System' },
+        historyLengthBeforeTurn: session.conversationHistory.length,
+      };
       const currentUser: ModelMessage = { role: 'user', content: 'Current question' };
       session.pending = { abortController: new AbortController(), userMessage: currentUser as any };
       const token = session.ensureRequestToken();
@@ -864,7 +898,24 @@ describe('AI SDK 7 core migration and business logic', function () {
               }),
             };
           }
-          // Both main attempt 0 (context overflow) and attempt 1 (still fails) error out.
+          if (callIndex > 1) {
+            assert.equal(session.lastTurnSnapshot?.historyLengthBeforeTurn, 6, 'retry cannot move the boundary before success');
+            assert.isUndefined(session.contextCheckpoint);
+            if (retry === 'abort') token.abortController!.abort();
+            if (retry === 'success') {
+              return {
+                stream: simulateReadableStream({
+                  chunks: [
+                    { type: 'stream-start', warnings: [] },
+                    { type: 'text-start', id: 'answer' },
+                    { type: 'text-delta', id: 'answer', delta: 'Recovered' },
+                    { type: 'text-end', id: 'answer' },
+                    { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage: v4Usage(200, 10) },
+                  ],
+                }),
+              };
+            }
+          }
           return {
             stream: simulateReadableStream({
               chunks: [
@@ -891,11 +942,42 @@ describe('AI SDK 7 core migration and business logic', function () {
         onError: ({ error }) => errors.push(error),
       });
 
+      assert.equal(callIndex, 3);
+      return { session, outcome, errors, originalHistorySnapshot };
+    }
+
+    it('preserves history, checkpoint and retry boundary after a failed overflow retry', async function () {
+      const { session, outcome, errors, originalHistorySnapshot } = await runOverflowRetry('fail');
       assert.isTrue(outcome.failed);
+      assert.isFalse(outcome.aborted);
       assert.lengthOf(errors, 1);
       assert.include(errors[0], 'upstream failure on retry');
-      assert.equal(JSON.stringify(session.conversationHistory), originalHistorySnapshot, 'history must roll back after failed retry');
-      assert.isUndefined(session.contextCheckpoint, 'checkpoint must roll back after failed retry');
+      assert.equal(JSON.stringify(session.conversationHistory), originalHistorySnapshot);
+      assert.isUndefined(session.contextCheckpoint);
+      assert.equal(session.lastTurnSnapshot?.historyLengthBeforeTurn, session.conversationHistory.length);
+    });
+
+    it('discards the speculative checkpoint when the overflow retry is cancelled', async function () {
+      const { session, outcome, errors, originalHistorySnapshot } = await runOverflowRetry('abort');
+      assert.isTrue(outcome.aborted);
+      assert.isEmpty(errors);
+      assert.equal(JSON.stringify(session.conversationHistory), originalHistorySnapshot);
+      assert.isUndefined(session.contextCheckpoint);
+      assert.equal(session.lastTurnSnapshot?.historyLengthBeforeTurn, session.conversationHistory.length);
+    });
+
+    it('commits the compressed retry boundary exactly once after overflow recovery', async function () {
+      const { session, outcome } = await runOverflowRetry('success');
+      assert.isFalse(outcome.failed);
+      assert.equal(outcome.finalText, 'Recovered');
+      assert.include(session.contextCheckpoint?.summary, 'Compacted summary');
+      assert.equal(session.lastTurnSnapshot?.historyLengthBeforeTurn, 3);
+      assert.deepEqual(
+        session.conversationHistory.map((message) => message.role),
+        ['assistant', 'user', 'assistant', 'user', 'assistant']
+      );
+      assert.isTrue(isCheckpointMessage(session.conversationHistory[0]));
+      assert.equal(session.conversationHistory.at(-2)?.content, 'Current question');
     });
 
     it('preserves compatibility with legacy history sync and v7+legacy image formats across subscription protocols', function () {
@@ -1041,6 +1123,8 @@ describe('AI SDK 7 core migration and business logic', function () {
       assert.notInclude(JSON.stringify(seenPrompts[2]), 'Z'.repeat(5000), 'prepareStep prunes step 1 output before step 3');
       assert.notInclude(JSON.stringify(seenPrompts[3]), 'Z'.repeat(5000), 'pruned step 1 output persists to step 4');
       assert.include(JSON.stringify(seenPrompts[3]), '"itemId":42', 'provenance itemId preserved after pruning');
+      assert.notInclude(JSON.stringify(session.conversationHistory), 'Z'.repeat(5000), 'committed context keeps the pruned result');
+      assert.include(JSON.stringify(outcome.responseMessages), 'Z'.repeat(5000), 'SDK responses remain intact');
       for (const prompt of seenPrompts) {
         const systemMsgs = prompt.filter((m: any) => m.role === 'system');
         assert.equal(systemMsgs.length, 1, 'system instructions must never stack across steps');
@@ -1050,6 +1134,45 @@ describe('AI SDK 7 core migration and business logic', function () {
   });
 
   describe('translation (structured Output.object + partialOutputStream, fallback, Qwen-MT, malformed/incomplete)', function () {
+    it('cancels a stalled translation branch when its sibling fails', async function () {
+      for (const failEvents of [true, false]) {
+        const session = createHeadlessSession('failed-branch', 'translation');
+        session.pending = { abortController: new AbortController() };
+        const failure = new Error('branch failed');
+        const broken = new ReadableStream({
+          start(controller) {
+            controller.error(failure);
+          },
+        });
+        let cancelled = false;
+        const stalled = new ReadableStream({
+          cancel() {
+            cancelled = true;
+          },
+        });
+        let caught;
+        try {
+          await consumeTranslationStream(
+            { stream: failEvents ? broken : stalled, partialOutputStream: failEvents ? stalled : broken },
+            {
+              model: new MockLanguageModelV4(),
+              modelSelection: { providerId: 'openai', modelId: 'fixture' },
+              messages: [],
+              session,
+              providerOptions: {},
+              strict: false,
+              selectedText: 'source',
+            },
+            true
+          );
+        } catch (error) {
+          caught = error;
+        }
+        assert.strictEqual(caught, failure);
+        assert.isTrue(cancelled);
+      }
+    });
+
     it('streams reasoning and structured partialOutputStream concurrently in a single model call and validates final output', async function () {
       const session = createHeadlessSession('tr-structured', 'translation');
       session.pending = { abortController: new AbortController() };
@@ -1529,6 +1652,283 @@ describe('AI SDK 7 core migration and business logic', function () {
       const customNone = resolveReasoningConfig({ providerId: 'my-vllm', modelId: 'llama-3' }, 'none');
       assert.isUndefined(customNone.reasoning);
       assert.deepEqual(customNone.providerOptions, {});
+    });
+  });
+
+  describe('historical conversation activation', function () {
+    const turns = [
+      { id: 't1', createdAt: 100, userText: 'First', assistantMarkdown: 'First answer' },
+      { id: 't2', createdAt: 200, referenceText: 'Selected text', assistantMarkdown: 'Second answer' },
+    ];
+    function restore(version: number, overrides: object) {
+      const file = sanitizeHistoryFile({
+        version,
+        activeByScope: {},
+        conversations: [
+          {
+            id: 'old',
+            kind: 'global-agent',
+            scope: 'global-agent',
+            favorite: true,
+            title: 'Old',
+            createdAt: 100,
+            lastMessageAt: 200,
+            turns,
+            ...overrides,
+          },
+        ],
+      });
+      if (!file || file === 'unsupported') throw new Error('History rejected');
+      const manager = new ChatManager('legacy-tab');
+      (manager.historyStore as any).readOnly = true;
+      manager.historyStore.upsert(file.conversations[0]);
+      const session = createHeadlessSession('legacy-reopen', 'global-agent');
+      manager.sessionsMap.set(session.id, session);
+      assert.isTrue(manager.activateConversation(session, 'old'));
+      assert.lengthOf(session.persistedTurns, 2);
+      assert.isTrue(session.favorite);
+      return session.conversationHistory;
+    }
+
+    afterEach(function () {
+      chatStreamStore.deleteSession('legacy-reopen');
+    });
+
+    it('recovers v1 turns without context and respects later source changes', function () {
+      assert.deepEqual(
+        restore(1, {}).map((m) => m.content),
+        ['First', 'First answer', 'Selected text', 'Second answer']
+      );
+      assert.deepEqual(
+        restore(1, { turns: [turns[0], { ...turns[1], sourceLabel: 'New document' }] }).map((m) => m.content),
+        ['Selected text', 'Second answer']
+      );
+    });
+
+    it('sends old questions, their selections and replies to the SDK exactly once on continuation', async function () {
+      const messages = restore(1, { turns: [turns[0], { ...turns[1], userText: 'Explain this' }] });
+      const model = new MockLanguageModelV4({
+        doStream: async () => ({
+          stream: simulateReadableStream({
+            chunks: [
+              { type: 'stream-start', warnings: [] },
+              { type: 'text-start', id: 'reply' },
+              { type: 'text-delta', id: 'reply', delta: 'Continued' },
+              { type: 'text-end', id: 'reply' },
+              { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage: v4Usage(100, 10) },
+            ],
+          }),
+        }),
+      });
+      const result = streamText({ model, messages: [...messages, { role: 'user', content: 'Follow-up' }], maxRetries: 0 });
+      assert.equal(await result.text, 'Continued');
+      assert.lengthOf(model.doStreamCalls, 1);
+      const prompt = model.doStreamCalls[0].prompt;
+      assert.deepEqual(
+        prompt.map((m) => m.role),
+        ['user', 'assistant', 'user', 'assistant', 'user']
+      );
+      assert.deepEqual(
+        prompt.map((m) => (typeof m.content === 'string' ? m.content : m.content.map((p) => (p.type === 'text' ? p.text : '')).join(''))),
+        ['First', 'First answer', '<selection>\nSelected text\n</selection>\n\nExplain this', 'Second answer', 'Follow-up']
+      );
+    });
+
+    it('replays only the unsummarized tail and never duplicates the checkpoint', function () {
+      const checkpoint = { summary: 'Older summary', createdAt: 150, coveredThroughTurnId: 't1', recentTail: [] };
+      const messages = restore(2, { checkpoint });
+      assert.equal(extractCheckpointSummary(messages[0]), 'Older summary');
+      assert.deepEqual(
+        messages.slice(1).map((m) => m.content),
+        ['Selected text', 'Second answer']
+      );
+      assert.lengthOf(restore(2, { checkpoint: { ...checkpoint, coveredThroughTurnId: 'pruned' } }), 1);
+      assert.deepEqual(restore(2, { checkpoint: { ...checkpoint, recentTail: messages } }), messages);
+    });
+
+    it('keeps valid legacy media but strips incompatible tool results from model input', function () {
+      const media = { role: 'user', content: [{ type: 'image', image: 'data:image/png;base64,YQ==' }] };
+      assert.deepEqual(restore(1, { contextMessages: [media] }), [media]);
+      const contextMessages = [
+        { role: 'user', content: 'Original prompt' },
+        { role: 'tool', content: [{ type: 'tool-result', toolName: 'old', toolCallId: 'c', result: 'internal' }] },
+        { role: 'assistant', content: [{ type: 'text', text: 'Reply' }] },
+      ];
+      assert.deepEqual(
+        restore(1, { contextMessages }).map((m) => m.content),
+        ['Original prompt', 'Reply']
+      );
+    });
+  });
+
+  describe('WebDAV transcript updates', function () {
+    const first = { id: 'a', assistantMarkdown: 'initial', createdAt: 1 };
+    const second = { id: 'b', assistantMarkdown: 'remote', createdAt: 2 };
+    function setupSync() {
+      const manager = new ChatManager('review-tab');
+      // Exercise the real merge logic without scheduling profile writes.
+      (manager.historyStore as any).readOnly = true;
+      const session = createHeadlessSession('review-sync', 'global-agent');
+      session.conversationId = 'same';
+      session.conversationLastMessageAt = 1;
+      session.persistedTurns = [first];
+      manager.sessionsMap.set(session.id, session);
+      const store = manager.streamStore;
+      store.hydratePersistedTurns(session.id, 'same', [first], true);
+      const initial = {
+        id: 'same',
+        kind: 'global-agent' as const,
+        scope: 'global-agent' as const,
+        favorite: false,
+        title: 'Original',
+        createdAt: 1,
+        turns: [first],
+        lastMessageAt: 1,
+        contextMessages: [],
+      };
+      manager.historyStore.upsert(initial);
+      function sync(turns = [first, second]) {
+        manager.applyRemoteHistoryMerge({
+          version: 2,
+          activeByScope: { 'global-agent': 'same' },
+          conversations: [{ ...initial, title: 'Renamed', favorite: true, updatedAt: 3, turns, lastMessageAt: turns.at(-1)!.createdAt }],
+        });
+      }
+      return { session, store, sync };
+    }
+
+    afterEach(function () {
+      chatStreamStore.deleteSession('review-sync');
+    });
+
+    it('refreshes idle subscribers after a merge into the same conversation', function () {
+      const { session, store, sync } = setupSync();
+      const lengths: number[] = [];
+      const unsubscribe = store.subscribe(session.id, (state) => lengths.push(state.entries.length));
+      try {
+        sync();
+        sync();
+        assert.deepEqual(lengths, [1, 2]);
+        assert.lengthOf(session.persistedTurns, 2);
+        assert.equal(store.getLatestAssistantSnapshot(session.id)?.answerMarkdown, 'remote');
+      } finally {
+        unsubscribe();
+      }
+    });
+
+    it('preserves the local transcript on title and favorite changes', function () {
+      const { session, store, sync } = setupSync();
+      const entries = store.getState(session.id).entries;
+      sync([first]);
+      assert.equal(session.conversationTitle, 'Renamed');
+      assert.isTrue(session.favorite);
+      assert.strictEqual(store.getState(session.id).entries, entries);
+    });
+
+    it('keeps the active question and accepts later chunks when remote turns arrive mid-stream', function () {
+      const { session, store, sync } = setupSync();
+      const { messageId, snapshot } = store.startAssistantTurn({
+        sessionId: session.id,
+        conversationId: 'same',
+        requestId: 1,
+        backend: 'api',
+        userBubble: { text: 'local' },
+      });
+      session.pending = { abortController: new AbortController(), requestId: 1, messageId };
+      const localQuestion = store.getState(session.id).entries.at(-2);
+      sync();
+      const state = store.getState(session.id);
+      assert.isTrue(state.streaming);
+      assert.deepEqual(
+        state.entries.map((entry) => entry.id),
+        ['saved:a', 'saved:b', localQuestion?.id, messageId]
+      );
+      assert.isTrue(store.updateAssistantSnapshot(session.id, 1, { ...snapshot, revision: 1, answerMarkdown: 'continued', complete: true }));
+      assert.equal(store.getLatestAssistantSnapshot(session.id)?.answerMarkdown, 'continued');
+      assert.isFalse(store.getState(session.id).streaming);
+    });
+  });
+
+  describe('Agent tool recovery and committed context', function () {
+    async function runLookupAgent(scenario: 'recovery' | 'compaction') {
+      const session = createHeadlessSession('review-' + scenario);
+      const user = { role: 'user' as const, content: 'Check the evidence' };
+      session.pending = { abortController: new AbortController(), userMessage: user };
+      const token = session.ensureRequestToken();
+      let calls = 0;
+      let summaries = 0;
+      const tools = {
+        lookup: tool({
+          inputSchema: asSchema(z.object({})),
+          execute: async () => {
+            if (scenario === 'recovery') throw new Error('not found, token=fixture-sensitive-value');
+            return 'lookup-' + calls + '-' + 'x'.repeat(28000);
+          },
+        }),
+      };
+      const model = new MockLanguageModelV4({
+        doStream: async (opts) => {
+          const isSummary = JSON.stringify(opts.prompt).includes('Create a faithful context checkpoint');
+          if (isSummary) summaries++;
+          else calls++;
+          const isTool = !isSummary && calls <= (scenario === 'recovery' ? 1 : 3);
+          const chunks: any[] = [{ type: 'stream-start', warnings: [] }];
+          if (isTool) chunks.push({ type: 'tool-call', toolCallId: 't' + calls, toolName: 'lookup', input: '{}' });
+          else
+            chunks.push(
+              { type: 'text-start', id: 'txt-0' },
+              { type: 'text-delta', id: 'txt-0', delta: isSummary ? 'summary' : 'final' },
+              { type: 'text-end', id: 'txt-0' }
+            );
+          chunks.push({ type: 'finish', finishReason: { unified: isTool ? 'tool-calls' : 'stop', raw: 'stop' }, usage: v4Usage(100, 10) });
+          return { stream: simulateReadableStream({ chunks }) };
+        },
+      });
+      const outcome = await executeAgentTurn({
+        model,
+        selection: { providerId: 'openai', modelId: 'gpt-5' },
+        messages: [user],
+        session,
+        token,
+        tools,
+        toolsContext: createAgentToolsContext(session, { imageSupport: false }),
+        providerOptions: {},
+        contextLimit: scenario === 'compaction' ? 11000 : 100000,
+      });
+      return { outcome, session, summaries, model };
+    }
+
+    it('commits a successful answer after a recoverable local tool error', async function () {
+      const { outcome, session } = await runLookupAgent('recovery');
+      const toolError = outcome.snapshot?.message.parts.find((part) => 'state' in part && part.state === 'output-error');
+      assert.isDefined(toolError);
+      assert.include(JSON.stringify(toolError), 'not found');
+      assert.notInclude(JSON.stringify(toolError), 'fixture-sensitive-value');
+      assert.isUndefined(outcome.snapshot?.error);
+      assert.equal(outcome.finalText, 'final');
+      assert.isFalse(outcome.failed);
+      assert.deepEqual(
+        session.conversationHistory.map((m) => m.role),
+        ['user', 'assistant', 'tool', 'assistant']
+      );
+    });
+
+    it('keeps summarized tool exchanges out of the committed model context', async function () {
+      const { outcome, session, summaries, model } = await runLookupAgent('compaction');
+      assert.isFalse(outcome.failed);
+      assert.isAbove(summaries, 0);
+      const finalPrompt = JSON.stringify(model.doStreamCalls.at(-1)!.prompt);
+      assert.notInclude(finalPrompt, 'lookup-1-');
+      assert.include(finalPrompt, 'lookup-3-');
+      const committed = JSON.stringify(session.conversationHistory);
+      assert.include(committed, 'lookup-3-');
+      assert.deepEqual(
+        session.conversationHistory.map((message) => message.role),
+        ['assistant', 'user', 'assistant', 'tool', 'assistant']
+      );
+      assert.isTrue(isCheckpointMessage(session.conversationHistory[0]));
+      assert.include(JSON.stringify(outcome.responseMessages), 'lookup-1-');
+      assert.isFalse(committed.includes('lookup-1-'), 'the first tool result was summarized and must not be reintroduced');
     });
   });
 });

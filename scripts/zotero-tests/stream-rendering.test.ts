@@ -83,6 +83,35 @@ describe('API text streaming in isolated Zotero', function () {
     wrapper.remove();
   });
 
+  function sdkFixture(parts: AsyncIterable<any>) {
+    const iterator = parts[Symbol.asyncIterator]();
+    let open: string | undefined;
+    let seq = 0;
+    return new ReadableStream<any>({
+      async pull(ctrl) {
+        const { value, done } = await iterator.next();
+        if (open && (done || value.type !== 'text-delta')) {
+          ctrl.enqueue({ type: 'text-end', id: open });
+          open = undefined;
+        }
+        if (done) {
+          ctrl.close();
+          return;
+        }
+        if (value.type === 'text-delta' && !value.id) {
+          if (!open) {
+            open = 't' + ++seq;
+            ctrl.enqueue({ type: 'text-start', id: open });
+          }
+          ctrl.enqueue({ ...value, id: open });
+        } else if (value.type.startsWith('reasoning-') && !value.id) ctrl.enqueue({ ...value, id: 'r1' });
+        else ctrl.enqueue(value);
+      },
+      async cancel() {
+        await iterator.return?.();
+      },
+    });
+  }
   async function pumpStream(parts: AsyncIterable<any> | any[], responseMessages?: any[]) {
     const display = activeDisplay!;
     const iterable = Array.isArray(parts)
@@ -91,7 +120,7 @@ describe('API text streaming in isolated Zotero', function () {
         })()
       : parts;
     const outcome = await display.runner.pumpSdkStream({
-      stream: iterable,
+      stream: sdkFixture(iterable),
       abortSignal: display.token.abortController?.signal,
     });
     if (outcome.aborted) {
@@ -193,6 +222,60 @@ describe('API text streaming in isolated Zotero', function () {
     assert.notInclude(pop.textContent, 'sensitive');
     assert.include(pop.textContent, '••••');
     assert.isNull(pop.querySelector('.agent-ask-user'));
+  });
+
+  it('commits only the drained SDK snapshot and shares it across repeated finish calls', async function () {
+    session.pending.isAgentMode = false;
+    session.pending.userMessage = { role: 'user', content: 'Question' };
+    const display = activeDisplay!;
+    const events: string[] = [];
+    display.runner.chunks.pushTextDelta('a', 'One');
+    display.runner.chunks.pushTextDelta('a', ' two');
+    display.runner.chunks.pushTextDelta('a', ' three');
+    const finish = () =>
+      display.finish({
+        beforeCommit(snapshot) {
+          assert.isTrue(snapshot.complete);
+          assert.isEmpty(session.conversationHistory);
+          events.push(snapshot.answerMarkdown);
+        },
+      });
+    const [first, second] = await Promise.all([finish(), finish()]);
+    assert.strictEqual(first, second);
+    assert.deepEqual(events, ['One two three']);
+    assert.deepEqual(session.conversationHistory, [
+      { role: 'user', content: 'Question' },
+      { role: 'assistant', content: 'One two three' },
+    ]);
+  });
+
+  it('skips the checkpoint and history when the request is cancelled while the final chunks drain', async function () {
+    session.pending.isAgentMode = false;
+    session.pending.userMessage = { role: 'user', content: 'Q' };
+    const display = activeDisplay!;
+    display.runner.chunks.pushTextDelta('a', 'Not committed');
+    const finished = display.finish({
+      beforeCommit() {
+        assert.fail('cancelled checkpoint');
+      },
+    });
+    session.pending.abortController!.abort();
+    await finished;
+    assert.isEmpty(session.conversationHistory);
+    assert.isEmpty(session.pending);
+  });
+
+  it('rejects an already cancelled ask before registering a pending card', async function () {
+    const cancelled = new AbortController();
+    cancelled.abort();
+    const result = await requestAskUser(
+      session,
+      { questions: [{ question: 'Pick', options: null, isOther: true, isSecret: false }] },
+      cancelled.signal
+    ).catch((e) => e.name);
+    assert.equal(result, 'AbortError');
+    const snapshot = await activeDisplay!.finish({ aborted: true });
+    assert.isFalse(snapshot.message.parts.some((part) => part.type === 'data-ask-user'));
   });
 
   it('dismisses an aborted question without submitting it', async function () {
@@ -649,7 +732,6 @@ describe('API text streaming in isolated Zotero', function () {
           ],
           metadata: { sessionId: session.id, requestId: 1, messageId: 'anim-1', backend: 'api' },
         },
-        partMeta: [{ key: 'tool:anim-tc' }, { key: 'text:anim-p' }],
         answerMarkdown: '',
         started: true,
         complete: false,

@@ -11,9 +11,8 @@ import { applyChatAuxiliaryFontSize } from '../../../utils/chatFontSize';
 import type { ChatMessageSnapshot, ChatViewCommands, SessionTranscriptEntry, SessionTranscriptState } from '../../../types/chatUIMessage';
 import type { MessageProps, MessageView, SessionPageView } from '../../chat/contract';
 import { renderedElementToPlainText } from '../../../utils/chatSelectionCopy';
-import { chatStreamStore } from '../../../modules/chatStreamStore';
 import { deriveMessagePresentation } from '../../../utils/chatMessagePresentation';
-import { getString } from '../../../utils/locale';
+import { chatStreamStore } from '../../../modules/chatStreamStore';
 
 export interface ChatBoxProps {
   doc: Document;
@@ -240,8 +239,7 @@ export function bindSessionPageToStore(
     messageContainer.dataset.conversationId = state.conversationId;
 
     if (latestAssistant?.kind === 'assistant' && !latestAssistant.snapshot.complete) {
-      const pres = deriveMessagePresentation(latestAssistant.snapshot, getString);
-      scroller.setInToolPhase(pres.inToolPhase);
+      scroller.setInToolPhase(latestAssistant.snapshot.presentation?.inToolPhase ?? false);
       const el = page.getEntryElement(latestAssistant.id);
       const segments = el?.querySelectorAll<HTMLElement>('.chat-message > .chat-message-content');
       const activeSeg = segments?.length ? segments[segments.length - 1] : null;
@@ -322,7 +320,7 @@ export function ChatBox({ doc, isUser = false, onRegenerate, message, source, re
     user: isUser,
     source,
     response,
-    snapshot,
+    snapshot: snapshot && !snapshot.presentation ? { ...snapshot, presentation: deriveMessagePresentation(snapshot, windowServices.t) } : snapshot,
     itemId,
     commands,
     retry: onRegenerate,

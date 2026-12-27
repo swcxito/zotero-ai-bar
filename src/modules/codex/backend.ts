@@ -1,3 +1,4 @@
+import { publishSubscriptionTranslation, isCancelledTurn } from '../subscriptionTurn';
 import { asSchema, type ModelMessage } from 'ai';
 import type { AgentUserAnswer, Session, TokenCounts, TokenUsage } from '../chatManager';
 import { createAgentToolsContext, executeSharedTool, getSharedToolDefinitions } from '../agentTools';
@@ -5,9 +6,8 @@ import { askUserSchema, type AskUserPayload } from '../../utils/agentSchemas';
 import { getPref } from '../../utils/prefs';
 import { normalizeTokenCounts } from '../../utils/tokenUsage';
 import { TOOL_PROGRESS_INSTRUCTIONS } from '../../utils/prompts';
-import { translationWireSchema, normalizeTranslationResultCandidate, type TranslationRequestMeta } from '../../utils/translation';
+import { translationWireSchema, type TranslationRequestMeta } from '../../utils/translation';
 import { beginTurnDisplay, onTokenUsageUpdateV2, requestAskUser, type TurnDisplayHandle } from '../../ui/hosts/chat/chatUI';
-import { toTranslationData } from '../uiMessageStream';
 import type { ChatUIMessageChunk, TextPartPhase } from '../../types/chatUIMessage';
 import { CODEX_PROVIDER_ID, contextFingerprint, disableConfiguredMcp, type CodexBinding } from './policy';
 import { codexDirectory, codexRuntime } from './runtime';
@@ -210,16 +210,9 @@ export async function streamCodex(
   session: Session,
   translation?: TranslationRequestMeta
 ): Promise<void> {
-  const token =
-    typeof session.ensureRequestToken === 'function'
-      ? session.ensureRequestToken()
-      : {
-          sessionId: session.id,
-          requestId: session.pending.requestId ?? 1,
-          pending: session.pending,
-          abortController: session.pending.abortController,
-        };
-  const signal = session.pending.abortController?.signal;
+  const token = session.ensureRequestToken();
+  const signal = token.abortController?.signal;
+
   let display: TurnDisplayHandle | undefined;
   let threadId: string | undefined;
   let rpc: CodexRpc | undefined;
@@ -589,7 +582,7 @@ export async function streamCodex(
               return;
             }
           }
-          chunks.endText(chunkId);
+          chunks.endText(chunkId, phase);
         }
       } else if (message.method === 'error') {
         const diagnostic = formatCodexRuntimeError(params);
@@ -712,19 +705,9 @@ export async function streamCodex(
     }
 
     if (translation) {
-      let result: unknown;
-      try {
-        result = JSON.parse(fullText);
-      } catch {
-        throw new Error(codexString('codex-error-translation-invalid', 'Codex 未返回有效的翻译结果。'));
-      }
-      const normalized = normalizeTranslationResultCandidate(result, translation.selectedText);
-      if (!normalized) throw new Error(codexString('codex-error-translation-incomplete', 'Codex 翻译结果不完整，请重试。'));
-      chunks.pushTranslation(`tr:${token.requestId}`, {
-        data: toTranslationData(normalized),
-        isToolTranslation: false,
-        final: true,
-        markdown: normalized.translatedText,
+      publishSubscriptionTranslation(chunks, token.requestId, fullText, translation.selectedText, {
+        invalid: codexString('codex-error-translation-invalid', 'Codex 未返回有效的翻译结果。'),
+        incomplete: codexString('codex-error-translation-incomplete', 'Codex 翻译结果不完整，请重试。'),
       });
       completed = true;
       await display.finish({ usage: turnUsage });
@@ -747,7 +730,7 @@ export async function streamCodex(
     active = false;
     activeAskController?.abort();
     if (turnStarted && rpc && currentTurnId) void rpc.request('turn/interrupt', { threadId, turnId: currentTurnId }).catch(() => undefined);
-    if (signal?.aborted || (error as Error).name === 'AbortError' || (error as Error).name === 'FullTextRequestCancelledError') {
+    if (isCancelledTurn(signal, error)) {
       if (display) await display.finish({ usage: turnUsage, aborted: true });
     } else {
       const target = display ?? beginTurnDisplay(session, 'codex', token);

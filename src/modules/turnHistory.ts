@@ -27,14 +27,13 @@ export interface RequestGuardTarget {
   };
 }
 
-/**
- * Verify that an asynchronous callback still belongs to the active,
- * non-aborted request on the intended session.
- */
+/** Final UI updates still belong to an aborted request until its pending slot changes. */
+export function matchesRequestSession(session: RequestGuardTarget, token: RequestToken): boolean {
+  return session.id === token.sessionId && session.pending === token.pending && session.pending.requestId === token.requestId;
+}
+
 export function isCurrentRequest(session: RequestGuardTarget, token: RequestToken): boolean {
-  if (session.id !== token.sessionId) return false;
-  if (session.pending !== token.pending) return false;
-  if (session.pending.requestId !== token.requestId) return false;
+  if (!matchesRequestSession(session, token)) return false;
   if (token.abortController?.signal.aborted) return false;
   if (session.pending.abortController && session.pending.abortController !== token.abortController) return false;
   return true;
@@ -85,138 +84,34 @@ export interface CommitTurnHistoryParams {
   assistantText?: string;
 }
 
-function collectPartIdentities(message: ModelMessage): {
-  toolCallIds: string[];
-  toolResultIds: string[];
-  approvalRequestIds: string[];
-  approvalResponseIds: string[];
-} {
-  const toolCallIds: string[] = [];
-  const toolResultIds: string[] = [];
-  const approvalRequestIds: string[] = [];
-  const approvalResponseIds: string[] = [];
-  const content = (message as any)?.content;
-  if (!Array.isArray(content)) return { toolCallIds, toolResultIds, approvalRequestIds, approvalResponseIds };
-  for (const part of content) {
-    if (!part || typeof part !== 'object') continue;
-    if (part.type === 'tool-call' && typeof part.toolCallId === 'string' && part.toolCallId) {
-      toolCallIds.push(part.toolCallId);
-    } else if (part.type === 'tool-result' && typeof part.toolCallId === 'string' && part.toolCallId) {
-      toolResultIds.push(part.toolCallId);
-    } else if (part.type === 'tool-approval-request' && typeof part.approvalId === 'string' && part.approvalId) {
-      approvalRequestIds.push(part.approvalId);
-    } else if (part.type === 'tool-approval-response' && typeof part.approvalId === 'string' && part.approvalId) {
-      approvalResponseIds.push(part.approvalId);
-    }
-  }
-  return { toolCallIds, toolResultIds, approvalRequestIds, approvalResponseIds };
+// A tool call and its result share an ID, as do approval requests and responses.
+// Only identical *kinds* of part within this user turn can overlap on resume.
+function partKey(part: { type: string; toolCallId?: string; approvalId?: string }): string | undefined {
+  if (!part) return;
+  const id =
+    part.type === 'tool-call' || part.type === 'tool-result'
+      ? part.toolCallId
+      : part.type === 'tool-approval-request' || part.type === 'tool-approval-response'
+        ? part.approvalId
+        : undefined;
+  return typeof id === 'string' && id ? `${part.type}:${id}` : undefined;
 }
 
-function filterOverlappingParts(
-  message: ModelMessage,
-  seen: {
-    refs: Set<object>;
-    toolCallIds: Set<string>;
-    toolResultIds: Set<string>;
-    approvalRequestIds: Set<string>;
-    approvalResponseIds: Set<string>;
-  }
-): ModelMessage | undefined {
-  if (seen.refs.has(message)) return undefined;
-  const content = (message as any)?.content;
-  if (!Array.isArray(content)) {
-    seen.refs.add(message);
-    return message;
-  }
-
-  let hadIdentityPart = false;
-  let removedAny = false;
-  const keptParts: any[] = [];
-
-  for (const part of content) {
-    if (!part || typeof part !== 'object') {
-      keptParts.push(part);
-      continue;
-    }
-    if (part.type === 'tool-call' && typeof part.toolCallId === 'string' && part.toolCallId) {
-      hadIdentityPart = true;
-      if (seen.toolCallIds.has(part.toolCallId)) {
-        removedAny = true;
-        continue;
-      }
-      seen.toolCallIds.add(part.toolCallId);
-      keptParts.push(part);
-      continue;
-    }
-    if (part.type === 'tool-result' && typeof part.toolCallId === 'string' && part.toolCallId) {
-      hadIdentityPart = true;
-      if (seen.toolResultIds.has(part.toolCallId)) {
-        removedAny = true;
-        continue;
-      }
-      seen.toolResultIds.add(part.toolCallId);
-      keptParts.push(part);
-      continue;
-    }
-    if (part.type === 'tool-approval-request' && typeof part.approvalId === 'string' && part.approvalId) {
-      hadIdentityPart = true;
-      if (seen.approvalRequestIds.has(part.approvalId)) {
-        removedAny = true;
-        continue;
-      }
-      seen.approvalRequestIds.add(part.approvalId);
-      keptParts.push(part);
-      continue;
-    }
-    if (part.type === 'tool-approval-response' && typeof part.approvalId === 'string' && part.approvalId) {
-      hadIdentityPart = true;
-      if (seen.approvalResponseIds.has(part.approvalId)) {
-        removedAny = true;
-        continue;
-      }
-      seen.approvalResponseIds.add(part.approvalId);
-      keptParts.push(part);
-      continue;
-    }
-    keptParts.push(part);
-  }
-
-  seen.refs.add(message);
-  if (keptParts.length === 0) return undefined;
-  // If an assistant message was ONLY a duplicate tool-call/approval shell whose
-  // identity parts were already committed, skip re-adding any empty/duplicate shell.
-  if (hadIdentityPart && removedAny) {
-    const hasRemainingSubstantivePart = keptParts.some((part) => {
-      if (!part || typeof part !== 'object') return false;
-      if (part.type === 'text') return typeof part.text === 'string' && part.text.trim().length > 0;
-      return part.type !== 'reasoning' && part.type !== 'reasoning-file';
-    });
-    if (!hasRemainingSubstantivePart) return undefined;
-    return { ...message, content: keptParts } as ModelMessage;
-  }
-  return message;
-}
-
-function seedSeenIdentitiesFromCurrentTurn(history: readonly ModelMessage[], userMessage: UserModelMessage | undefined) {
-  const seen = {
-    refs: new Set<object>(),
-    toolCallIds: new Set<string>(),
-    toolResultIds: new Set<string>(),
-    approvalRequestIds: new Set<string>(),
-    approvalResponseIds: new Set<string>(),
-  };
-  const userIdx = userMessage ? history.lastIndexOf(userMessage) : -1;
-  const start = userIdx >= 0 ? userIdx : history.length;
-  for (let i = start; i < history.length; i++) {
-    const msg = history[i];
-    seen.refs.add(msg);
-    const ids = collectPartIdentities(msg);
-    for (const id of ids.toolCallIds) seen.toolCallIds.add(id);
-    for (const id of ids.toolResultIds) seen.toolResultIds.add(id);
-    for (const id of ids.approvalRequestIds) seen.approvalRequestIds.add(id);
-    for (const id of ids.approvalResponseIds) seen.approvalResponseIds.add(id);
-  }
-  return { seen, userAlreadyInHistory: userIdx >= 0 };
+function filterOverlappingParts(message: ModelMessage, seen: Set<string>): ModelMessage | undefined {
+  if (!Array.isArray(message.content)) return message;
+  const content = message.content.filter((part) => {
+    const key = partKey(part);
+    if (!key) return true;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  if (!content.length) return undefined;
+  if (content.length === message.content.length) return message;
+  // A duplicated tool shell can leave a reasoning-only assistant message.
+  if (!content.some((part) => part && (part.type === 'text' ? part.text?.trim() : part.type !== 'reasoning' && part.type !== 'reasoning-file')))
+    return undefined;
+  return { ...message, content } as ModelMessage;
 }
 
 /**
@@ -243,35 +138,29 @@ export function commitTurnHistory(session: TurnHistoryCommitTarget, params: Comm
 
   const userMessage = params.userMessage ?? session.pending.userMessage;
   const resumeMessages = params.resumeMessages ?? session.pending.agentResumeMessages;
-  const { seen, userAlreadyInHistory } = seedSeenIdentitiesFromCurrentTurn(session.conversationHistory, userMessage);
-
-  const appended: ModelMessage[] = [];
-  if (userMessage && !userAlreadyInHistory) {
-    seen.refs.add(userMessage);
-    appended.push(userMessage);
+  const userIndex = userMessage ? session.conversationHistory.lastIndexOf(userMessage) : -1;
+  const currentTurn = userIndex < 0 ? [] : session.conversationHistory.slice(userIndex);
+  const seenMessages = new Set(currentTurn);
+  const seenParts = new Set<string>();
+  for (const message of currentTurn) {
+    if (!Array.isArray(message.content)) continue;
+    for (const part of message.content) {
+      const key = partKey(part);
+      if (key) seenParts.add(key);
+    }
   }
 
-  if (params.responseMessages !== undefined) {
-    const combined = [...(resumeMessages ?? []), ...params.responseMessages];
-    for (const raw of combined) {
-      if (!raw || (raw.role !== 'assistant' && raw.role !== 'tool')) continue;
-      const cleaned = stripToolAnswerMarkersFromMessage(raw);
-      const deduped = filterOverlappingParts(cleaned, seen);
-      if (deduped) appended.push(deduped);
-    }
-  } else {
-    if (resumeMessages?.length) {
-      for (const raw of resumeMessages) {
-        if (!raw || (raw.role !== 'assistant' && raw.role !== 'tool')) continue;
-        const cleaned = stripToolAnswerMarkersFromMessage(raw);
-        const deduped = filterOverlappingParts(cleaned, seen);
-        if (deduped) appended.push(deduped);
-      }
-    }
-    const text = params.assistantText ? stripToolAnswerMarker(params.assistantText) : '';
-    if (text) {
-      appended.push({ role: 'assistant', content: text });
-    }
+  const appended: ModelMessage[] = [];
+  if (userMessage && userIndex < 0) appended.push(userMessage);
+  for (const raw of [...(resumeMessages ?? []), ...(params.responseMessages ?? [])]) {
+    if (!raw || (raw.role !== 'assistant' && raw.role !== 'tool') || seenMessages.has(raw)) continue;
+    seenMessages.add(raw);
+    const deduped = filterOverlappingParts(stripToolAnswerMarkersFromMessage(raw), seenParts);
+    if (deduped) appended.push(deduped);
+  }
+  if (params.responseMessages === undefined && params.assistantText) {
+    const text = stripToolAnswerMarker(params.assistantText);
+    if (text) appended.push({ role: 'assistant', content: text });
   }
 
   session.conversationHistory.push(...appended);

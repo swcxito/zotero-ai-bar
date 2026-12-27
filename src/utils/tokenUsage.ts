@@ -73,60 +73,24 @@ export interface SessionUsageTracker {
 }
 
 export function createSessionUsageTracker(): SessionUsageTracker {
-  const sdk = createSdkTokenUsage();
-  let foldedInput = 0;
-  let foldedOutput = 0;
-  let foldedTotal = 0;
-  let foldedCacheRead = 0;
-  let foldedCacheWrite = 0;
-  let foldedReasoning = 0;
-  let hasAnyRecorded = false;
+  let sdk = createSdkTokenUsage();
   let hasReportedCacheRead = false;
   let hasReportedCacheWrite = false;
   let hasReportedReasoning = false;
   let lastChatStep: TokenCounts | undefined;
 
   const foldOldestIfNeeded = () => {
-    if (sdk.records.length <= MAX_USAGE_RECORDS) return;
-    const snapshot = sdk.toJSON().records;
-    const overflow = snapshot.length - MAX_USAGE_RECORDS;
-    const toFold = snapshot.slice(0, overflow);
-    const keep = snapshot.slice(overflow);
-    for (const r of toFold) {
-      foldedInput += r.inputTokens;
-      foldedOutput += r.outputTokens;
-      foldedTotal += r.totalTokens;
-      if (r.cachedInputTokens !== undefined) foldedCacheRead += r.cachedInputTokens;
-      if (r.cacheWriteTokens !== undefined) foldedCacheWrite += r.cacheWriteTokens;
-      if (r.reasoningTokens !== undefined) foldedReasoning += r.reasoningTokens;
-    }
-    sdk.reset();
-    for (const r of keep) {
-      sdk.record(
-        {
-          inputTokens: r.inputTokens,
-          outputTokens: r.outputTokens,
-          totalTokens: r.totalTokens,
-          inputTokenDetails: {
-            noCacheTokens: undefined,
-            cacheReadTokens: r.cachedInputTokens,
-            cacheWriteTokens: r.cacheWriteTokens,
-          },
-          outputTokenDetails: {
-            textTokens: undefined,
-            reasoningTokens: r.reasoningTokens,
-          },
-        },
-        { stepNumber: r.stepNumber, label: r.label }
-      );
-    }
+    // Keep the last 200 steps intact, plus one aggregate for all earlier usage.
+    const records = sdk.records;
+    if (records.length <= MAX_USAGE_RECORDS + 1) return;
+    const earlier = createSdkTokenUsage({ snapshot: { records: records.slice(0, -MAX_USAGE_RECORDS) } });
+    sdk = createSdkTokenUsage({ snapshot: { records: [earlier.totals, ...records.slice(-MAX_USAGE_RECORDS)] } });
   };
 
   const record = (usage: LanguageModelUsage | undefined, meta?: { stepNumber?: number; label?: string }): TokenCounts | undefined => {
     if (!hasReportedTokenUsage(usage)) return undefined;
     const normalized = normalizeTokenCounts(usage);
     sdk.record(usage!, meta);
-    hasAnyRecorded = true;
     if (normalized.cacheReadTokens !== undefined) hasReportedCacheRead = true;
     if (normalized.cacheWriteTokens !== undefined) hasReportedCacheWrite = true;
     if (normalized.reasoningTokens !== undefined) hasReportedReasoning = true;
@@ -145,13 +109,6 @@ export function createSessionUsageTracker(): SessionUsageTracker {
 
   const reset = () => {
     sdk.reset();
-    foldedInput = 0;
-    foldedOutput = 0;
-    foldedTotal = 0;
-    foldedCacheRead = 0;
-    foldedCacheWrite = 0;
-    foldedReasoning = 0;
-    hasAnyRecorded = false;
     hasReportedCacheRead = false;
     hasReportedCacheWrite = false;
     hasReportedReasoning = false;
@@ -166,19 +123,19 @@ export function createSessionUsageTracker(): SessionUsageTracker {
       return lastChatStep;
     },
     get totals() {
-      if (!hasAnyRecorded) return undefined;
+      if (!sdk.records.length) return undefined;
       const t = sdk.totals;
       return {
-        promptTokens: foldedInput + t.inputTokens,
-        completionTokens: foldedOutput + t.outputTokens,
-        totalTokens: foldedTotal + t.totalTokens,
-        ...(hasReportedCacheRead ? { cacheReadTokens: foldedCacheRead + t.cachedInputTokens } : {}),
-        ...(hasReportedCacheWrite ? { cacheWriteTokens: foldedCacheWrite + t.cacheWriteTokens } : {}),
-        ...(hasReportedReasoning ? { reasoningTokens: foldedReasoning + t.reasoningTokens } : {}),
+        promptTokens: t.inputTokens,
+        completionTokens: t.outputTokens,
+        totalTokens: t.totalTokens,
+        ...(hasReportedCacheRead ? { cacheReadTokens: t.cachedInputTokens } : {}),
+        ...(hasReportedCacheWrite ? { cacheWriteTokens: t.cacheWriteTokens } : {}),
+        ...(hasReportedReasoning ? { reasoningTokens: t.reasoningTokens } : {}),
       };
     },
     get recordCount() {
-      return sdk.records.length;
+      return Math.min(sdk.records.length, MAX_USAGE_RECORDS);
     },
     reset,
   };

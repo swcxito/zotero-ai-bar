@@ -45,6 +45,7 @@ describe('Stage 2 unified streaming pipeline and Svelte snapshot architecture', 
     const finalSnap = await runner.done;
     const pres = deriveMessagePresentation(finalSnap, t);
 
+    assert.deepEqual(finalSnap.presentation, pres);
     assert.isTrue(finalSnap.complete);
     assert.isFalse(finalSnap.aborted);
     assert.isTrue(pres.hasActivity);
@@ -419,5 +420,178 @@ describe('Stage 2 unified streaming pipeline and Svelte snapshot architecture', 
     unsubLate();
     assert.equal(store.subscriberCount('sess-A'), 0);
     assert.equal(store.subscriberCount('sess-B'), 0);
+  });
+
+  it('discards tool state on step reset so that abort never finishes a removed tool', async function () {
+    const runner = createUnifiedStreamRunner({ sessionId: 'reset', messageId: 'm', requestId: 1, backend: 'api', t });
+    const c = runner.chunks;
+    c.push({ type: 'start-step' });
+    c.push({ type: 'tool-input-available', toolCallId: 'c', toolName: 'read', input: {}, dynamic: true });
+    c.push({ type: 'reset-step' });
+    c.pushTextDelta('new', 'Hi');
+    c.abort();
+    const snap = await runner.done;
+    assert.isUndefined(snap.error);
+    assert.isTrue(snap.aborted);
+    assert.deepEqual(
+      snap.message.parts.map((part) => part.type),
+      ['step-start', 'text']
+    );
+  });
+
+  it('rebuilds translation and text keys on reuse of a reset data ID', async function () {
+    const runner = createUnifiedStreamRunner({ sessionId: 'reset-data', messageId: 'm', requestId: 1, backend: 'api', t });
+    const c = runner.chunks;
+    const data = { data: toTranslationData({ translatedText: 'A', textType: 'text' }), isToolTranslation: false };
+    c.push({ type: 'start-step' });
+    c.pushTranslation('tr', data);
+    c.push({ type: 'reset-step' });
+    c.pushTranslation('tr', data);
+    c.pushTextDelta('new', 'Hi');
+    c.finish();
+    const snap = await runner.done;
+    assert.deepEqual(
+      snap.message.parts.map((p) => p.type),
+      ['step-start', 'data-translation', 'text']
+    );
+    assert.equal(snap.presentation?.visibleItems[0].key, 'translation:tr');
+    assert.equal(snap.answerMarkdown, 'A');
+  });
+
+  it('keeps different steps distinct when a tool call ID is reused', async function () {
+    const runner = createUnifiedStreamRunner({ sessionId: 'repeat', messageId: 'm', requestId: 1, backend: 'api', t });
+    const c = runner.chunks;
+    for (let i = 0; i < 2; i++) {
+      c.push({ type: 'start-step' });
+      c.push({ type: 'tool-input-available', toolCallId: 'c', toolName: 'read', dynamic: true, input: {} });
+      c.push({ type: 'tool-output-available', toolCallId: 'c', dynamic: true, output: { text: 'ok' } });
+      c.push({ type: 'finish-step' });
+    }
+    c.finish();
+    const snap = await runner.done;
+    const items = snap.presentation!.activityItems.filter((p) => p.kind === 'tool');
+    assert.lengthOf(items, 2);
+    assert.notEqual(items[0].key, items[1].key);
+  });
+
+  it('resolves oversized input after tool-input-start without exposing internal refs as JSON', async function () {
+    const payloadStore = new DisplayPayloadStore();
+    const runner = createUnifiedStreamRunner({ sessionId: 'large', messageId: 'm', requestId: 1, backend: 'api', payloadStore, t });
+    const c = runner.chunks;
+    const input = { q: 'x'.repeat(3000) };
+    c.push({ type: 'tool-input-start', toolCallId: 'c', toolName: 'read', dynamic: true });
+    c.push({ type: 'tool-input-available', toolCallId: 'c', toolName: 'read', dynamic: true, input });
+    c.finish();
+    const snap = await runner.done;
+    const item = snap.presentation!.activityItems[0];
+    if (item.kind !== 'tool' || typeof item.details === 'string' || item.details.kind !== 'deferred-text') throw new Error('Missing deferred input');
+    assert.deepEqual(JSON.parse(payloadStore.get(item.details.payloadRef)!), input);
+  });
+
+  it('rejects backwards revisions and late updates to an existing previous assistant entry', function () {
+    const store = new ChatStreamStore();
+    const { snapshot } = store.startAssistantTurn({ sessionId: 's', requestId: 1, backend: 'api' });
+    store.updateAssistantSnapshot('s', 1, { ...snapshot, revision: 3, answerMarkdown: 'new' });
+    assert.isFalse(store.updateAssistantSnapshot('s', 1, { ...snapshot, revision: 2, answerMarkdown: 'old' }));
+    store.startAssistantTurn({ sessionId: 's', requestId: 2, backend: 'api' });
+    assert.isFalse(store.updateAssistantSnapshot('s', 1, { ...snapshot, revision: 4, answerMarkdown: 'late' }));
+    const first = store.getState('s').entries[0];
+    assert.equal(first.kind === 'assistant' && first.snapshot.answerMarkdown, 'new');
+  });
+
+  it('keeps queued pre-reset commentary separate from the replacement even when transport IDs match', async function () {
+    const snapshots: ChatMessageSnapshot[] = [];
+    const r = createUnifiedStreamRunner({
+      sessionId: 'queued',
+      requestId: 1,
+      messageId: 'q',
+      backend: 'codex',
+      t,
+      onSnapshot: (s) => snapshots.push(s),
+    });
+    r.chunks.push({ type: 'start-step' });
+    r.chunks.pushTextDelta('same', 'Draft', 'commentary');
+    r.chunks.push({ type: 'reset-step' });
+    r.chunks.pushTextDelta('same', 'Answer', 'final_answer');
+    r.chunks.finish();
+    const result = await r.done;
+    assert.isFalse(snapshots.some((s) => s.answerMarkdown.includes('Draft')));
+    assert.equal(result.answerMarkdown, 'Answer');
+    assert.equal(result.historyMarkdown, 'Answer');
+    assert.notProperty(result, 'partMeta');
+  });
+
+  it('uses a late Codex phase and retains reasoning duration without an index mapping', async function () {
+    let time = 10;
+    const r = createUnifiedStreamRunner({ sessionId: 'late', requestId: 3, messageId: 'q', backend: 'codex', t, now: () => time });
+    r.chunks.pushReasoningStart('r');
+    r.chunks.pushReasoningDelta('r', 'thinking');
+    time = 1510;
+    r.chunks.pushReasoningEnd('r');
+    r.chunks.pushTextDelta('a', 'Work');
+    r.chunks.endText('a', 'commentary');
+    r.chunks.pushTextDelta('b', 'Answer', 'final_answer');
+    r.chunks.finish();
+    const result = await r.done;
+    const first = result.presentation!.visibleItems[0];
+    assert.equal(first.kind === 'reasoning' && first.durationMs, 1500);
+    assert.equal(result.historyMarkdown, 'Answer');
+    assert.notInclude(JSON.stringify(result.message.parts), 'metaIndex');
+  });
+
+  it('applies late Codex commentary even when reasoning already closed its text block', async function () {
+    const r = createUnifiedStreamRunner({ sessionId: 'late-closed', requestId: 1, messageId: 'm', backend: 'codex', t });
+    const c = r.chunks;
+    c.pushTextDelta('a', 'Work');
+    c.pushReasoningStart('r');
+    c.pushReasoningEnd('r');
+    c.endText('a', 'commentary');
+    c.pushTextDelta('b', 'Final', 'final_answer');
+    c.finish();
+    const snap = await r.done;
+    assert.equal(snap.answerMarkdown, 'Final');
+    assert.equal(snap.historyMarkdown, 'Final');
+    assert.notInclude(snap.historyMarkdown!, 'zaibarUI');
+  });
+
+  it('retains multiple corrections and does not carry a replaced ID through reset', async function () {
+    const r = createUnifiedStreamRunner({ sessionId: 'correct', requestId: 4, messageId: 'q', backend: 'claude-code', t });
+    const c = r.chunks;
+    const a = new CumulativeTextAdapter(c, 'c');
+    c.push({ type: 'start-step' });
+    a.pushSnapshot('draft');
+    a.pushSnapshot('patched');
+    a.pushSnapshot('clean');
+    a.splitSegment();
+    c.push({ type: 'start-step' });
+    c.pushTextDelta('repeat', 'discard');
+    c.endText('repeat');
+    c.markTextSuperseded('repeat');
+    c.push({ type: 'reset-step' });
+    c.pushTextDelta('repeat', 'fresh');
+    c.finish();
+    const snap = await r.done;
+    assert.equal(snap.historyMarkdown, 'clean\n\nfresh');
+    assert.equal(snap.presentation!.visibleItems.length, 2);
+  });
+
+  it('resolves different payloads for reused tool IDs across steps', async function () {
+    const payloadStore = new DisplayPayloadStore();
+    const r = createUnifiedStreamRunner({ sessionId: 'step-files', requestId: 5, messageId: 'm', backend: 'api', payloadStore, t });
+    for (const char of ['a', 'b']) {
+      r.chunks.push({ type: 'start-step' });
+      r.chunks.push({ type: 'tool-input-available', toolCallId: 'same', toolName: 'read', input: {} });
+      r.chunks.push({ type: 'tool-output-available', toolCallId: 'same', output: { text: char.repeat(3000) } });
+      r.chunks.push({ type: 'finish-step' });
+    }
+    r.chunks.finish();
+    const items = (await r.done).presentation!.activityItems;
+    assert.deepEqual(
+      items.map((item) => {
+        if (item.kind !== 'tool' || typeof item.details === 'string' || item.details.kind !== 'deferred-text') throw new Error('no payload');
+        return payloadStore.get(item.details.payloadRef)?.[0];
+      }),
+      ['a', 'b']
+    );
   });
 });

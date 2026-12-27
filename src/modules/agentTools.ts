@@ -5,7 +5,7 @@
  * This file is part of Zotero AI Bar.
  */
 
-import { tool, asSchema, type Tool, type ToolResultPart } from 'ai';
+import { tool, type ToolResultPart } from 'ai';
 type ToolResultOutput = ToolResultPart['output'];
 import { z } from 'zod';
 import type { Session, AgentUserAnswer } from './chatManager';
@@ -124,24 +124,11 @@ export interface SharedToolDefinition {
   toModelOutput?: (options: { toolCallId: string; input: any; output: any }) => ToolResultOutput;
 }
 
-const sharedToolDefinitions = new Map<object, SharedToolDefinition>();
-
-function defineSharedTool(definition: SharedToolDefinition): Tool<any, any, any> {
-  const sdkTool = tool({
-    description: definition.description,
-    inputSchema: asSchema(definition.inputSchema),
-    ...(definition.contextSchema ? { contextSchema: asSchema(definition.contextSchema) } : {}),
-    execute: definition.execute,
-    ...(definition.toModelOutput ? { toModelOutput: definition.toModelOutput } : {}),
-  } as any);
-  sharedToolDefinitions.set(sdkTool, definition);
-  return sdkTool;
+function defineSharedTool(definition: SharedToolDefinition): SharedToolDefinition {
+  return tool(definition) as SharedToolDefinition;
 }
 
-/** All backends (API, Codex, Claude Code, Antigravity) share one set of handlers and schemas. */
-export function getSharedToolDefinitions(kind?: ChatSessionKind): Record<string, SharedToolDefinition> {
-  return Object.fromEntries(Object.entries(buildTools(kind)).map(([name, sdkTool]) => [name, sharedToolDefinitions.get(sdkTool)!]));
-}
+export const getSharedToolDefinitions: (kind?: ChatSessionKind) => Record<string, SharedToolDefinition> = buildTools;
 
 /**
  * Validate tool arguments and per-tool context with the same schemas used by

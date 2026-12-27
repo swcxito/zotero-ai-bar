@@ -1,4 +1,5 @@
 import type { UIMessage, UIMessageChunk } from 'ai';
+import type { DerivedMessagePresentation } from '../utils/chatMessagePresentation';
 import type { Answer, Question, ReplyUsage, TranslationData } from '../ui/chat/contract';
 
 /** Per-stream cache for PDF line->page citation lookup; matches `markdown.ts`. */
@@ -19,6 +20,8 @@ export interface ChatMessageMetadata {
   aborted?: boolean;
   error?: string;
   completed?: boolean;
+  /** Corrections arriving after a text block closed. Keys include the current step. */
+  textEdits?: Record<string, TextPartPhase | 'replaced'>;
 }
 
 export interface TranslationPartData {
@@ -76,28 +79,21 @@ export interface CompactToolDisplayOutput {
   details: CompactToolDetails;
 }
 
-/**
- * Parallel per-part metadata kept alongside `UIMessage.parts`.
- * AI SDK 7 `readUIMessageStream` does not preserve stream event IDs on `text`
- * parts, so we keep stable identity, phase, and timing separately.
- */
-export interface PartIdentityMeta {
+// UI-only annotation on a text or reasoning part, never sent back to the model.
+export type StreamAnnotation = {
   key: string;
+  segment?: string;
   phase?: TextPartPhase;
   startedAt?: number;
   endedAt?: number;
   aborted?: boolean;
-  superseded?: boolean;
-  /** Compact serialized input string when raw input is huge. */
-  inputPreview?: string;
-  /** Payload reference if the raw tool input exceeded inline preview bounds. */
-  inputPayloadRef?: string;
-}
+};
 
 export interface ChatMessageSnapshot {
   revision: number;
+  /** Computed once for a live revision, shared by all windows. Never persisted. */
+  presentation?: DerivedMessagePresentation;
   message: ChatUIMessage;
-  partMeta: readonly PartIdentityMeta[];
   /** Ephemeral status from transient `data-progress` events; never enters history. */
   transientStatus?: string;
   /** Authoritative final answer Markdown for copy/preview (excludes commentary, reasoning, tools, sources). */

@@ -32,10 +32,13 @@ import {
   UnsupportedFunctionalityError,
   isStepCount,
   parsePartialJson,
+  consumeStream,
   streamText,
   type LanguageModel,
   type LanguageModelUsage,
   type ModelMessage,
+  type TextStreamPart,
+  type ToolSet,
   type TimeoutConfiguration,
 } from 'ai';
 import {
@@ -51,7 +54,7 @@ import {
 import { getPref } from '../utils/prefs';
 import { codexString } from './codex/i18n';
 import type { Session, TokenUsage } from './chatManager';
-import { beginTurnDisplay, type TurnDisplayHandle } from '../ui/hosts/chat/chatUI';
+import { beginTurnDisplay, type FinishTurnOptions, type TurnDisplayHandle } from '../ui/hosts/chat/chatUI';
 import { ensureWebStreamsGlobals } from '../utils/webStreamsGlobals';
 import { createUnifiedStreamRunner, toTranslationData, type UnifiedStreamRunner } from './uiMessageStream';
 import type { ChatMessageSnapshot } from '../types/chatUIMessage';
@@ -70,6 +73,7 @@ import {
   buildCompactionPrompt,
   calculateContextBudget,
   COMPACTION_SUMMARY_MAX_TOKENS,
+  type ContextCheckpoint,
   createCheckpointMessage,
   isContextOverflowError,
   planContextCompaction,
@@ -303,6 +307,21 @@ async function summarizeCompactionHead(params: {
   throw lastError ?? new Error('Context compaction failed.');
 }
 
+interface PreparedCheckpoint {
+  history: ModelMessage[];
+  checkpoint: ContextCheckpoint;
+}
+
+function applyCheckpoint(session: Session, prepared: PreparedCheckpoint | undefined): void {
+  if (!prepared) return;
+  session.conversationHistory = prepared.history;
+  session.contextCheckpoint = prepared.checkpoint;
+  if (session.lastTurnSnapshot) session.lastTurnSnapshot.historyLengthBeforeTurn = prepared.history.length;
+  if (typeof addon !== 'undefined') addon.chatManager?.persistActiveContext?.(session);
+}
+
+// Keep retry checkpoints speculative until the request succeeds. A failed,
+// aborted or superseded retry must leave even the persisted retry boundary intact.
 export async function compactRequestMessages(params: {
   messages: ModelMessage[];
   session: Session;
@@ -312,7 +331,7 @@ export async function compactRequestMessages(params: {
   outputAllowance?: number;
   force?: boolean;
   contextLimit?: number;
-}): Promise<{ messages: ModelMessage[]; changed: boolean; summarized: boolean }> {
+}): Promise<{ messages: ModelMessage[]; changed: boolean; summarized: boolean; preparedCheckpoint?: PreparedCheckpoint }> {
   const contextLimit = params.contextLimit ?? getActiveModelContextLimit();
   const initialBudget = calculateContextBudget({
     messages: params.messages,
@@ -374,19 +393,34 @@ export async function compactRequestMessages(params: {
   const completedTail = plan.intraTurn ? [] : currentTurnStart >= 0 ? tail.slice(0, currentTurnStart) : tail;
   const completedTailRounds = completedTail.filter((message) => message.role === 'user').length;
   const coveredTurn = params.session.persistedTurns.at(-(completedTailRounds + 1));
-  params.session.conversationHistory = [checkpointMessage, ...completedTail];
-  if (params.session.lastTurnSnapshot) {
-    params.session.lastTurnSnapshot.historyLengthBeforeTurn = params.session.conversationHistory.length;
-  }
-  params.session.contextCheckpoint = {
+  const checkpoint: ContextCheckpoint = {
     summary,
     coveredThroughTurnId: coveredTurn?.id ?? params.session.contextCheckpoint?.coveredThroughTurnId,
     createdAt: Date.now(),
     recentTail: sanitizePersistedContextMessages(completedTail),
   };
-  if (typeof addon !== 'undefined') addon.chatManager?.persistActiveContext?.(params.session);
   debugLog(`[zaibar-compaction] checkpoint created, head=${plan.head.length}, tail=${tail.length}, intraTurn=${Boolean(plan.intraTurn)}`);
-  return { messages: [...systemMessages, checkpointMessage, ...tail], changed: true, summarized: true };
+  return {
+    messages: [...systemMessages, checkpointMessage, ...tail],
+    changed: true,
+    summarized: true,
+    preparedCheckpoint: { history: [checkpointMessage, ...completedTail], checkpoint },
+  };
+}
+
+interface StepUsageSource {
+  usage?: PromiseLike<LanguageModelUsage>;
+  finalStep?: PromiseLike<{ usage: LanguageModelUsage; text?: string } | undefined>;
+}
+
+/** A missing usage report must never discard an otherwise complete reply. */
+async function readStepUsage(result: StepUsageSource) {
+  const [total, final] = await Promise.allSettled([result.usage, result.finalStep]);
+  const totalUsage = total.status === 'fulfilled' ? total.value : undefined;
+  const cacheRead = totalUsage?.inputTokenDetails?.cacheReadTokens;
+  if (typeof cacheRead === 'number') debugLog(`[zaibar-cache] cacheReadTokens=${cacheRead}`);
+  const step = final.status === 'fulfilled' ? final.value : undefined;
+  return { totalUsage, finalStepUsage: step?.usage, finalStepText: step?.text };
 }
 
 export interface AgentRunDependencies {
@@ -446,7 +480,7 @@ export async function executeAgentTurn(deps: AgentRunDependencies): Promise<Agen
   const reasoningSetting = reasoning === undefined ? {} : { reasoning };
   const effectiveEffort = session.pending.thinkingEffortOverride ?? session.thinkingEffort;
 
-  async function finishDisplay(opts: { usage?: TokenUsage; aborted?: boolean; error?: string }): Promise<ChatMessageSnapshot> {
+  async function finishDisplay(opts: FinishTurnOptions): Promise<ChatMessageSnapshot> {
     if (deps.display) {
       return deps.display.finish(opts);
     }
@@ -456,8 +490,13 @@ export async function executeAgentTurn(deps: AgentRunDependencies): Promise<Agen
       else runner.chunks.finish();
     }
     const snap = await runner.done;
-    if (opts.error !== undefined) deps.onError?.({ session, error: opts.error, token });
-    else deps.onEnd?.(session, opts.usage, opts.aborted, token);
+    const error = opts.error ?? snap.error;
+    if (error !== undefined) deps.onError?.({ session, error, token });
+    else {
+      const aborted = opts.aborted || snap.aborted || !isCurrentRequest(session, token);
+      if (!aborted) opts.beforeCommit?.(snap);
+      deps.onEnd?.(session, opts.usage, aborted, token);
+    }
     return snap;
   }
 
@@ -470,15 +509,18 @@ export async function executeAgentTurn(deps: AgentRunDependencies): Promise<Agen
     outputAllowance: maxOutputTokens,
     contextLimit: deps.contextLimit,
   });
+  if (!isCurrentRequest(session, token)) {
+    const snap = await finishDisplay({ aborted: true });
+    return { aborted: true, failed: true, finalText: snap.answerMarkdown, snapshot: snap };
+  }
+  applyCheckpoint(session, compactedInitial.preparedCheckpoint);
   const initialSplit = splitSystemAndConversationMessages(compactedInitial.messages);
   const systemContent =
     initialSplit.instructions ?? (typeof session.pending.systemMessage?.content === 'string' ? session.pending.systemMessage.content : undefined);
   session.pending.isAgentMode = true;
 
   let agentInputMessages = initialSplit.messages;
-  let latestStepMessages = agentInputMessages;
-  let retryHistory: ModelMessage[] | undefined;
-  let retryCheckpoint = session.contextCheckpoint;
+  let retryCheckpoint: PreparedCheckpoint | undefined;
   let hasExecutedSideEffectTool = false;
   const loggedToolStarts = new Set<string>();
   const loggedToolEnds = new Set<string>();
@@ -486,6 +528,8 @@ export async function executeAgentTurn(deps: AgentRunDependencies): Promise<Agen
   const timeout = buildTimeoutConfig({ kind: 'agent', effort: effectiveEffort });
 
   for (let attempt = 0; attempt < 2; attempt++) {
+    let latestStepMessages = agentInputMessages;
+    let previousResponseCount = 0;
     let runtimeContext: AgentRuntimeContext = {
       sessionId: session.id,
       requestId: token.requestId,
@@ -503,7 +547,7 @@ export async function executeAgentTurn(deps: AgentRunDependencies): Promise<Agen
       toolChoice: 'auto',
       stopWhen: isStepCount(MAX_AGENT_ITERATIONS),
       timeout,
-      prepareStep: async ({ messages: stepMessages, runtimeContext: currentRuntime }) => {
+      prepareStep: async ({ messages: stepMessages, responseMessages, runtimeContext: currentRuntime }) => {
         if (!isCurrentRequest(session, token)) return undefined;
         const synthetic = systemContent ? ([{ role: 'system', content: systemContent }, ...stepMessages] as ModelMessage[]) : stepMessages;
         const prepared = await compactRequestMessages({
@@ -515,14 +559,19 @@ export async function executeAgentTurn(deps: AgentRunDependencies): Promise<Agen
           outputAllowance: maxOutputTokens,
           contextLimit: deps.contextLimit,
         });
-        const nextMessages = prepared.messages.filter((message) => message.role !== 'system');
-        latestStepMessages = nextMessages;
+        if (!isCurrentRequest(session, token)) return undefined;
+        // SDK responseMessages includes even the exchanges removed by earlier
+        // prepareStep overrides. Keep the effective prompt and its SDK boundary.
+        latestStepMessages = prepared.messages.filter((message) => message.role !== 'system');
+        previousResponseCount = responseMessages.length;
         if (!prepared.changed) return undefined;
+        if (attempt === 0) applyCheckpoint(session, prepared.preparedCheckpoint);
+        else retryCheckpoint = prepared.preparedCheckpoint ?? retryCheckpoint;
         runtimeContext = {
           ...(currentRuntime ?? runtimeContext),
           compactionCount: ((currentRuntime as AgentRuntimeContext | undefined)?.compactionCount ?? 0) + (prepared.summarized ? 1 : 0),
         };
-        return { messages: nextMessages, runtimeContext };
+        return { messages: latestStepMessages, runtimeContext };
       },
       onStepEnd: ({ usage, stepNumber }) => {
         if (!isCurrentRequest(session, token)) return;
@@ -566,8 +615,6 @@ export async function executeAgentTurn(deps: AgentRunDependencies): Promise<Agen
 
     if (attempt === 0 && pumped.contextOverflowBeforeOutput && !pumped.hadVisibleOutput && !hasExecutedSideEffectTool) {
       debugLog('[zaibar-compaction] Agent provider overflow before output; compacting and retrying once');
-      retryHistory = session.conversationHistory.map((message) => ({ ...message })) as ModelMessage[];
-      retryCheckpoint = session.contextCheckpoint;
       const prepared = await compactRequestMessages({
         messages: systemContent ? ([{ role: 'system', content: systemContent }, ...latestStepMessages] as ModelMessage[]) : latestStepMessages,
         session,
@@ -578,39 +625,30 @@ export async function executeAgentTurn(deps: AgentRunDependencies): Promise<Agen
         force: true,
         contextLimit: deps.contextLimit,
       });
+      if (!isCurrentRequest(session, token)) {
+        const snap = await finishDisplay({ aborted: true });
+        return { aborted: true, failed: true, finalText: snap.answerMarkdown, snapshot: snap };
+      }
       if (!prepared.changed) {
         const snap = await finishDisplay({ error: buildErrorMessage(pumped.error) });
         return { aborted: false, failed: true, error: pumped.error, finalText: snap.answerMarkdown, snapshot: snap };
       }
       agentInputMessages = prepared.messages.filter((message) => message.role !== 'system');
-      const currentTurnStart = agentInputMessages.map((message) => message.role).lastIndexOf('user');
-      session.pending.agentResumeMessages = currentTurnStart >= 0 ? agentInputMessages.slice(currentTurnStart + 1) : [];
+      retryCheckpoint = prepared.preparedCheckpoint;
       continue;
     }
 
     if (pumped.aborted) {
-      if (attempt === 1 && retryHistory) {
-        session.conversationHistory = retryHistory;
-        session.contextCheckpoint = retryCheckpoint;
-        if (typeof addon !== 'undefined') addon.chatManager?.persistActiveContext?.(session);
-      }
       const snap = await finishDisplay({ aborted: true });
       return { aborted: true, failed: true, finalText: snap.answerMarkdown, snapshot: snap };
     }
 
     if (pumped.error) {
-      if (attempt === 1 && retryHistory) {
-        session.conversationHistory = retryHistory;
-        session.contextCheckpoint = retryCheckpoint;
-        if (typeof addon !== 'undefined') addon.chatManager?.persistActiveContext?.(session);
-      }
       const snap = await finishDisplay({ error: buildErrorMessage(pumped.error) });
       return { aborted: false, failed: true, error: pumped.error, finalText: snap.answerMarkdown, snapshot: snap };
     }
 
     let responseMessages: ModelMessage[] | undefined;
-    let totalUsage: LanguageModelUsage | undefined;
-    let finalStepUsage: LanguageModelUsage | undefined;
     let finishReason: string | undefined;
 
     try {
@@ -618,16 +656,7 @@ export async function executeAgentTurn(deps: AgentRunDependencies): Promise<Agen
     } catch (error) {
       logInfo('[llm] failed to resolve agent responseMessages:', error);
     }
-    try {
-      totalUsage = await result.usage;
-    } catch (error) {
-      logInfo('[llm] failed to resolve agent usage:', error);
-    }
-    try {
-      finalStepUsage = (await result.finalStep)?.usage;
-    } catch (error) {
-      logInfo('[llm] failed to resolve agent finalStep usage:', error);
-    }
+    const { totalUsage, finalStepUsage } = await readStepUsage(result);
     try {
       finishReason = await result.finishReason;
     } catch {
@@ -639,41 +668,35 @@ export async function executeAgentTurn(deps: AgentRunDependencies): Promise<Agen
       return { aborted: true, failed: true, finalText: snap.answerMarkdown, snapshot: snap };
     }
 
-    runner.chunks.flushBuffered();
-    const previewFinalText = runner.getLatestSnapshot().answerMarkdown;
-
-    if (Array.isArray(responseMessages) && responseMessages.length > 0) {
-      commitTurnHistory(session, {
-        token,
-        userMessage: session.pending.userMessage,
-        resumeMessages: session.pending.agentResumeMessages,
-        responseMessages,
-      });
-    } else if (previewFinalText) {
-      commitTurnHistory(session, {
-        token,
-        userMessage: session.pending.userMessage,
-        resumeMessages: session.pending.agentResumeMessages,
-        assistantText: previewFinalText,
-      });
-    }
-
+    const currentTurnStart = latestStepMessages.map((message) => message.role).lastIndexOf('user');
+    const resumeMessages = currentTurnStart >= 0 ? latestStepMessages.slice(currentTurnStart + 1) : session.pending.agentResumeMessages;
+    const newResponses = responseMessages?.slice(previousResponseCount);
     const usage = buildApiTurnTokenUsage({
       totalUsage,
       finalStepUsage,
       tracker: session.usageTracker,
-      currentMessages: [...agentInputMessages, ...(responseMessages ?? [])],
+      currentMessages: [...latestStepMessages, ...(newResponses ?? [])],
       tools,
     });
-    const cacheRead = totalUsage?.inputTokenDetails?.cacheReadTokens;
-    if (typeof cacheRead === 'number') {
-      debugLog(`[zaibar-cache] agent cacheReadTokens=${cacheRead}`);
-    }
-
-    const snap = await finishDisplay({ usage });
+    const snap = await finishDisplay({
+      usage,
+      beforeCommit(snapshot) {
+        if (!newResponses?.length && !snapshot.answerMarkdown) return;
+        applyCheckpoint(session, retryCheckpoint);
+        commitTurnHistory(session, {
+          token,
+          userMessage: session.pending.userMessage,
+          resumeMessages,
+          responseMessages: newResponses?.length ? newResponses : undefined,
+          assistantText: snapshot.answerMarkdown,
+        });
+      },
+    });
+    const aborted = snap.aborted || !!token.abortController?.signal.aborted;
     return {
-      aborted: false,
-      failed: false,
+      aborted,
+      failed: aborted || snap.error !== undefined,
+      ...(snap.error !== undefined ? { error: snap.error } : {}),
       finishReason,
       finalText: snap.answerMarkdown,
       usage,
@@ -742,10 +765,14 @@ export async function streamLLMV2(messagesOrPromise: ModelMessage[] | Promise<Mo
 
     debugLog('[zaibar-llm] consuming v7 stream via toUIMessageStream');
     const compacted = await compactRequestMessages({ messages, session, model, npm, tools, outputAllowance: maxOutputTokens });
+    if (!isCurrentRequest(session, token)) {
+      await display.finish({ aborted: true });
+      return;
+    }
+    applyCheckpoint(session, compacted.preparedCheckpoint);
     messages = compacted.messages;
 
-    const historyBeforeOverflowRetry = session.conversationHistory.map((message) => ({ ...message })) as ModelMessage[];
-    const checkpointBeforeOverflowRetry = session.contextCheckpoint;
+    let retryCheckpoint: PreparedCheckpoint | undefined;
     const timeout = buildTimeoutConfig({ kind: 'chat', effort: effectiveEffort });
 
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -786,11 +813,6 @@ export async function streamLLMV2(messagesOrPromise: ModelMessage[] | Promise<Mo
       const failure = pumped.error ?? callbackError;
       const classified = failure ? classifyLLMError(failure, token.abortController?.signal) : undefined;
       if (pumped.aborted || token.abortController?.signal.aborted || classified?.kind === 'aborted') {
-        if (attempt === 1) {
-          session.conversationHistory = historyBeforeOverflowRetry;
-          session.contextCheckpoint = checkpointBeforeOverflowRetry;
-          if (typeof addon !== 'undefined') addon.chatManager?.persistActiveContext?.(session);
-        }
         await display.finish({ aborted: true });
         break;
       }
@@ -805,17 +827,17 @@ export async function streamLLMV2(messagesOrPromise: ModelMessage[] | Promise<Mo
           outputAllowance: maxOutputTokens,
           force: true,
         });
+        if (!isCurrentRequest(session, token)) {
+          await display.finish({ aborted: true });
+          break;
+        }
         if (forced.changed) {
+          retryCheckpoint = forced.preparedCheckpoint;
           messages = forced.messages;
           continue;
         }
       }
       if (failure) {
-        if (attempt === 1) {
-          session.conversationHistory = historyBeforeOverflowRetry;
-          session.contextCheckpoint = checkpointBeforeOverflowRetry;
-          if (typeof addon !== 'undefined') addon.chatManager?.persistActiveContext?.(session);
-        }
         streamErrorHandled = true;
         await display.finish({ error: buildErrorMessage(failure) });
         break;
@@ -826,38 +848,20 @@ export async function streamLLMV2(messagesOrPromise: ModelMessage[] | Promise<Mo
         break;
       }
 
-      let totalUsage: LanguageModelUsage | undefined;
-      let finalStepUsage: LanguageModelUsage | undefined;
-      try {
-        totalUsage = await result.usage;
-      } catch (error: any) {
-        debugLog('[zaibar-llm] usage fetch failed: ' + (error?.message || error));
+      const { totalUsage, finalStepUsage, finalStepText } = await readStepUsage(result);
+      if (!isCurrentRequest(session, token)) {
+        await display.finish({ aborted: true });
+        break;
       }
-      try {
-        finalStepUsage = (await result.finalStep)?.usage;
-      } catch {
-        // Advisory.
-      }
-      if (typeof totalUsage?.inputTokenDetails?.cacheReadTokens === 'number') {
-        debugLog(`[zaibar-cache] cacheReadTokens=${totalUsage.inputTokenDetails.cacheReadTokens}`);
-      }
-
-      display.runner.chunks.flushBuffered();
-      const assistantText = display.runner.getLatestSnapshot().answerMarkdown;
-      commitTurnHistory(session, {
-        token,
-        userMessage: session.pending.userMessage,
-        assistantText,
-      });
-
+      // This text only informs the fallback token estimate. History uses the completed UI snapshot.
       const usage = buildApiTurnTokenUsage({
         totalUsage,
         finalStepUsage,
         tracker: session.usageTracker,
-        currentMessages: [...messages, ...(assistantText ? [{ role: 'assistant', content: assistantText } as ModelMessage] : [])],
+        currentMessages: finalStepText ? [...messages, { role: 'assistant', content: finalStepText }] : messages,
         tools,
       });
-      await display.finish({ usage });
+      await display.finish({ usage, beforeCommit: () => applyCheckpoint(session, retryCheckpoint) });
       break;
     }
   } catch (error: any) {
@@ -1180,18 +1184,7 @@ async function streamQwenMtTranslation(params: {
   const fullText = finalizeQwenMtStream(streamState, qwenMtUsesIncrementalOutput(params.modelSelection));
   if (!fullText.trim()) throw new Error('The Qwen-MT model returned an empty translation.');
 
-  let totalUsage: LanguageModelUsage | undefined;
-  let finalStepUsage: LanguageModelUsage | undefined;
-  try {
-    totalUsage = await result.usage;
-  } catch {
-    // Usage is optional.
-  }
-  try {
-    finalStepUsage = (await result.finalStep)?.usage;
-  } catch {
-    // Usage is optional.
-  }
+  const { totalUsage, finalStepUsage } = await readStepUsage(result);
   ensureCurrent();
   const usage = buildApiTurnTokenUsage({ totalUsage, finalStepUsage });
   const output: TranslationResult = {
@@ -1259,65 +1252,10 @@ function pickDefinedTranslationFields(value: Record<string, any>): Record<string
   return defined;
 }
 
-function createStreamCloser(iterable: any): {
-  iterate(onChunk: (value: any) => Promise<void> | void): Promise<void>;
-  close(): Promise<void>;
-} {
-  if (iterable && typeof iterable.getReader === 'function') {
-    let reader: ReadableStreamDefaultReader<any> | undefined;
-    let closed = false;
-    return {
-      async iterate(onChunk) {
-        const currentReader = iterable.getReader();
-        reader = currentReader;
-        try {
-          while (!closed) {
-            const { done, value } = await currentReader.read();
-            if (done || closed) break;
-            await onChunk(value);
-          }
-        } finally {
-          try {
-            currentReader.releaseLock();
-          } catch {
-            // Reader may already be released after cancel.
-          }
-        }
-      },
-      async close() {
-        if (closed) return;
-        closed = true;
-        if (reader) {
-          await reader.cancel().catch(() => undefined);
-          try {
-            reader.releaseLock();
-          } catch {
-            // Ignore.
-          }
-        } else if (typeof iterable.cancel === 'function') {
-          await iterable.cancel().catch(() => undefined);
-        }
-      },
-    };
-  }
-  let iterator: AsyncIterator<any> | undefined;
-  let closed = false;
-  return {
-    async iterate(onChunk) {
-      iterator = iterable?.[Symbol.asyncIterator]?.();
-      if (!iterator) return;
-      while (!closed) {
-        const next = await iterator.next();
-        if (next.done || closed) break;
-        await onChunk(next.value);
-      }
-    },
-    async close() {
-      if (closed) return;
-      closed = true;
-      await iterator?.return?.().catch(() => undefined);
-    },
-  };
+interface TranslationStreamSource extends StepUsageSource {
+  stream: ReadableStream<TextStreamPart<ToolSet>>;
+  partialOutputStream?: ReadableStream<unknown>;
+  output?: PromiseLike<unknown>;
 }
 
 /**
@@ -1327,7 +1265,11 @@ function createStreamCloser(iterable: any): {
  * typed partial objects) are consumed concurrently with coordinated
  * cancellation so neither tee branch stalls or leaks.
  */
-export async function consumeTranslationStream(result: any, params: TranslationAttemptParams, structured: boolean): Promise<TranslationAttempt> {
+export async function consumeTranslationStream(
+  result: TranslationStreamSource,
+  params: TranslationAttemptParams,
+  structured: boolean
+): Promise<TranslationAttempt> {
   const controller = params.token?.abortController ?? params.session.pending.abortController;
   const signal = controller?.signal;
   const isCurrent = () =>
@@ -1344,23 +1286,34 @@ export async function consumeTranslationStream(result: any, params: TranslationA
   let streamError: unknown;
   let aborted = false;
 
-  const eventStream = result.stream ?? result.fullStream;
   const partialStream = structured ? result.partialOutputStream : undefined;
-  const eventCloser = createStreamCloser(eventStream);
-  const partialCloser = partialStream ? createStreamCloser(partialStream) : undefined;
-
-  const stopAll = async () => {
-    await Promise.allSettled([eventCloser.close(), partialCloser?.close()]);
-  };
-
+  const shared = new AbortController();
+  const stopAll = () => shared.abort();
   const onAbort = () => {
     aborted = true;
-    void stopAll();
+    stopAll();
   };
   signal?.addEventListener('abort', onAbort, { once: true });
+  if (signal?.aborted) onAbort();
+  const drain = async <T>(stream: ReadableStream<T>, transform: (value: T) => void | Promise<void>) => {
+    try {
+      await consumeStream({
+        stream: stream.pipeThrough(new TransformStream({ transform })),
+        abortSignal: shared.signal,
+        onError(error) {
+          streamError ??= error;
+          stopAll();
+        },
+      });
+    } catch (error) {
+      // A locked source can fail before consumeStream acquires its reader.
+      streamError ??= error;
+      stopAll();
+    }
+  };
 
   const applyPartialObject = (candidate: Record<string, any>) => {
-    if (plainText || !isCurrent()) return;
+    if (plainText || shared.signal.aborted || !isCurrent()) return;
     const defined = pickDefinedTranslationFields(candidate);
     if (!Object.keys(defined).length) return;
     partialOutput = defined;
@@ -1381,10 +1334,10 @@ export async function consumeTranslationStream(result: any, params: TranslationA
   };
 
   const consumeEvents = async () => {
-    await eventCloser.iterate(async (part) => {
+    await drain(result.stream, async (part) => {
       if (!isCurrent() || part.type === 'abort') {
         aborted = true;
-        await stopAll();
+        stopAll();
         throw new DOMException('Cancelled', 'AbortError');
       }
       if (part.type === 'reasoning-start' || part.type === 'reasoning-delta') {
@@ -1423,12 +1376,12 @@ export async function consumeTranslationStream(result: any, params: TranslationA
           }
           return;
         }
-        if (!partialCloser) {
+        if (!partialStream) {
           const start = rawText.indexOf('{');
           const partial = await parsePartialJson(start >= 0 ? rawText.slice(start) : rawText);
           if (!isCurrent()) {
             aborted = true;
-            await stopAll();
+            stopAll();
             throw new DOMException('Cancelled', 'AbortError');
           }
           if (partial.value && typeof partial.value === 'object' && !Array.isArray(partial.value)) {
@@ -1437,17 +1390,17 @@ export async function consumeTranslationStream(result: any, params: TranslationA
         }
       } else if (part.type === 'error') {
         streamError = part.error ?? part;
-        await stopAll();
+        stopAll();
       }
     });
   };
 
   const consumePartials = async () => {
-    if (!partialCloser) return;
-    await partialCloser.iterate((partial) => {
+    if (!partialStream) return;
+    await drain(partialStream, (partial) => {
       if (!isCurrent()) {
         aborted = true;
-        void stopAll();
+        stopAll();
         throw new DOMException('Cancelled', 'AbortError');
       }
       if (partial && typeof partial === 'object' && !Array.isArray(partial)) {
@@ -1457,14 +1410,7 @@ export async function consumeTranslationStream(result: any, params: TranslationA
   };
 
   try {
-    const tasks = partialCloser ? [consumeEvents(), consumePartials()] : [consumeEvents()];
-    const settled = await Promise.allSettled(tasks);
-    for (const entry of settled) {
-      if (entry.status === 'rejected') {
-        if (aborted || !isCurrent()) throw new DOMException('Cancelled', 'AbortError');
-        streamError ??= entry.reason;
-      }
-    }
+    await Promise.all([consumeEvents(), consumePartials()]);
     if (aborted || !isCurrent()) throw new DOMException('Cancelled', 'AbortError');
     if (streamError) throw streamError;
 
@@ -1480,24 +1426,13 @@ export async function consumeTranslationStream(result: any, params: TranslationA
     }
     if (!isCurrent()) throw new DOMException('Cancelled', 'AbortError');
 
-    let totalUsage: LanguageModelUsage | undefined;
-    let finalStepUsage: LanguageModelUsage | undefined;
-    try {
-      totalUsage = await result.usage;
-    } catch {
-      /* Usage is advisory. */
-    }
-    try {
-      finalStepUsage = (await result.finalStep)?.usage;
-    } catch {
-      /* Usage is advisory. */
-    }
+    const { totalUsage, finalStepUsage } = await readStepUsage(result);
     if (!isCurrent()) throw new DOMException('Cancelled', 'AbortError');
     const usage = buildApiTurnTokenUsage({ totalUsage, finalStepUsage });
     return { output, rawText, plainText, partialTranslatedText, partialOutput, usage };
   } finally {
     signal?.removeEventListener('abort', onAbort);
-    await stopAll();
+    stopAll();
     if (reasoning && runner && !runner.chunks.closed) {
       runner.chunks.pushReasoningEnd(reasoningId, aborted || !isCurrent());
     }
@@ -1697,7 +1632,10 @@ export function redactSensitiveErrorText(value: string): string {
     .replace(/Bearer\s+[^\s"']+/gi, 'Bearer [redacted]')
     .replace(/\b(?:sk-[A-Za-z0-9_-]{8,}|AIza[0-9A-Za-z_-]{20,}|ya29\.[\w.-]+)\b/g, '[redacted]')
     .replace(/([?&](?:api[_-]?key|access[_-]?token|token|password|secret|key)=)[^&\s"']+/gi, '$1[redacted]')
-    .replace(/((?:api[_-]?key|x-api-key|authorization|access[_-]?token|refresh[_-]?token|password|secret)\s*[:=]\s*)[^\s,;}"']+/gi, '$1[redacted]');
+    .replace(
+      /((?:api[_-]?key|x-api-key|authorization|access[_-]?token|refresh[_-]?token|(?:^|\s)token|password|secret)\s*[:=]\s*)[^\s,;}"']+/gi,
+      '$1[redacted]'
+    );
 }
 
 function unwrapRetryError(error: unknown): unknown {

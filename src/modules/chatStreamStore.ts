@@ -1,5 +1,13 @@
-import type { ChatBackendKind, ChatMessageSnapshot, SessionTranscriptEntry, SessionTranscriptState } from '../types/chatUIMessage';
+import type {
+  ChatBackendKind,
+  ChatMessageMetadata,
+  ChatMessageSnapshot,
+  SessionTranscriptEntry,
+  SessionTranscriptState,
+} from '../types/chatUIMessage';
 import type { PersistedTurn } from './chatHistoryStore';
+
+type UserEntryInput = { text?: string; images?: string[]; reference?: string; id?: string };
 
 interface SessionTranscriptRecord {
   sessionId: string;
@@ -11,7 +19,30 @@ interface SessionTranscriptRecord {
   subscribers: Set<(state: SessionTranscriptState) => void>;
 }
 
-function buildSavedAssistantSnapshot(sessionId: string, turn: PersistedTurn, index: number): ChatMessageSnapshot {
+// Copy only metadata fields. Runner options can contain callbacks and host objects.
+export function messageMetadata({
+  sessionId,
+  requestId,
+  messageId,
+  backend,
+  sourceLabel,
+  translationPreview,
+}: ChatMessageMetadata): ChatMessageMetadata {
+  return { sessionId, requestId, messageId, backend, sourceLabel, translationPreview };
+}
+
+export function createInitialSnapshot(params: ChatMessageMetadata): ChatMessageSnapshot {
+  return {
+    revision: 0,
+    message: { id: params.messageId, role: 'assistant', parts: [], metadata: messageMetadata(params) },
+    answerMarkdown: '',
+    started: false,
+    complete: false,
+    aborted: false,
+  };
+}
+
+export function buildSavedAssistantSnapshot(sessionId: string, turn: PersistedTurn, index: number): ChatMessageSnapshot {
   const messageId = `saved:${turn.id || index}`;
   const text = turn.assistantMarkdown || '';
   return {
@@ -30,7 +61,6 @@ function buildSavedAssistantSnapshot(sessionId: string, turn: PersistedTurn, ind
         completed: true,
       },
     },
-    partMeta: text ? [{ key: `saved-text:${messageId}` }] : [],
     answerMarkdown: text,
     previewText: text.replace(/\s+/g, ' ').trim(),
     started: true,
@@ -38,6 +68,24 @@ function buildSavedAssistantSnapshot(sessionId: string, turn: PersistedTurn, ind
     aborted: false,
     retryDisabled: true,
   };
+}
+
+function savedEntries(sessionId: string, turns: readonly PersistedTurn[]): SessionTranscriptEntry[] {
+  const entries: SessionTranscriptEntry[] = [];
+  turns.forEach((turn, index) => {
+    if (turn.userText) {
+      entries.push({
+        kind: 'user',
+        id: `saved-user:${turn.id || index}`,
+        text: turn.userText,
+        reference: turn.referenceText?.trim() ? turn.referenceText : undefined,
+        createdAt: turn.createdAt,
+      });
+    }
+    const snap = buildSavedAssistantSnapshot(sessionId, turn, index);
+    entries.push({ kind: 'assistant', id: snap.message.id, snapshot: snap, saved: true });
+  });
+  return entries;
 }
 
 /**
@@ -104,22 +152,23 @@ export class ChatStreamStore {
     return this.records.get(sessionId)?.subscribers.size ?? 0;
   }
 
-  appendUserEntry(sessionId: string, entry: { text?: string; images?: string[]; reference?: string; id?: string }): string {
+  private userEntry(entry: UserEntryInput): SessionTranscriptEntry {
+    return {
+      kind: 'user',
+      id: entry.id ?? `user-${++this.messageSeq}`,
+      text: entry.text,
+      images: entry.images?.length ? [...entry.images] : undefined,
+      reference: entry.reference?.trim() ? entry.reference : undefined,
+      createdAt: Date.now(),
+    };
+  }
+
+  appendUserEntry(sessionId: string, entry: UserEntryInput): string {
     const record = this.ensure(sessionId);
-    const id = entry.id ?? `user-${++this.messageSeq}`;
-    record.entries = [
-      ...record.entries,
-      {
-        kind: 'user',
-        id,
-        text: entry.text,
-        images: entry.images?.length ? [...entry.images] : undefined,
-        reference: entry.reference?.trim() ? entry.reference : undefined,
-        createdAt: Date.now(),
-      },
-    ];
+    const user = this.userEntry(entry);
+    record.entries = [...record.entries, user];
     this.emit(record);
-    return id;
+    return user.id;
   }
 
   startAssistantTurn(params: {
@@ -140,39 +189,11 @@ export class ChatStreamStore {
     );
 
     if (params.userBubble && (params.userBubble.text.trim() || params.userBubble.images?.length)) {
-      nextEntries.push({
-        kind: 'user',
-        id: `user-${++this.messageSeq}`,
-        text: params.userBubble.text.trim(),
-        images: params.userBubble.images?.length ? [...params.userBubble.images] : undefined,
-        reference: params.userBubble.reference?.trim() ? params.userBubble.reference : undefined,
-        createdAt: Date.now(),
-      });
+      nextEntries.push(this.userEntry({ ...params.userBubble, text: params.userBubble.text.trim() }));
     }
 
     const messageId = `msg-${++this.messageSeq}`;
-    const snapshot: ChatMessageSnapshot = {
-      revision: 0,
-      message: {
-        id: messageId,
-        role: 'assistant',
-        parts: [],
-        metadata: {
-          sessionId: params.sessionId,
-          requestId: params.requestId,
-          messageId,
-          backend: params.backend,
-          sourceLabel: params.sourceLabel,
-          translationPreview: params.translationPreview,
-        },
-      },
-      partMeta: [],
-      answerMarkdown: '',
-      started: false,
-      complete: false,
-      aborted: false,
-      retryDisabled: false,
-    };
+    const snapshot = { ...createInitialSnapshot({ ...params, messageId }), retryDisabled: false };
 
     nextEntries.push({ kind: 'assistant', id: messageId, snapshot });
     record.entries = nextEntries;
@@ -185,39 +206,19 @@ export class ChatStreamStore {
 
   updateAssistantSnapshot(sessionId: string, requestId: number, snapshot: ChatMessageSnapshot): boolean {
     const record = this.records.get(sessionId);
-    if (!record) return false;
-    if (record.activeRequestId !== undefined && record.activeRequestId !== requestId) {
-      // Allow updating an already-registered entry only if it matches requestId.
-      const existing = record.entries.find((e) => e.kind === 'assistant' && e.id === snapshot.message.id);
-      if (!existing || existing.kind !== 'assistant' || existing.snapshot.message.metadata?.requestId !== requestId) {
-        return false;
-      }
-    }
+    if (!record || record.activeRequestId !== requestId || record.activeMessageId !== snapshot.message.id) return false;
     const index = record.entries.findIndex((entry) => entry.kind === 'assistant' && entry.id === snapshot.message.id);
-    if (index < 0) return false;
-
     const current = record.entries[index];
-    if (current.kind === 'assistant' && current.snapshot.revision === snapshot.revision) return true;
-
+    if (current?.kind !== 'assistant' || current.snapshot.revision > snapshot.revision) return false;
+    if (current.snapshot.revision === snapshot.revision) return true;
     const nextEntries = record.entries.slice();
-    nextEntries[index] = {
-      kind: 'assistant',
-      id: snapshot.message.id,
-      snapshot: { ...snapshot, retryDisabled: current.kind === 'assistant' ? current.snapshot.retryDisabled : false },
-    };
+    nextEntries[index] = { ...current, snapshot: { ...snapshot, retryDisabled: current.snapshot.retryDisabled } };
     record.entries = nextEntries;
-    if (snapshot.complete && record.activeMessageId === snapshot.message.id) {
+    if (snapshot.complete) {
       record.streaming = false;
     }
     this.emit(record);
     return true;
-  }
-
-  setStreaming(sessionId: string, streaming: boolean): void {
-    const record = this.ensure(sessionId);
-    if (record.streaming === streaming) return;
-    record.streaming = streaming;
-    this.emit(record);
   }
 
   removeEntry(sessionId: string, entryId: string): boolean {
@@ -235,13 +236,7 @@ export class ChatStreamStore {
   }
 
   clear(sessionId: string, conversationId = ''): void {
-    const record = this.ensure(sessionId);
-    record.conversationId = conversationId;
-    record.entries = [];
-    record.streaming = false;
-    record.activeMessageId = undefined;
-    record.activeRequestId = undefined;
-    this.emit(record);
+    this.hydratePersistedTurns(sessionId, conversationId, [], true);
   }
 
   /**
@@ -254,20 +249,7 @@ export class ChatStreamStore {
     if (!force && record.conversationId === conversationId && (record.entries.length > 0 || turns.length === 0)) {
       return false;
     }
-    const entries: SessionTranscriptEntry[] = [];
-    turns.forEach((turn, index) => {
-      if (turn.userText) {
-        entries.push({
-          kind: 'user',
-          id: `saved-user:${turn.id || index}`,
-          text: turn.userText,
-          reference: turn.referenceText?.trim() ? turn.referenceText : undefined,
-          createdAt: turn.createdAt,
-        });
-      }
-      const snap = buildSavedAssistantSnapshot(sessionId, turn, index);
-      entries.push({ kind: 'assistant', id: snap.message.id, snapshot: snap, saved: true });
-    });
+    const entries = savedEntries(sessionId, turns);
     record.conversationId = conversationId;
     record.entries = entries;
     record.streaming = false;
@@ -275,6 +257,18 @@ export class ChatStreamStore {
     record.activeRequestId = undefined;
     this.emit(record);
     return true;
+  }
+
+  /** Replace only the persisted prefix when WebDAV syncs during a local request. */
+  refreshPendingHistory(sessionId: string, conversationId: string, turns: readonly PersistedTurn[], messageId?: string): void {
+    const record = this.records.get(sessionId);
+    if (!record || record.conversationId !== conversationId) return;
+    // The user bubble can be appended before startAssistantTurn registers the reply.
+    let start = messageId ? record.entries.findIndex((entry) => entry.id === messageId) : record.entries.length;
+    if (start < 0 || (record.streaming && record.activeMessageId !== messageId)) return;
+    if (record.entries[start - 1]?.kind === 'user') start--;
+    record.entries = [...savedEntries(sessionId, turns), ...record.entries.slice(start)];
+    this.emit(record);
   }
 
   getLatestAssistantSnapshot(sessionId: string): ChatMessageSnapshot | undefined {

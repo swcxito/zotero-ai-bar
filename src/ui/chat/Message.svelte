@@ -4,7 +4,7 @@
   import { formatTokenCount } from '../../utils/tokenCount';
   import type { ChatMessageSnapshot, MarkdownRenderContext } from '../../types/chatUIMessage';
   import type { MessageProps } from './contract';
-  import { deriveMessagePresentation, type PresentationItem } from '../../utils/chatMessagePresentation';
+  import { textPresentationItem, type PresentationItem } from '../../utils/chatMessagePresentation';
   import MessageAction from './MessageAction.svelte';
   import Icon from '../shared/Icon.svelte';
   import ToolActivity from './ToolActivity.svelte';
@@ -54,7 +54,13 @@
     user ? text?.trim() || (images?.length ? t('chat-turn-navigator-image-message') : reference?.trim() || '') : undefined
   );
 
-  const presentation = $derived(currentSnapshot ? deriveMessagePresentation(currentSnapshot, t) : undefined);
+  const presentation = $derived(currentSnapshot?.presentation);
+  // Restored transcripts and skin preview are text-only. Live snapshots include all cards.
+  const savedText = $derived.by(() => {
+    if (presentation || !currentSnapshot) return;
+    const part = currentSnapshot.message.parts[0];
+    if (part?.type === 'text') return textPresentationItem(part.text, part.state, undefined, 0);
+  });
 
   const effectiveSource = $derived(source ?? currentSnapshot?.message.metadata?.sourceLabel);
   const translationPreview = $derived(currentSnapshot?.message.metadata?.translationPreview);
@@ -321,6 +327,8 @@
               {/each}
             </div>
           {/if}
+        {:else if savedText}
+          {@render renderItem(savedText)}
         {/if}
         {#if stopped || failure !== undefined}
           <div class="chat-message-content" class:ai-bar-error-text={failure !== undefined} role="status">

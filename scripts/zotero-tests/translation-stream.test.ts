@@ -36,9 +36,24 @@ describe('shared translation streams and request options in isolated Zotero', fu
     disposeChatMessage(wrapper);
     wrapper.remove();
   });
+  function toReadableStream<T>(input: ReadableStream<T> | AsyncIterable<T>): ReadableStream<T> {
+    if (typeof (input as any).getReader === 'function') return input as ReadableStream<T>;
+    const iterator = (input as AsyncIterable<T>)[Symbol.asyncIterator]();
+    return new ReadableStream<T>({
+      async pull(controller) {
+        const { value, done } = await iterator.next();
+        if (done) controller.close();
+        else controller.enqueue(value);
+      },
+      async cancel() {
+        await iterator.return?.();
+      },
+    });
+  }
+
   function consume(parts: AsyncIterable<any>, structured: boolean, output?: any) {
     return consumeTranslationStream(
-      { stream: parts, output: Promise.resolve(output), usage: Promise.resolve({ outputTokens: 12 }) },
+      { stream: toReadableStream(parts), output: Promise.resolve(output), usage: Promise.resolve({ outputTokens: 12 }) },
       {
         model: {} as any,
         modelSelection: { providerId: 'openai', modelId: 'fixture' },

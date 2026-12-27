@@ -1,3 +1,6 @@
+import type { SubscriptionToolServer } from '../subscriptionTools';
+export type { SubscriptionToolServer as ClaudeToolServer };
+
 /** Pure CLI protocol helpers. Never read or handle login credentials here. */
 export const CLAUDE_CODE_PROVIDER_ID = 'claude-code-local';
 
@@ -238,23 +241,6 @@ function isolationArguments(agent = false, webSearch = false, allowCustomSetting
   ];
 }
 
-export interface ClaudeTool {
-  name: string;
-  description: string;
-  inputSchema: unknown;
-}
-
-export interface ClaudeToolResult {
-  content: Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }>;
-  isError?: boolean;
-}
-
-/** Host side of the in-process MCP server: AI Bar lists and runs the tools. */
-export interface ClaudeToolServer {
-  tools: ClaudeTool[];
-  call(name: string, args: unknown, toolUseId: string | undefined): Promise<ClaudeToolResult>;
-}
-
 /** The SDK's initialize request; it also tells the CLI which "sdk" MCP servers this host serves. */
 export function claudeInitializeRequest(requestId: string, sdkMcpServers: string[] = []): string {
   return (
@@ -275,7 +261,7 @@ export function claudeControlError(requestId: string, error: string): string {
 }
 
 /** Answers one JSON-RPC message the CLI sends to the in-process MCP server. */
-export async function claudeMcpReply(message: any, server: ClaudeToolServer): Promise<object> {
+export async function claudeMcpReply(message: any, server: SubscriptionToolServer): Promise<object> {
   const id = message?.id;
   // Notifications (no id) still get a reply so the control request completes.
   if (id === undefined || id === null) return { jsonrpc: '2.0', result: {}, id: 0 };

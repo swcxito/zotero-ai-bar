@@ -35,7 +35,7 @@ import { ensureChatWindowReady, focusChatWindow } from '../utils/window';
 import { getString } from '../utils/locale';
 import { streamChatBackend } from './chatBackend';
 import type { CodexBinding } from './codex/policy';
-import type { ModelMessage, SystemModelMessage, UserModelMessage } from 'ai';
+import { validateModelMessages, type ModelMessage, type SystemModelMessage, type UserModelMessage } from 'ai';
 import { getItemIdFromTab } from './tabObserver';
 import { globalReaderContextPrefix, snapshotGlobalReaderContext, type GlobalReaderContext } from '../utils/globalReaderContext';
 import { openSidePane } from '../ui/hosts/chat/mainWindowSidePane';
@@ -58,6 +58,7 @@ import {
   ChatHistoryStore,
   getConversationScope,
   makeConversationTitle,
+  selectionTag,
   turnsToContextMessages,
   type ConversationScope,
   type MergeHistoryResult,
@@ -304,6 +305,21 @@ export type TranslationRequestParams = {
   sourceTabId: string;
 };
 
+// Older files may contain only the visible transcript, or pre-SDK tool results.
+// Recover model context in memory without rewriting the saved transcript.
+function restoreContext({ contextMessages, turns, checkpoint }: PersistedConversation): ModelMessage[] {
+  const saved = contextMessages.length ? contextMessages : (checkpoint?.recentTail ?? []);
+  const context = validateModelMessages({ messages: saved, allowTrailingPendingToolCalls: false }).valid
+    ? saved
+    : sanitizePersistedContextMessages(saved);
+  if (context.length && (contextMessages.length || isCheckpointMessage(context[0]))) return context;
+  if (!checkpoint) return turnsToContextMessages(turns);
+  // Without a known boundary we cannot safely replay turns already summarized.
+  const tail =
+    context.length || !turns.some((turn) => turn.id === checkpoint.coveredThroughTurnId) ? context : turnsToContextMessages(turns, checkpoint);
+  return [createCheckpointMessage(checkpoint.summary), ...tail];
+}
+
 export class ChatManager {
   public chatHostMode?: ChatHostMode;
   public chatWindow?: Window;
@@ -347,6 +363,15 @@ export class ChatManager {
       if (!session.conversationId) continue;
       const updated = this.historyStore.get(session.conversationId);
       if (!updated) continue;
+      const turnsChanged =
+        updated.lastMessageAt !== session.conversationLastMessageAt ||
+        updated.turns.length !== session.persistedTurns.length ||
+        updated.turns.some((turn, index) => turn.id !== session.persistedTurns[index].id);
+      if (!turnsChanged) {
+        session.conversationTitle = updated.title;
+        session.favorite = updated.favorite;
+        continue;
+      }
       if (session.pending.abortController) {
         this.pendingSyncedConversations.add(session.conversationId);
         session.persistedTurns = this.mergeTurnLists(session.persistedTurns, updated.turns);
@@ -355,18 +380,10 @@ export class ChatManager {
         session.conversationCreatedAt =
           session.conversationCreatedAt !== undefined ? Math.min(session.conversationCreatedAt, updated.createdAt) : updated.createdAt;
         session.conversationLastMessageAt = Math.max(session.conversationLastMessageAt ?? 0, updated.lastMessageAt);
+        this.streamStore.refreshPendingHistory(session.id, updated.id, session.persistedTurns, session.pending.messageId);
         continue;
       }
-      if (
-        updated.lastMessageAt !== session.conversationLastMessageAt ||
-        updated.turns.length !== session.persistedTurns.length ||
-        updated.title !== session.conversationTitle ||
-        updated.favorite !== session.favorite
-      ) {
-        this.hydrateSession(session, updated);
-        const container = this.getSessionMessageContainer(session.id);
-        if (container) container.dataset.conversationId = '';
-      }
+      this.restoreTranscript(session, updated);
     }
     this.notifyHistoryChanged();
     return result;
@@ -408,6 +425,7 @@ export class ChatManager {
       draftIds.set(scope, draftId);
       this.initializedScopeConversations.set(scope, draftId);
       session.conversationId = draftId;
+      this.streamStore.clear(session.id, draftId);
       const container = this.getSessionMessageContainer(session.id);
       if (container) container.dataset.conversationId = '';
     }
@@ -456,11 +474,7 @@ export class ChatManager {
     session.contextCheckpoint = conversation.checkpoint
       ? { ...conversation.checkpoint, recentTail: conversation.checkpoint.recentTail.map((message) => ({ ...message })) }
       : undefined;
-    const restoredContext = conversation.contextMessages.length
-      ? conversation.contextMessages
-      : session.contextCheckpoint
-        ? [createCheckpointMessage(session.contextCheckpoint.summary), ...session.contextCheckpoint.recentTail]
-        : [];
+    const restoredContext = restoreContext(conversation);
     session.persistedContextMessages = restoredContext.map((message) => ({ ...message })) as ModelMessage[];
     session.conversationHistory = session.persistedContextMessages.map((message) => ({ ...message })) as ModelMessage[];
     session.sourceLabel = conversation.turns
@@ -471,6 +485,13 @@ export class ChatManager {
     session.lastSentSelectionContext = undefined;
     session.lastTurnSnapshot = undefined;
     session.lastAssistantMessageId = undefined;
+  }
+
+  private restoreTranscript(session: Session, conversation: PersistedConversation): void {
+    this.hydrateSession(session, conversation);
+    this.streamStore.hydratePersistedTurns(session.id, conversation.id, session.persistedTurns, true);
+    const container = this.getSessionMessageContainer(session.id);
+    if (container) container.dataset.conversationId = '';
   }
 
   private ensureSessionConversation(session: Session): void {
@@ -524,10 +545,7 @@ export class ChatManager {
     if (!conversation || !scope || conversation.scope !== scope) return false;
     for (const candidate of this.sessionsMap.values()) {
       if (this.getSessionScope(candidate) !== scope) continue;
-      this.hydrateSession(candidate, conversation);
-      chatStreamStore.hydratePersistedTurns(candidate.id, conversation.id, candidate.persistedTurns, true);
-      const container = this.getSessionMessageContainer(candidate.id);
-      if (container) container.dataset.conversationId = '';
+      this.restoreTranscript(candidate, conversation);
     }
     this.initializedScopeConversations.set(scope, conversation.id);
     this.historyStore.setActive(scope, conversation.id);
@@ -654,6 +672,9 @@ export class ChatManager {
         session.persistedContextMessages = reconciledTail;
       }
       session.conversationHistory = session.persistedContextMessages.map((message) => ({ ...message })) as ModelMessage[];
+      if (session.lastTurnSnapshot) {
+        session.lastTurnSnapshot.historyLengthBeforeTurn = session.conversationHistory.length - currentTurnMessages.length;
+      }
     } else {
       session.persistedContextMessages = sanitizePersistedContextMessages(session.conversationHistory);
       if (session.contextCheckpoint) {
@@ -690,10 +711,7 @@ export class ChatManager {
     if (stored) {
       for (const candidate of this.sessionsMap.values()) {
         if (candidate === session || this.getSessionScope(candidate) !== scope) continue;
-        this.hydrateSession(candidate, stored);
-        chatStreamStore.hydratePersistedTurns(candidate.id, stored.id, candidate.persistedTurns, true);
-        const container = this.getSessionMessageContainer(candidate.id);
-        if (container) container.dataset.conversationId = '';
+        this.restoreTranscript(candidate, stored);
       }
     }
     if (session.lastTurnSnapshot) session.lastTurnSnapshot.persistedTurnId = turn.id;
@@ -723,8 +741,8 @@ export class ChatManager {
   removePersistedTurnForRetry(session: Session, turnId: string | undefined): void {
     if (!turnId || session.kind === 'translation') return;
     session.persistedTurns = session.persistedTurns.filter((turn) => turn.id !== turnId);
-    const lastUserIndex = session.persistedContextMessages.map((message) => message.role).lastIndexOf('user');
-    if (lastUserIndex >= 0) session.persistedContextMessages = session.persistedContextMessages.slice(0, lastUserIndex);
+    // regenerateLastResponse has already restored the exact pre-turn boundary.
+    session.persistedContextMessages = sanitizePersistedContextMessages(session.conversationHistory);
     if (session.contextCheckpoint) {
       const tailSource = isCheckpointMessage(session.conversationHistory[0]) ? session.conversationHistory.slice(1) : session.conversationHistory;
       session.contextCheckpoint = {
@@ -1187,7 +1205,7 @@ export class ChatManager {
         if (params.translationRequest || session.lastSentSelectionText !== selectedText || session.lastSentSelectionContext !== contextKey) {
           const parts: string[] = [];
           if (contextLeft) parts.push(`<context>${contextLeft}</context>`);
-          parts.push(`<selection>\n${selectedText}\n</selection>`);
+          parts.push(selectionTag(selectedText));
           if (contextRight) parts.push(`<context>${contextRight}</context>`);
           selectionBlock = parts.join('\n') + '\n\n';
         }

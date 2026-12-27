@@ -1,40 +1,46 @@
 import { asSchema, type ModelMessage } from 'ai';
-import type { Session } from '../chatManager';
-import type { ChatUIMessageChunk } from '../../types/chatUIMessage';
-import { createAgentToolsContext, executeSharedTool, getSharedToolDefinitions } from '../agentTools';
-import type { AgyToolResult, AgyToolServer } from './protocol';
+import type { Session } from './chatManager';
+import type { ChatUIMessageChunk } from '../types/chatUIMessage';
+import { createAgentToolsContext, executeSharedTool, getSharedToolDefinitions } from './agentTools';
+
+export interface SubscriptionToolResult {
+  content: Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }>;
+  isError?: boolean;
+}
+
+export interface SubscriptionToolServer {
+  tools: Array<{ name: string; description: string; inputSchema: unknown }>;
+  call(name: string, args: unknown, toolUseId: string | undefined): Promise<SubscriptionToolResult>;
+}
 
 const MAX_TOOL_CALLS = 30;
 
-function toolError(text: string): AgyToolResult {
+function toolError(text: string): SubscriptionToolResult {
   return { content: [{ type: 'text', text }], isError: true };
 }
 
 /** JSON text for the model; a captured page (dataUrl) is also sent as an image. */
-export function agyToolOutput(output: unknown): AgyToolResult {
+function toolOutput(output: unknown): SubscriptionToolResult {
   const { dataUrl, ...rest } =
     output && typeof output === 'object' && !Array.isArray(output) ? (output as Record<string, unknown>) : { value: output };
-  const content: AgyToolResult['content'] = [{ type: 'text', text: JSON.stringify(rest) }];
+  const content: SubscriptionToolResult['content'] = [{ type: 'text', text: JSON.stringify(rest) }];
   const image = typeof dataUrl === 'string' && /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
   if (image) content.push({ type: 'image', mimeType: image[1], data: image[2] });
   return { content };
 }
 
-/**
- * AI Bar's Agent tools for one Antigravity turn: the same handlers, validation
- * and limits as the API, Codex, and Claude Code paths. Emits standard
- * `UIMessageChunk` tool events into the unified host stream runner.
- */
-export function zoteroAgyToolServer(
+/** One tool budget, question queue and set of idempotent writes per local CLI turn. */
+function createSubscriptionToolServer(
+  backend: 'claude' | 'agy',
   session: Session,
   signal: AbortSignal | undefined,
   messages: ModelMessage[],
   beforeTool: () => Promise<void> = async () => {},
   emitChunk?: (chunk: ChatUIMessageChunk) => void
-): AgyToolServer {
+): SubscriptionToolServer {
   const definitions = getSharedToolDefinitions(session.kind);
   const toolsContext = createAgentToolsContext(session, { imageSupport: true, turnSignal: signal });
-  const writes = new Map<string, Promise<AgyToolResult>>();
+  const writes = new Map<string, Promise<SubscriptionToolResult>>();
   let count = 0;
   let questionQueue = Promise.resolve();
   const pushChunk = (chunk: ChatUIMessageChunk) => {
@@ -56,11 +62,11 @@ export function zoteroAgyToolServer(
       const callNumber = ++count;
       if (callNumber > MAX_TOOL_CALLS)
         return Promise.resolve(toolError('Tool call limit reached for this turn. Answer with the information already gathered.'));
-      const execute = async (): Promise<AgyToolResult> => {
+      const execute = async (): Promise<SubscriptionToolResult> => {
         if (signal?.aborted) return toolError('操作已取消。');
         await beforeTool();
         if (signal?.aborted) return toolError('操作已取消。');
-        const toolCallId = toolUseId ?? `agy-tool-${callNumber}`;
+        const toolCallId = toolUseId ?? `${backend}-tool-${callNumber}`;
         if (name !== 'ask_user') {
           pushChunk({ type: 'tool-input-available', toolCallId, toolName: name, input: args ?? {}, dynamic: true } as ChatUIMessageChunk);
         }
@@ -75,7 +81,7 @@ export function zoteroAgyToolServer(
           if (name !== 'ask_user') {
             pushChunk({ type: 'tool-output-available', toolCallId, toolName: name, output: output ?? {}, dynamic: true } as ChatUIMessageChunk);
           }
-          return agyToolOutput(output);
+          return toolOutput(output);
         } catch (error) {
           const message = signal?.aborted ? '操作已取消。' : (error as Error).message || 'Tool failed.';
           if (!signal?.aborted && name !== 'ask_user') {
@@ -95,3 +101,6 @@ export function zoteroAgyToolServer(
     },
   };
 }
+
+export const zoteroToolServer = createSubscriptionToolServer.bind(null, 'claude');
+export const zoteroAgyToolServer = createSubscriptionToolServer.bind(null, 'agy');

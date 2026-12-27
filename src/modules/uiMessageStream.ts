@@ -1,4 +1,4 @@
-import { readUIMessageStream, toUIMessageStream, type UIMessageChunk } from 'ai';
+import { readUIMessageStream, toUIMessageStream, type UIMessageChunk, type TextStreamPart, type ToolSet } from 'ai';
 import type {
   AskUserPartData,
   ChatBackendKind,
@@ -8,13 +8,14 @@ import type {
   ChatUIMessageChunk,
   CompactToolDetails,
   CompactToolDisplayOutput,
-  PartIdentityMeta,
+  StreamAnnotation,
   ProgressPartData,
   TextPartPhase,
   TranslationPartData,
 } from '../types/chatUIMessage';
 import type { Answer, Question, ReplyUsage, TranslationData } from '../ui/chat/contract';
 import { deriveMessagePresentation, isCompactToolDisplayOutput, type TranslateFn } from '../utils/chatMessagePresentation';
+import { createInitialSnapshot, messageMetadata } from './chatStreamStore';
 import { getString } from '../utils/locale';
 import { normalizePartOfSpeech } from '../utils/translation';
 
@@ -95,7 +96,6 @@ export interface PendingAskEntry {
   sessionId: string;
   turnRequestId: number;
   questions: Question[];
-  settled: boolean;
   resolve: (answers: Answer[]) => void;
   reject: (reason?: any) => void;
   onSettled?: (status: 'answered' | 'cancelled', maskedAnswers?: Answer[], summary?: string) => void;
@@ -117,35 +117,21 @@ export class AskUserRegistry {
     onSettled?: (status: 'answered' | 'cancelled', maskedAnswers?: Answer[], summary?: string) => void;
   }): { requestId: string; promise: Promise<Answer[]>; cancel: () => void } {
     const requestId = `ask-${++this.sequence}-${Date.now().toString(36)}`;
-    let resolveFn!: (answers: Answer[]) => void;
-    let rejectFn!: (reason?: any) => void;
-    const promise = new Promise<Answer[]>((resolve, reject) => {
-      resolveFn = resolve;
-      rejectFn = reject;
-    });
-    const entry: PendingAskEntry = {
-      requestId,
-      sessionId: params.sessionId,
-      turnRequestId: params.turnRequestId,
-      questions: params.questions,
-      settled: false,
-      resolve: resolveFn,
-      reject: rejectFn,
-      onSettled: params.onSettled,
-    };
     const onAbort = () => this.cancel(requestId);
-    const cleanupSignal = () => params.signal?.removeEventListener('abort', onAbort);
-    const wrappedResolve = entry.resolve;
-    const wrappedReject = entry.reject;
-    entry.resolve = (answers) => {
-      cleanupSignal();
-      wrappedResolve(answers);
-    };
-    entry.reject = (reason) => {
-      cleanupSignal();
-      wrappedReject(reason);
-    };
-    this.pending.set(requestId, entry);
+    const promise = new Promise<Answer[]>((resolve, reject) => {
+      this.pending.set(requestId, {
+        requestId,
+        sessionId: params.sessionId,
+        turnRequestId: params.turnRequestId,
+        questions: params.questions,
+        resolve,
+        reject,
+        onSettled(status, answers, summary) {
+          params.signal?.removeEventListener('abort', onAbort);
+          params.onSettled?.(status, answers, summary);
+        },
+      });
+    });
     if (params.signal?.aborted) {
       this.cancel(requestId);
     } else {
@@ -156,8 +142,7 @@ export class AskUserRegistry {
 
   submit(requestId: string, answers: Answer[]): boolean {
     const entry = this.pending.get(requestId);
-    if (!entry || entry.settled) return false;
-    entry.settled = true;
+    if (!entry) return false;
     this.pending.delete(requestId);
     const masked = answers.map((answer, index) =>
       entry.questions[index]?.isSecret && answer.customInput ? { ...answer, customInput: '••••' } : answer
@@ -173,8 +158,7 @@ export class AskUserRegistry {
 
   cancel(requestId: string): boolean {
     const entry = this.pending.get(requestId);
-    if (!entry || entry.settled) return false;
-    entry.settled = true;
+    if (!entry) return false;
     this.pending.delete(requestId);
     try {
       entry.onSettled?.('cancelled');
@@ -289,112 +273,47 @@ export function compactToolOutputForUI(params: {
   const errorLabel = safeLocale('tool-call-status-error', 'Error');
   const hasError = Boolean(output && typeof output === 'object' && 'error' in (output as any));
 
-  if (toolName === 'translate' && output && typeof output === 'object' && !hasError) {
-    return {
-      __zaibarDisplay: true,
-      toolName,
-      summary: doneLabel,
-      hideGenericCard: true,
-      details: String((output as any).translatedText ?? ''),
-    };
-  }
+  const display = (
+    details: CompactToolDetails,
+    summary = doneLabel,
+    flags?: Pick<CompactToolDisplayOutput, 'hideGenericCard' | 'isError'>
+  ): CompactToolDisplayOutput => ({ __zaibarDisplay: true, toolName, summary, details, ...flags });
 
-  if (toolName === 'ask_user') {
-    return {
-      __zaibarDisplay: true,
-      toolName,
-      summary: doneLabel,
-      hideGenericCard: true,
-      details: '',
-    };
-  }
+  if (toolName === 'translate' && output && typeof output === 'object' && !hasError)
+    return display(String((output as any).translatedText ?? ''), doneLabel, { hideGenericCard: true });
+  if (toolName === 'ask_user') return display('', doneLabel, { hideGenericCard: true });
 
   if (toolName === 'grep' && output && typeof output === 'object' && !hasError) {
     const obj = output as any;
     const excerpts = Array.isArray(obj.excerpts) ? obj.excerpts : [];
     const matchCount = typeof obj.matches === 'number' ? obj.matches : excerpts.length;
     const patternStr = typeof input?.pattern === 'string' && input.pattern ? `“${input.pattern}”` : '';
-    const summary = patternStr
-      ? `${doneLabel} · ${matchCount} ${matchCount === 1 ? 'match' : 'matches'} · ${patternStr}`
-      : `${doneLabel} · ${matchCount} ${matchCount === 1 ? 'match' : 'matches'}`;
-    return {
-      __zaibarDisplay: true,
-      toolName,
-      summary,
-      details: buildCompactGrepDetails(input, obj, payloadStore, payloadKey),
-    };
+    const summary = `${doneLabel} · ${matchCount} ${matchCount === 1 ? 'match' : 'matches'}${patternStr ? ' · ' + patternStr : ''}`;
+    return display(buildCompactGrepDetails(input, obj, payloadStore, payloadKey), summary);
   }
 
-  if (toolName === 'tree' && output && typeof output === 'object' && typeof (output as any).tree === 'string') {
-    return {
-      __zaibarDisplay: true,
-      toolName,
-      summary: doneLabel,
-      details: storeTextIfLarge((output as any).tree, payloadStore, payloadKey),
-    };
-  }
-
-  if (toolName === 'search_papers' && output && typeof output === 'object' && Array.isArray((output as any).candidates)) {
-    const obj = output as any;
-    const candidateCount = obj.candidates.length;
+  const obj = output && typeof output === 'object' ? (output as Record<string, any>) : undefined;
+  const text = (value: string, summary = doneLabel) => display(storeTextIfLarge(value, payloadStore, payloadKey), summary);
+  if (toolName === 'tree' && typeof obj?.tree === 'string') return text(obj.tree);
+  if (toolName === 'search_papers' && obj && Array.isArray(obj.candidates)) {
     const confidence = obj.highConfidence ? 'high confidence' : obj.requiresConfirmation ? 'confirmation required' : 'no DOI found';
-    return {
-      __zaibarDisplay: true,
-      toolName,
-      summary: `${doneLabel} · ${candidateCount} candidates · ${confidence}`,
-      details: storeTextIfLarge(JSON.stringify(obj, null, 2), payloadStore, payloadKey),
-    };
+    return text(JSON.stringify(obj, null, 2), `${doneLabel} · ${obj.candidates.length} candidates · ${confidence}`);
   }
-
-  if (toolName === 'add_paper' && output && typeof output === 'object' && (output as any).status === 'added') {
-    const obj = output as any;
-    const attachmentStatus = obj.fullTextDownloaded ? 'full text downloaded' : 'no full-text attachment';
-    return {
-      __zaibarDisplay: true,
-      toolName,
-      summary: `${doneLabel} · ${attachmentStatus}`,
-      details: storeTextIfLarge(JSON.stringify(obj, null, 2), payloadStore, payloadKey),
-    };
+  if (toolName === 'add_paper' && obj?.status === 'added') {
+    const status = obj.fullTextDownloaded ? 'full text downloaded' : 'no full-text attachment';
+    return text(JSON.stringify(obj, null, 2), `${doneLabel} · ${status}`);
   }
-
-  if (toolName === 'read' && output && typeof output === 'object' && typeof (output as any).text === 'string') {
-    return {
-      __zaibarDisplay: true,
-      toolName,
-      summary: doneLabel,
-      details: storeTextIfLarge((output as any).text, payloadStore, payloadKey),
-    };
-  }
-
-  if (toolName === 'capture_page' && output && typeof output === 'object' && typeof (output as any).dataUrl === 'string') {
-    const obj = output as any;
+  if (toolName === 'read' && typeof obj?.text === 'string') return text(obj.text);
+  if (toolName === 'capture_page' && typeof obj?.dataUrl === 'string') {
     const payloadRef = payloadStore.put(payloadKey, obj.dataUrl);
     onCaptureImage?.(obj.dataUrl);
-    return {
-      __zaibarDisplay: true,
-      toolName,
-      summary: `Page ${obj.pageNumber}`,
-      details: { kind: 'image', payloadRef, pageNumber: obj.pageNumber },
-    };
+    return display({ kind: 'image', payloadRef, pageNumber: obj.pageNumber }, `Page ${obj.pageNumber}`);
   }
 
   const serialized = typeof output === 'string' ? output : (JSON.stringify(output, null, 2) ?? '');
-  if (hasError) {
-    return {
-      __zaibarDisplay: true,
-      toolName,
-      summary: errorLabel,
-      isError: true,
-      details: { kind: 'error', message: serialized.length > 4096 ? serialized.slice(0, 4096) + '…' : serialized },
-    };
-  }
-
-  return {
-    __zaibarDisplay: true,
-    toolName,
-    summary: doneLabel,
-    details: storeTextIfLarge(serialized, payloadStore, payloadKey),
-  };
+  return hasError
+    ? display({ kind: 'error', message: serialized.length > 4096 ? serialized.slice(0, 4096) + '…' : serialized }, errorLabel, { isError: true })
+    : text(serialized);
 }
 
 export interface OrderedUIChunkStreamOptions {
@@ -414,10 +333,9 @@ export interface OrderedUIChunkStreamOptions {
 
 export interface OrderedUIChunkController {
   readonly stream: ReadableStream<ChatUIMessageChunk>;
-  getPartMetaSnapshot(): PartIdentityMeta[];
   push(chunk: ChatUIMessageChunk, options?: { phase?: TextPartPhase }): void;
   pushTextDelta(id: string, delta: string, phase?: TextPartPhase): void;
-  endText(id: string): void;
+  endText(id: string, phase?: TextPartPhase): void;
   markTextSuperseded(id: string): void;
   pushReasoningStart(id: string): void;
   pushReasoningDelta(id: string, delta: string): void;
@@ -444,7 +362,7 @@ export interface OrderedUIChunkController {
  *   step, finish, abort, error) flushes prior buffered deltas in exact order first.
  * - Heavy tool outputs are compacted to `CompactToolDisplayOutput` + `payloadRef`
  *   before entering `readUIMessageStream` so `structuredClone` stays O(1).
- * - Tracks stable `PartIdentityMeta` aligned 1:1 with `UIMessage.parts`.
+ * - Carries display annotations on UI parts, never on the model response messages.
  * - Explicitly closes open text/reasoning blocks and fails still-running tools on
  *   abort/error so no part stays stuck streaming or falsely succeeds.
  */
@@ -478,14 +396,14 @@ export function createOrderedUIChunkStream(options: OrderedUIChunkStreamOptions)
   let cancelTimer: (() => void) | undefined;
   let lastFlushAt = 0;
 
-  // Open part tracking aligned 1:1 with AI SDK 7 `processUIMessageStream`.
-  const partMeta: PartIdentityMeta[] = [];
-  const openTextParts = new Map<string, { metaIndex: number; phase?: TextPartPhase; emittedFirst: boolean }>();
-  const textMetaById = new Map<string, number>();
-  const openReasoningParts = new Map<string, { metaIndex: number; emittedFirst: boolean }>();
-  const toolMetaById = new Map<string, { metaIndex: number; toolName: string; input?: any; running: boolean; dynamic?: boolean }>();
-  const dataMetaByKey = new Map<string, number>();
-  const pendingAskById = new Map<string, AskUserPartData>();
+  // Only producer-side work in flight. UIMessage owns the ordered parts.
+  type Block = { id: string; annotation: StreamAnnotation; emittedFirst: boolean };
+  type Invocation = { step: number; toolName: string; input?: unknown; dynamic?: boolean };
+  let step = 0;
+  let text: Block | undefined;
+  const reasoning = new Map<string, Block>();
+  const activeTools = new Map<string, Invocation>();
+  const pendingQuestions = new Map<string, number>();
 
   const stream = new ReadableStream<ChatUIMessageChunk>({
     start(controller) {
@@ -506,21 +424,11 @@ export function createOrderedUIChunkStream(options: OrderedUIChunkStreamOptions)
     }
   }
 
-  function ensureStarted() {
+  const identity = messageMetadata(options);
+  function ensureStarted(start?: Extract<ChatUIMessageChunk, { type: 'start' }>) {
     if (startedChunkSent || closed) return;
     startedChunkSent = true;
-    streamController.enqueue({
-      type: 'start',
-      messageId: options.messageId,
-      messageMetadata: {
-        sessionId: options.sessionId,
-        requestId: options.requestId,
-        messageId: options.messageId,
-        backend: options.backend,
-        sourceLabel: options.sourceLabel,
-        translationPreview: options.translationPreview,
-      },
-    } as ChatUIMessageChunk);
+    streamController.enqueue({ ...start, type: 'start', messageId: options.messageId, messageMetadata: { ...start?.messageMetadata, ...identity } });
   }
 
   function enqueueRaw(chunk: ChatUIMessageChunk) {
@@ -538,11 +446,9 @@ export function createOrderedUIChunkStream(options: OrderedUIChunkStreamOptions)
     const pending = buffered;
     buffered = undefined;
     lastFlushAt = now();
-    if (pending.kind === 'text') {
-      enqueueRaw({ type: 'text-delta', id: pending.id, delta: pending.delta } as ChatUIMessageChunk);
-    } else {
-      enqueueRaw({ type: 'reasoning-delta', id: pending.id, delta: pending.delta } as ChatUIMessageChunk);
-    }
+    if (pending.kind === 'text' && text && pending.phase) {
+      enqueueRaw({ type: 'text-delta', id: pending.id, delta: pending.delta, providerMetadata: { zaibarUI: text.annotation } });
+    } else enqueueRaw({ type: `${pending.kind}-delta`, id: pending.id, delta: pending.delta });
   }
 
   function armFlushTimer() {
@@ -563,101 +469,69 @@ export function createOrderedUIChunkStream(options: OrderedUIChunkStreamOptions)
     }, wait);
   }
 
-  function ensureTextOpen(id: string, phase?: TextPartPhase): { metaIndex: number; phase?: TextPartPhase; emittedFirst: boolean } {
-    const existing = openTextParts.get(id);
-    if (existing) {
-      if (phase && !existing.phase) {
-        existing.phase = phase;
-        partMeta[existing.metaIndex] = { ...partMeta[existing.metaIndex], phase };
-      }
-      return existing;
-    }
-    // Close any other open text block so phases/segments stay cleanly separated.
-    for (const openId of Array.from(openTextParts.keys())) {
-      endTextInternal(openId);
-    }
-    const metaIndex = partMeta.length;
-    partMeta.push({ key: `text:${id}`, phase, startedAt: now() });
-    const entry = { metaIndex, phase, emittedFirst: false };
-    openTextParts.set(id, entry);
-    textMetaById.set(id, metaIndex);
-    enqueueRaw({ type: 'text-start', id } as ChatUIMessageChunk);
-    return entry;
+  // The model response and saved history never consume these display-only chunks.
+  // SDK text parts drop the transport ID. The namespace is owned by this adapter.
+  const segmentId = (id: string) => `seg:${step}:${id}`;
+
+  function editClosedText(id: string, edit: TextPartPhase | 'replaced') {
+    // A tool boundary may have closed the text before Codex reports its phase.
+    enqueueRaw({ type: 'message-metadata', messageMetadata: { ...identity, textEdits: { [segmentId(id)]: edit } } });
   }
 
-  function endTextInternal(id: string) {
-    if (buffered?.kind === 'text' && buffered.id === id) flushBuffered();
-    const existing = openTextParts.get(id);
-    if (!existing) return;
-    openTextParts.delete(id);
-    partMeta[existing.metaIndex] = { ...partMeta[existing.metaIndex], endedAt: now() };
-    enqueueRaw({ type: 'text-end', id } as ChatUIMessageChunk);
+  function ensureTextOpen(id: string, phase?: TextPartPhase): Block {
+    if (text?.id === id) {
+      if (phase && !text.annotation.phase) text.annotation = { ...text.annotation, phase };
+      return text;
+    }
+    closeText();
+    const annotation: StreamAnnotation = { key: `text:${++seq}`, segment: segmentId(id), ...(phase ? { phase } : {}) };
+    text = { id, annotation, emittedFirst: false };
+    enqueueRaw({ type: 'text-start', id, providerMetadata: { zaibarUI: annotation } });
+    return text;
   }
 
-  function ensureReasoningOpen(id: string): { metaIndex: number; emittedFirst: boolean } {
-    const existing = openReasoningParts.get(id);
+  function closeText() {
+    if (!text) return;
+    const { id, annotation } = text;
+    if (buffered?.kind === 'text') flushBuffered();
+    text = undefined;
+    enqueueRaw({ type: 'text-end', id, providerMetadata: { zaibarUI: annotation } });
+  }
+
+  function ensureReasoningOpen(id: string): Block {
+    const existing = reasoning.get(id);
     if (existing) return existing;
-    const metaIndex = partMeta.length;
-    partMeta.push({ key: `reasoning:${id}`, startedAt: now() });
-    const entry = { metaIndex, emittedFirst: false };
-    openReasoningParts.set(id, entry);
-    enqueueRaw({ type: 'reasoning-start', id } as ChatUIMessageChunk);
-    return entry;
+    const annotation = { key: `reasoning:${++seq}`, startedAt: now() };
+    const block = { id, annotation, emittedFirst: false };
+    reasoning.set(id, block);
+    enqueueRaw({ type: 'reasoning-start', id, providerMetadata: { zaibarUI: annotation } });
+    return block;
   }
 
   function endReasoningInternal(id: string, aborted = false) {
     if (buffered?.kind === 'reasoning' && buffered.id === id) flushBuffered();
-    const existing = openReasoningParts.get(id);
-    if (!existing) return;
-    openReasoningParts.delete(id);
-    partMeta[existing.metaIndex] = {
-      ...partMeta[existing.metaIndex],
-      endedAt: now(),
-      ...(aborted ? { aborted: true } : {}),
-    };
-    enqueueRaw({ type: 'reasoning-end', id } as ChatUIMessageChunk);
+    const block = reasoning.get(id);
+    if (!block) return;
+    reasoning.delete(id);
+    enqueueRaw({ type: 'reasoning-end', id, providerMetadata: { zaibarUI: { ...block.annotation, endedAt: now(), aborted } } });
   }
 
-  function recordToolMeta(toolCallId: string, toolName: string, input: unknown, dynamic?: boolean) {
-    let existing = toolMetaById.get(toolCallId);
-    if (!existing) {
-      let inputPreview: string | undefined;
-      let inputPayloadRef: string | undefined;
-      if (input !== undefined) {
-        const serialized = typeof input === 'string' ? input : (JSON.stringify(input, null, 2) ?? '');
-        if (serialized.length > INLINE_TEXT_LIMIT) {
-          inputPayloadRef = payloadStore.put(`${payloadPrefix}in:${toolCallId}`, serialized);
-          inputPreview = serialized.slice(0, 240) + '…';
-        } else {
-          inputPreview = serialized;
-        }
-      }
-      const metaIndex = partMeta.length;
-      partMeta.push({
-        key: `tool:${toolCallId}`,
-        startedAt: now(),
-        inputPreview,
-        inputPayloadRef,
-      });
-      existing = { metaIndex, toolName, input, running: true, dynamic };
-      toolMetaById.set(toolCallId, existing);
-    } else if (input !== undefined) {
-      existing.input = input;
-      if (dynamic !== undefined) existing.dynamic = dynamic;
-    }
-    return existing;
+  function beginTool(id: string, toolName: string, dynamic?: boolean): Invocation {
+    const entry = { step, toolName, dynamic };
+    activeTools.set(id, entry);
+    return entry;
   }
 
-  function compactToolInput(input: unknown, toolCallId: string): unknown {
-    if (input === undefined || input === null) return input;
+  function toolInput(input: unknown, id: string) {
+    let serialized: string | undefined;
     try {
-      const serialized = typeof input === 'string' ? input : JSON.stringify(input);
-      if (serialized && serialized.length <= INLINE_TEXT_LIMIT) return input;
-      const ref = payloadStore.put(`${payloadPrefix}in:${toolCallId}`, serialized ?? '');
-      return { _deferredInputRef: ref, preview: (serialized ?? '').slice(0, 240) + '…' };
+      serialized = typeof input === 'string' ? input : JSON.stringify(input, null, 2);
     } catch {
-      return {};
+      return { input: {} };
     }
+    if (!serialized || serialized.length <= INLINE_TEXT_LIMIT) return { input };
+    const details = storeTextIfLarge(serialized, payloadStore, `${payloadPrefix}in:${step}:${id}`);
+    return { input: { deferred: true }, details };
   }
 
   function push(chunk: ChatUIMessageChunk, pushOpts?: { phase?: TextPartPhase }) {
@@ -671,55 +545,24 @@ export function createOrderedUIChunkStream(options: OrderedUIChunkStreamOptions)
       return;
     }
 
-    // 2. Coalesce text-delta chunks with the same `(id, phase)`.
-    if (raw.type === 'text-delta') {
-      const id = String(raw.id || 'text-0');
+    // Deliver the first delta immediately. Never batch across IDs, phases or kinds.
+    if (raw.type === 'text-delta' || raw.type === 'reasoning-delta') {
+      const kind = raw.type === 'text-delta' ? 'text' : 'reasoning';
+      const id = String(raw.id || `${kind}-0`);
       const delta = typeof raw.delta === 'string' ? raw.delta : '';
       if (!delta) return;
-      if (delta.trim()) hadVisibleOutput = true;
-
-      if (buffered && (buffered.kind !== 'text' || buffered.id !== id || (pushOpts?.phase && buffered.phase !== pushOpts.phase))) {
-        flushBuffered();
-      }
-      const open = ensureTextOpen(id, pushOpts?.phase);
+      if (kind === 'reasoning' || delta.trim()) hadVisibleOutput = true;
+      const phase = kind === 'text' ? pushOpts?.phase : undefined;
+      if (buffered && (buffered.kind !== kind || buffered.id !== id || (phase && phase !== buffered.phase))) flushBuffered();
+      const open = kind === 'text' ? ensureTextOpen(id, phase) : ensureReasoningOpen(id);
       if (!open.emittedFirst) {
         open.emittedFirst = true;
         lastFlushAt = now();
-        enqueueRaw({ type: 'text-delta', id, delta } as ChatUIMessageChunk);
+        enqueueRaw({ type: raw.type, id, delta, providerMetadata: { zaibarUI: open.annotation } });
         return;
       }
-      if (buffered && buffered.kind === 'text' && buffered.id === id) {
-        buffered.delta += delta;
-      } else {
-        buffered = { kind: 'text', id, delta, phase: open.phase };
-      }
-      if (buffered.delta.length >= MAX_COALESCED_CHARS) flushBuffered();
-      else armFlushTimer();
-      return;
-    }
-
-    // 3. Coalesce reasoning-delta chunks with the same `id`.
-    if (raw.type === 'reasoning-delta') {
-      const id = String(raw.id || 'reasoning-0');
-      const delta = typeof raw.delta === 'string' ? raw.delta : '';
-      if (!delta) return;
-      hadVisibleOutput = true;
-
-      if (buffered && (buffered.kind !== 'reasoning' || buffered.id !== id)) {
-        flushBuffered();
-      }
-      const open = ensureReasoningOpen(id);
-      if (!open.emittedFirst) {
-        open.emittedFirst = true;
-        lastFlushAt = now();
-        enqueueRaw({ type: 'reasoning-delta', id, delta } as ChatUIMessageChunk);
-        return;
-      }
-      if (buffered && buffered.kind === 'reasoning' && buffered.id === id) {
-        buffered.delta += delta;
-      } else {
-        buffered = { kind: 'reasoning', id, delta };
-      }
+      if (buffered) buffered.delta += delta;
+      else buffered = { kind, id, delta, phase: kind === 'text' ? text?.annotation.phase : undefined };
       if (buffered.delta.length >= MAX_COALESCED_CHARS) flushBuffered();
       else armFlushTimer();
       return;
@@ -729,25 +572,8 @@ export function createOrderedUIChunkStream(options: OrderedUIChunkStreamOptions)
     flushBuffered();
 
     switch (raw.type) {
-      case 'start': {
-        if (!startedChunkSent) {
-          startedChunkSent = true;
-          streamController.enqueue({
-            ...raw,
-            messageId: options.messageId,
-            messageMetadata: {
-              ...(raw.messageMetadata ?? {}),
-              sessionId: options.sessionId,
-              requestId: options.requestId,
-              messageId: options.messageId,
-              backend: options.backend,
-              sourceLabel: options.sourceLabel,
-              translationPreview: options.translationPreview,
-            },
-          });
-        }
-        return;
-      }
+      case 'start':
+        return ensureStarted(raw);
       case 'text-start': {
         const id = String(raw.id || `text-${++seq}`);
         ensureTextOpen(id, pushOpts?.phase);
@@ -755,13 +581,13 @@ export function createOrderedUIChunkStream(options: OrderedUIChunkStreamOptions)
       }
       case 'text-end': {
         const id = String(raw.id || 'text-0');
-        endTextInternal(id);
+        if (text?.id === id) closeText();
         return;
       }
       case 'reasoning-start': {
         const id = String(raw.id || `reasoning-${++seq}`);
         // Close any open text segment before reasoning starts so text before & after stay distinct.
-        for (const openId of Array.from(openTextParts.keys())) endTextInternal(openId);
+        closeText();
         hadVisibleOutput = true;
         ensureReasoningOpen(id);
         return;
@@ -771,73 +597,46 @@ export function createOrderedUIChunkStream(options: OrderedUIChunkStreamOptions)
         endReasoningInternal(id, false);
         return;
       }
-      case 'tool-input-start': {
-        for (const openId of Array.from(openTextParts.keys())) endTextInternal(openId);
-        hadVisibleOutput = true;
-        recordToolMeta(raw.toolCallId, raw.toolName, undefined, raw.dynamic);
-        enqueueRaw(raw);
-        return;
-      }
-      case 'tool-input-delta': {
-        enqueueRaw(raw);
-        return;
-      }
-      case 'tool-input-available': {
-        for (const openId of Array.from(openTextParts.keys())) endTextInternal(openId);
-        hadVisibleOutput = true;
-        recordToolMeta(raw.toolCallId, raw.toolName, raw.input, raw.dynamic);
-        enqueueRaw({
-          ...raw,
-          input: compactToolInput(raw.input, raw.toolCallId),
-        });
-        return;
-      }
+      case 'tool-input-start':
+      case 'tool-input-available':
       case 'tool-input-error': {
-        for (const openId of Array.from(openTextParts.keys())) endTextInternal(openId);
+        closeText();
         hadVisibleOutput = true;
-        const meta = recordToolMeta(raw.toolCallId, raw.toolName, raw.input, raw.dynamic);
-        meta.running = false;
-        partMeta[meta.metaIndex] = { ...partMeta[meta.metaIndex], endedAt: now() };
-        enqueueRaw({
-          ...raw,
-          input: compactToolInput(raw.input, raw.toolCallId),
-        });
-        return;
+        const { toolCallId: id, toolName, dynamic } = raw;
+        const invocation = beginTool(id, toolName, dynamic);
+        if (raw.type === 'tool-input-start') return enqueueRaw(raw);
+        if (toolName === 'grep') invocation.input = raw.input;
+        if (raw.type === 'tool-input-error') activeTools.delete(id);
+        const { input, details } = toolInput(raw.input, id);
+        return enqueueRaw({ ...raw, input, ...(details ? { toolMetadata: { ...raw.toolMetadata, zaibarUI: details } } : {}) });
       }
-      case 'tool-approval-request': {
-        enqueueRaw(raw);
-        return;
-      }
-      case 'tool-approval-response': {
-        enqueueRaw(raw);
-        return;
-      }
+      case 'tool-output-denied':
+      case 'tool-output-error':
       case 'tool-output-available': {
-        const existing = toolMetaById.get(raw.toolCallId);
-        const toolName = existing?.toolName || raw.toolName || 'tool';
-        if (!existing) {
-          // Ensure invocation exists before output chunk (required by AI SDK processUIMessageStream).
-          recordToolMeta(raw.toolCallId, toolName, {}, raw.dynamic);
+        const { toolCallId, dynamic } = raw;
+        let meta = activeTools.get(toolCallId);
+        if (!meta) {
+          // SDK requires an invocation before a local backend can supply its result.
+          meta = beginTool(toolCallId, raw.toolName || 'tool', dynamic);
+          meta.input = {};
           enqueueRaw({
             type: 'tool-input-available',
-            toolCallId: raw.toolCallId,
-            toolName,
+            toolCallId,
+            toolName: meta.toolName,
             input: {},
-            ...(raw.dynamic ? { dynamic: true } : {}),
+            ...(dynamic ? { dynamic: true } : {}),
             ...(raw.providerExecuted ? { providerExecuted: true } : {}),
-          } as ChatUIMessageChunk);
+          });
         }
-        const meta = toolMetaById.get(raw.toolCallId)!;
-        if (!raw.preliminary) {
-          meta.running = false;
-          partMeta[meta.metaIndex] = { ...partMeta[meta.metaIndex], endedAt: now() };
-        }
+        if (raw.type !== 'tool-output-available' || !raw.preliminary) activeTools.delete(toolCallId);
+        if (raw.type !== 'tool-output-available') return enqueueRaw(raw);
+        const toolName = meta.toolName;
         const compact = compactToolOutputForUI({
           toolName,
           input: meta.input,
           output: raw.output,
           payloadStore,
-          payloadKey: `${payloadPrefix}out:${raw.toolCallId}`,
+          payloadKey: `${payloadPrefix}out:${meta.step}:${raw.toolCallId}`,
           onCaptureImage: options.onCaptureImage,
         });
         enqueueRaw({
@@ -846,7 +645,7 @@ export function createOrderedUIChunkStream(options: OrderedUIChunkStreamOptions)
         });
         // Emit dedicated Translation card chunk when the `translate` tool succeeds.
         if (toolName === 'translate' && raw.output && typeof raw.output === 'object' && !('error' in raw.output)) {
-          pushTranslation(`tool-tr:${raw.toolCallId}`, {
+          pushTranslation(`tool-tr:${meta.step}:${raw.toolCallId}`, {
             data: toTranslationData(raw.output),
             isToolTranslation: true,
             final: true,
@@ -855,64 +654,27 @@ export function createOrderedUIChunkStream(options: OrderedUIChunkStreamOptions)
         }
         return;
       }
-      case 'tool-output-error': {
-        const existing = toolMetaById.get(raw.toolCallId);
-        if (!existing) {
-          const toolName = raw.toolName || 'tool';
-          recordToolMeta(raw.toolCallId, toolName, {}, raw.dynamic);
-          enqueueRaw({
-            type: 'tool-input-available',
-            toolCallId: raw.toolCallId,
-            toolName,
-            input: {},
-            ...(raw.dynamic ? { dynamic: true } : {}),
-          } as ChatUIMessageChunk);
-        }
-        const meta = toolMetaById.get(raw.toolCallId)!;
-        meta.running = false;
-        partMeta[meta.metaIndex] = { ...partMeta[meta.metaIndex], endedAt: now() };
-        enqueueRaw(raw);
-        return;
-      }
-      case 'tool-output-denied': {
-        const meta = toolMetaById.get(raw.toolCallId);
-        if (meta) {
-          meta.running = false;
-          partMeta[meta.metaIndex] = { ...partMeta[meta.metaIndex], endedAt: now() };
-        }
-        enqueueRaw(raw);
-        return;
-      }
-      case 'source-url': {
-        partMeta.push({ key: `source-url:${raw.sourceId || ++seq}` });
-        enqueueRaw(raw);
-        return;
-      }
-      case 'source-document': {
-        partMeta.push({ key: `source-doc:${raw.sourceId || ++seq}` });
-        enqueueRaw(raw);
-        return;
-      }
+      case 'start-step':
+        step++;
+        return enqueueRaw(raw);
+      case 'reset-step':
+        for (const [id, origin] of pendingQuestions)
+          if (origin === step) {
+            pendingQuestions.delete(id);
+            sharedAskUserRegistry.cancel(id);
+          }
+        for (const [id, call] of activeTools) if (call.step === step) activeTools.delete(id);
+        text = undefined;
+        reasoning.clear();
+        step++;
+        return enqueueRaw(raw);
+      case 'source-url':
+      case 'source-document':
       case 'file':
-      case 'reasoning-file': {
-        partMeta.push({ key: `${raw.type}:${++seq}` });
-        enqueueRaw(raw);
-        return;
-      }
-      case 'start-step': {
-        partMeta.push({ key: `step:${++seq}` });
-        enqueueRaw(raw);
-        return;
-      }
-      case 'reset-step': {
-        let lastStepIdx = partMeta.length - 1;
-        while (lastStepIdx >= 0 && !partMeta[lastStepIdx].key.startsWith('step:')) lastStepIdx--;
-        if (lastStepIdx + 1 < partMeta.length) partMeta.splice(lastStepIdx + 1);
-        openTextParts.clear();
-        openReasoningParts.clear();
-        enqueueRaw(raw);
-        return;
-      }
+      case 'reasoning-file':
+      case 'tool-input-delta':
+      case 'tool-approval-request':
+      case 'tool-approval-response':
       case 'finish-step':
       case 'message-metadata':
       case 'finish': {
@@ -920,11 +682,11 @@ export function createOrderedUIChunkStream(options: OrderedUIChunkStreamOptions)
         return;
       }
       case 'abort': {
-        abort();
+        complete('abort');
         return;
       }
       case 'error': {
-        fail(String(raw.errorText || 'Stream error'));
+        complete('fail', undefined, String(raw.errorText || 'Stream error'));
         return;
       }
       default: {
@@ -932,14 +694,8 @@ export function createOrderedUIChunkStream(options: OrderedUIChunkStreamOptions)
           if (raw.type === 'data-translation' && !raw.data?.cleared) hadVisibleOutput = true;
           if (raw.type === 'data-ask-user') {
             hadVisibleOutput = true;
-            if (raw.data?.status === 'pending') pendingAskById.set(String(raw.id), raw.data);
-            else pendingAskById.delete(String(raw.id));
-          }
-          const dataKey = raw.id != null ? `${raw.type}:${raw.id}` : undefined;
-          if (!dataKey || !dataMetaByKey.has(dataKey)) {
-            const metaIndex = partMeta.length;
-            partMeta.push({ key: dataKey ?? `${raw.type}:${++seq}` });
-            if (dataKey) dataMetaByKey.set(dataKey, metaIndex);
+            if (raw.data?.status === 'pending') pendingQuestions.set(raw.data.requestId, step);
+            else if (raw.data) pendingQuestions.delete(raw.data.requestId);
           }
           enqueueRaw(raw);
         }
@@ -954,7 +710,7 @@ export function createOrderedUIChunkStream(options: OrderedUIChunkStreamOptions)
 
   function pushAskUser(id: string, data: AskUserPartData) {
     if (closed) return;
-    for (const openId of Array.from(openTextParts.keys())) endTextInternal(openId);
+    closeText();
     push({ type: 'data-ask-user', id, data } as ChatUIMessageChunk);
   }
 
@@ -965,113 +721,45 @@ export function createOrderedUIChunkStream(options: OrderedUIChunkStreamOptions)
 
   function closeOpenBlocks(aborted: boolean, errorReason?: string) {
     flushBuffered();
-    for (const openId of Array.from(openTextParts.keys())) endTextInternal(openId);
-    for (const openId of Array.from(openReasoningParts.keys())) endReasoningInternal(openId, aborted);
+    closeText();
+    for (const openId of reasoning.keys()) endReasoningInternal(openId, aborted);
 
     // Ensure running tools never stay spinning or get displayed as succeeded on abort/error.
     if (aborted || errorReason !== undefined) {
       const stopText = errorReason ?? safeLocale('thinking-card-stopped', 'Stopped');
-      for (const [toolCallId, meta] of toolMetaById.entries()) {
-        if (!meta.running) continue;
-        meta.running = false;
-        partMeta[meta.metaIndex] = { ...partMeta[meta.metaIndex], endedAt: now(), aborted };
-        enqueueRaw({
-          type: 'tool-output-error',
-          toolCallId,
-          errorText: stopText,
-          ...(meta.dynamic ? { dynamic: true } : {}),
-        } as ChatUIMessageChunk);
+      for (const [toolCallId, call] of activeTools) {
+        enqueueRaw({ type: 'tool-output-error', toolCallId, errorText: stopText, ...(call.dynamic ? { dynamic: true } : {}) });
       }
-      for (const [askId, askData] of Array.from(pendingAskById.entries())) {
-        pendingAskById.delete(askId);
-        sharedAskUserRegistry.cancel(askData.requestId);
-        enqueueRaw({
-          type: 'data-ask-user',
-          id: askId,
-          data: { ...askData, status: 'cancelled' },
-        } as ChatUIMessageChunk);
-      }
+      sharedAskUserRegistry.cancelForSession(options.sessionId, options.requestId);
     }
   }
 
-  function finish(metadata?: Partial<ChatMessageMetadata>) {
+  function complete(kind: 'finish' | 'abort' | 'fail', metadata?: Partial<ChatMessageMetadata>, error?: string) {
     if (closed) return;
-    closeOpenBlocks(false);
-    enqueueRaw({
-      type: 'finish',
-      finishReason: 'stop',
-      messageMetadata: {
-        sessionId: options.sessionId,
-        requestId: options.requestId,
-        messageId: options.messageId,
-        backend: options.backend,
-        sourceLabel: options.sourceLabel,
-        translationPreview: options.translationPreview,
-        completed: true,
-        ...metadata,
-      },
-    } as ChatUIMessageChunk);
-    closed = true;
-    streamController.close();
-  }
-
-  function abort(metadata?: Partial<ChatMessageMetadata>) {
-    if (closed) return;
-    closeOpenBlocks(true);
-    enqueueRaw({
-      type: 'finish',
-      finishReason: 'other',
-      messageMetadata: {
-        sessionId: options.sessionId,
-        requestId: options.requestId,
-        messageId: options.messageId,
-        backend: options.backend,
-        sourceLabel: options.sourceLabel,
-        translationPreview: options.translationPreview,
-        completed: true,
-        aborted: true,
-        ...metadata,
-      },
-    } as ChatUIMessageChunk);
-    closed = true;
-    streamController.close();
-  }
-
-  function fail(errorText: string, metadata?: Partial<ChatMessageMetadata>) {
-    if (closed) return;
-    closeOpenBlocks(false, errorText);
-    enqueueRaw({
-      type: 'message-metadata',
-      messageMetadata: {
-        sessionId: options.sessionId,
-        requestId: options.requestId,
-        messageId: options.messageId,
-        backend: options.backend,
-        sourceLabel: options.sourceLabel,
-        translationPreview: options.translationPreview,
-        completed: true,
-        error: errorText,
-        ...metadata,
-      },
-    } as ChatUIMessageChunk);
+    const aborted = kind === 'abort';
+    closeOpenBlocks(aborted, error);
+    const messageMetadata = { ...identity, completed: true, ...(aborted ? { aborted } : {}), ...(kind === 'fail' ? { error } : {}), ...metadata };
+    enqueueRaw(
+      kind === 'fail' ? { type: 'message-metadata', messageMetadata } : { type: 'finish', finishReason: aborted ? 'other' : 'stop', messageMetadata }
+    );
     closed = true;
     streamController.close();
   }
 
   return {
     stream,
-    getPartMetaSnapshot: () => partMeta.slice(),
     push,
     pushTextDelta: (id, delta, phase) => push({ type: 'text-delta', id, delta } as ChatUIMessageChunk, phase ? { phase } : undefined),
-    endText: (id) => {
+    endText: (id, phase) => {
       flushBuffered();
-      endTextInternal(id);
+      if (text?.id === id) {
+        if (phase) text.annotation = { ...text.annotation, phase };
+        closeText();
+      } else if (phase) editClosedText(id, phase);
     },
     markTextSuperseded: (id) => {
-      const idx = textMetaById.get(id);
-      if (idx !== undefined) {
-        partMeta[idx] = { ...partMeta[idx], superseded: true };
-      }
+      flushBuffered();
+      editClosedText(id, 'replaced');
     },
     pushReasoningStart: (id) => push({ type: 'reasoning-start', id } as ChatUIMessageChunk),
     pushReasoningDelta: (id, delta) => push({ type: 'reasoning-delta', id, delta } as ChatUIMessageChunk),
@@ -1084,9 +772,9 @@ export function createOrderedUIChunkStream(options: OrderedUIChunkStreamOptions)
     pushAskUser,
     pushTransientProgress,
     flushBuffered,
-    finish,
-    abort,
-    fail,
+    finish: (metadata) => complete('finish', metadata),
+    abort: (metadata) => complete('abort', metadata),
+    fail: (error, metadata) => complete('fail', metadata, error),
     get hadVisibleOutput() {
       return hadVisibleOutput;
     },
@@ -1176,7 +864,7 @@ export interface UnifiedStreamRunner {
   getLatestSnapshot(): ChatMessageSnapshot;
   /** Feed AI SDK 7 `result.stream` directly through native `toUIMessageStream`. */
   pumpSdkStream(params: {
-    stream: ReadableStream<any> | AsyncIterable<any>;
+    stream: ReadableStream<TextStreamPart<ToolSet>>;
     tools?: Record<string, any>;
     abortSignal?: AbortSignal;
     isCurrent?: () => boolean;
@@ -1192,45 +880,6 @@ export interface UnifiedStreamRunner {
   }>;
 }
 
-function toReadableStream<T>(input: ReadableStream<T> | AsyncIterable<T>): ReadableStream<T> {
-  if (typeof (input as any).getReader === 'function') return input as ReadableStream<T>;
-  const iterator = (input as AsyncIterable<T>)[Symbol.asyncIterator]();
-  return new ReadableStream<T>({
-    async pull(controller) {
-      const { value, done } = await iterator.next();
-      if (done) controller.close();
-      else controller.enqueue(value);
-    },
-    async cancel() {
-      await iterator.return?.();
-    },
-  });
-}
-
-function createInitialSnapshot(options: OrderedUIChunkStreamOptions): ChatMessageSnapshot {
-  return {
-    revision: 0,
-    message: {
-      id: options.messageId,
-      role: 'assistant',
-      parts: [],
-      metadata: {
-        sessionId: options.sessionId,
-        requestId: options.requestId,
-        messageId: options.messageId,
-        backend: options.backend,
-        sourceLabel: options.sourceLabel,
-        translationPreview: options.translationPreview,
-      },
-    },
-    partMeta: [],
-    answerMarkdown: '',
-    started: false,
-    complete: false,
-    aborted: false,
-  };
-}
-
 /**
  * Single authoritative UIMessage snapshot assembler shared by all 4 backends.
  * Runs AI SDK 7's `readUIMessageStream` over `createOrderedUIChunkStream` and
@@ -1242,18 +891,25 @@ export function createUnifiedStreamRunner(options: UnifiedStreamRunnerOptions): 
   let transientStatus: string | undefined;
   let latestSnapshot: ChatMessageSnapshot = createInitialSnapshot(options);
 
+  function publish(snapshot: ChatMessageSnapshot) {
+    const presentation = deriveMessagePresentation(snapshot, translate);
+    latestSnapshot = {
+      ...snapshot,
+      presentation,
+      answerMarkdown: presentation.answerMarkdown,
+      historyMarkdown: presentation.historyMarkdown,
+      previewText: snapshot.complete ? presentation.answerMarkdown.replace(/\s+/g, ' ').trim() : undefined,
+    };
+    options.onSnapshot?.(latestSnapshot);
+  }
+
   const chunks = createOrderedUIChunkStream({
     ...options,
     onTransientProgress(progress) {
       transientStatus = progress.status || undefined;
       options.onTransientProgress?.(progress);
       if (!latestSnapshot.complete) {
-        latestSnapshot = {
-          ...latestSnapshot,
-          revision: ++revision,
-          transientStatus,
-        };
-        options.onSnapshot?.(latestSnapshot);
+        publish({ ...latestSnapshot, revision: ++revision, transientStatus });
       }
     },
   });
@@ -1272,11 +928,9 @@ export function createUnifiedStreamRunner(options: UnifiedStreamRunnerOptions): 
         const error = meta.error;
         if (complete || aborted || error) transientStatus = undefined;
 
-        const partMeta = chunks.getPartMetaSnapshot();
-        const provisional: ChatMessageSnapshot = {
+        publish({
           revision: ++revision,
           message: uiMessage,
-          partMeta,
           transientStatus,
           answerMarkdown: '',
           started: chunks.hadVisibleOutput || uiMessage.parts.some((p) => p.type !== 'step-start'),
@@ -1284,189 +938,57 @@ export function createUnifiedStreamRunner(options: UnifiedStreamRunnerOptions): 
           aborted,
           error,
           usage: meta.usage,
-        };
-        const presentation = deriveMessagePresentation(provisional, translate);
-        latestSnapshot = {
-          ...provisional,
-          answerMarkdown: presentation.answerMarkdown,
-          historyMarkdown: presentation.historyMarkdown,
-          previewText: complete ? presentation.answerMarkdown.replace(/\s+/g, ' ').trim() : undefined,
-        };
-        options.onSnapshot?.(latestSnapshot);
+        });
       }
     } catch (error) {
       const errText = error instanceof Error ? error.message : String(error);
       transientStatus = undefined;
-      latestSnapshot = {
+      publish({
         ...latestSnapshot,
         revision: ++revision,
         transientStatus: undefined,
         complete: true,
         error: latestSnapshot.error ?? errText,
-      };
-      options.onSnapshot?.(latestSnapshot);
+      });
     }
     return latestSnapshot;
   })();
 
-  async function pumpSdkStream(params: {
-    stream: ReadableStream<any> | AsyncIterable<any>;
-    tools?: Record<string, any>;
-    abortSignal?: AbortSignal;
-    isCurrent?: () => boolean;
-    formatError?: (error: unknown) => string;
-    deferContextOverflow?: boolean;
-    hasSideEffect?: () => boolean;
-    isContextOverflow?: (error: unknown) => boolean;
-  }) {
+  async function pumpSdkStream(params: Parameters<UnifiedStreamRunner['pumpSdkStream']>[0]) {
     let rawError: unknown;
     let aborted = false;
-    let contextOverflowBeforeOutput = false;
-    let firstRawEventReceived = false;
-    let rawStreamError: unknown;
-
-    // Normalize legacy test stubs that yield `text-delta` with `text` and no `id`/`text-start`.
-    const sourceStream = toReadableStream(params.stream);
-    let syntheticTextOpen = false;
-    let syntheticTextSeq = 0;
-    let syntheticReasoningOpen = false;
-    let syntheticReasoningSeq = 0;
-
-    const normalizedSdkStream = new ReadableStream<any>({
-      async start(ctrl) {
-        const reader = sourceStream.getReader();
-        try {
-          for (;;) {
-            if (params.abortSignal?.aborted || (params.isCurrent && !params.isCurrent())) {
-              aborted = true;
-              await reader.cancel().catch(() => undefined);
-              ctrl.close();
-              return;
-            }
-            const { value: part, done: streamDone } = await reader.read();
-            if (params.abortSignal?.aborted || (params.isCurrent && !params.isCurrent())) {
-              aborted = true;
-              await reader.cancel().catch(() => undefined);
-              ctrl.close();
-              return;
-            }
-            if (streamDone) {
-              if (syntheticTextOpen) {
-                ctrl.enqueue({ type: 'text-end', id: `syn-txt-${syntheticTextSeq}` });
-                syntheticTextOpen = false;
-              }
-              if (syntheticReasoningOpen) {
-                ctrl.enqueue({ type: 'reasoning-end', id: `syn-r-${syntheticReasoningSeq}` });
-                syntheticReasoningOpen = false;
-              }
-              ctrl.close();
-              return;
-            }
-            firstRawEventReceived = true;
-            if (!part || typeof part !== 'object') continue;
-            if (part.type === 'abort') {
-              aborted = true;
-              ctrl.close();
-              return;
-            }
-            if (part.type === 'error') {
-              rawError = part.error ?? part;
-              if (params.deferContextOverflow && !chunks.hadVisibleOutput && !params.hasSideEffect?.() && params.isContextOverflow?.(rawError)) {
-                contextOverflowBeforeOutput = true;
-                ctrl.close();
-                return;
-              }
-              ctrl.enqueue(part);
-              return;
-            }
-            // Close synthetic open text on non-text boundaries for legacy mock streams.
-            if (syntheticTextOpen && part.type !== 'text-delta' && part.type !== 'text-end') {
-              ctrl.enqueue({ type: 'text-end', id: `syn-txt-${syntheticTextSeq}` });
-              syntheticTextOpen = false;
-            }
-            if (syntheticReasoningOpen && part.type !== 'reasoning-delta' && part.type !== 'reasoning-end') {
-              ctrl.enqueue({ type: 'reasoning-end', id: `syn-r-${syntheticReasoningSeq}` });
-              syntheticReasoningOpen = false;
-            }
-
-            if (part.type === 'text-delta' && !part.id) {
-              if (!syntheticTextOpen) {
-                syntheticTextOpen = true;
-                syntheticTextSeq++;
-                ctrl.enqueue({ type: 'text-start', id: `syn-txt-${syntheticTextSeq}` });
-              }
-              ctrl.enqueue({ ...part, id: `syn-txt-${syntheticTextSeq}` });
-              continue;
-            }
-            if (part.type === 'reasoning-start' && !part.id) {
-              syntheticReasoningOpen = true;
-              syntheticReasoningSeq++;
-              ctrl.enqueue({ ...part, id: `syn-r-${syntheticReasoningSeq}` });
-              continue;
-            }
-            if (part.type === 'reasoning-delta' && !part.id) {
-              if (!syntheticReasoningOpen) {
-                syntheticReasoningOpen = true;
-                syntheticReasoningSeq++;
-                ctrl.enqueue({ type: 'reasoning-start', id: `syn-r-${syntheticReasoningSeq}` });
-              }
-              ctrl.enqueue({ ...part, id: `syn-r-${syntheticReasoningSeq}` });
-              continue;
-            }
-            if (part.type === 'reasoning-end' && !part.id && syntheticReasoningOpen) {
-              syntheticReasoningOpen = false;
-              ctrl.enqueue({ ...part, id: `syn-r-${syntheticReasoningSeq}` });
-              continue;
-            }
-            ctrl.enqueue(part);
-          }
-        } catch (err) {
-          rawStreamError = err;
-          if (params.abortSignal?.aborted || (err as any)?.name === 'AbortError' || (err as any)?.name === 'AI_AbortError') {
-            aborted = true;
-            ctrl.close();
-          } else {
-            rawError = err;
-            if (params.deferContextOverflow && !chunks.hadVisibleOutput && !params.hasSideEffect?.() && params.isContextOverflow?.(err)) {
-              contextOverflowBeforeOutput = true;
-              ctrl.close();
-            } else {
-              ctrl.error(err);
-            }
-          }
-        } finally {
-          reader.releaseLock();
-        }
-      },
-    });
+    const sdkStream = params.stream.pipeThrough(
+      new TransformStream({
+        transform(part, ctrl) {
+          if (part.type === 'error') rawError ??= part.error ?? part;
+          ctrl.enqueue(part);
+        },
+      })
+    );
 
     const uiChunkStream = toUIMessageStream({
-      stream: normalizedSdkStream,
+      stream: sdkStream,
       tools: params.tools as any,
       sendReasoning: true,
       sendSources: true,
       sendStart: false,
       sendFinish: false,
-      onError: (err) => {
-        rawError ??= err;
-        return params.formatError ? params.formatError(err) : err instanceof Error ? err.message : String(err);
-      },
+      // The SDK also uses this formatter for recoverable tool errors. Only
+      // stream failures and explicit error chunks should fail the whole turn.
+      onError: (err) => (params.formatError ? params.formatError(err) : err instanceof Error ? err.message : String(err)),
     });
 
     const chunkReader = uiChunkStream.getReader();
+    const cancel = () => {
+      aborted = true;
+      void chunkReader.cancel().catch(() => undefined);
+    };
+    const stale = () => params.abortSignal?.aborted || (params.isCurrent && !params.isCurrent());
+    params.abortSignal?.addEventListener('abort', cancel, { once: true });
     try {
-      for (;;) {
-        if (params.abortSignal?.aborted || (params.isCurrent && !params.isCurrent())) {
-          aborted = true;
-          await chunkReader.cancel().catch(() => undefined);
-          break;
-        }
+      while (!stale()) {
         const { value, done: uiDone } = await chunkReader.read();
-        if (params.abortSignal?.aborted || (params.isCurrent && !params.isCurrent())) {
-          aborted = true;
-          await chunkReader.cancel().catch(() => undefined);
-          break;
-        }
+        if (stale()) break;
         if (uiDone) break;
         if (value.type === 'error') {
           rawError ??= new Error(value.errorText);
@@ -1485,11 +1007,20 @@ export function createUnifiedStreamRunner(options: UnifiedStreamRunnerOptions): 
         rawError ??= err;
       }
     } finally {
+      params.abortSignal?.removeEventListener('abort', cancel);
+      aborted ||= Boolean(stale());
+      if (aborted || rawError) void chunkReader.cancel().catch(() => undefined);
       chunkReader.releaseLock();
     }
 
-    if (rawStreamError && !aborted && !rawError) rawError = rawStreamError;
-    if (!aborted && !rawError && params.abortSignal?.aborted && firstRawEventReceived) aborted = true;
+    const contextOverflowBeforeOutput = Boolean(
+      !aborted &&
+      rawError &&
+      params.deferContextOverflow &&
+      !chunks.hadVisibleOutput &&
+      !params.hasSideEffect?.() &&
+      params.isContextOverflow?.(rawError)
+    );
 
     return {
       aborted,

@@ -1,30 +1,23 @@
+import { publishSubscriptionTranslation, isCancelledTurn } from '../subscriptionTurn';
 import type { ModelMessage } from 'ai';
 import type { Session, TokenUsage } from '../chatManager';
-import { normalizeTranslationResultCandidate, type TranslationRequestMeta } from '../../utils/translation';
+import type { TranslationRequestMeta } from '../../utils/translation';
 import { beginTurnDisplay, type TurnDisplayHandle } from '../../ui/hosts/chat/chatUI';
-import { CumulativeTextAdapter, toTranslationData } from '../uiMessageStream';
+import { CumulativeTextAdapter } from '../uiMessageStream';
 import { getPref } from '../../utils/prefs';
 import { agyEffort, agyModelSelection, buildAgyPrompt, redactAgyError } from './protocol';
 import { runAgy } from './runtime';
 import { agyEfforts, refreshAgyModels, updateAgyModelContextWindow } from './settings';
-import { zoteroAgyToolServer } from './tools';
+import { zoteroAgyToolServer } from '../subscriptionTools';
 
 export async function streamAgy(
   messagesPromise: ModelMessage[] | Promise<ModelMessage[]>,
   session: Session,
   translation?: TranslationRequestMeta
 ): Promise<void> {
-  const token =
-    typeof session.ensureRequestToken === 'function'
-      ? session.ensureRequestToken()
-      : {
-          sessionId: session.id,
-          requestId: session.pending.requestId ?? 1,
-          pending: session.pending,
-          abortController: session.pending.abortController,
-        };
-  const controller = session.pending.abortController;
-  const signal = controller?.signal;
+  const token = session.ensureRequestToken();
+  const signal = token.abortController?.signal;
+
   let display: TurnDisplayHandle | undefined;
   let usage: TokenUsage | undefined;
 
@@ -89,23 +82,9 @@ export async function streamAgy(
     }
 
     if (translation) {
-      const text = result.text
-        .trim()
-        .replace(/^```(?:json)?\s*\n?/, '')
-        .replace(/\n?```$/, '');
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        throw new Error('Antigravity returned invalid translation JSON. Please retry.');
-      }
-      const normalized = normalizeTranslationResultCandidate(parsed, translation.selectedText);
-      if (!normalized) throw new Error('Antigravity returned an incomplete translation. Please retry.');
-      chunks.pushTranslation(`tr:${token.requestId}`, {
-        data: toTranslationData(normalized),
-        isToolTranslation: false,
-        final: true,
-        markdown: normalized.translatedText,
+      publishSubscriptionTranslation(chunks, token.requestId, result.text, translation.selectedText, {
+        invalid: 'Antigravity returned invalid translation JSON. Please retry.',
+        incomplete: 'Antigravity returned an incomplete translation. Please retry.',
       });
     } else if (!agent) {
       textAdapter.pushSnapshot(result.text);
@@ -115,10 +94,10 @@ export async function streamAgy(
 
     await display.finish({ usage });
   } catch (error) {
-    if (signal?.aborted || (error as Error).name === 'AbortError' || (error as Error).name === 'FullTextRequestCancelledError') {
+    if (isCancelledTurn(signal, error)) {
       if (display) await display.finish({ usage, aborted: true });
     } else {
-      controller?.abort();
+      token.abortController?.abort();
       const target = display ?? beginTurnDisplay(session, 'agy', token);
       const rawMessage =
         (error as Error)?.message ||

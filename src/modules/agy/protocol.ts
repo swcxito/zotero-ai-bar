@@ -1,3 +1,6 @@
+import type { SubscriptionToolServer } from '../subscriptionTools';
+export type { SubscriptionToolServer as AgyToolServer };
+
 /** Pure Antigravity CLI (ACP) protocol helpers. Never read or handle login credentials here. */
 export const AGY_PROVIDER_ID = 'agy-local';
 export const AGY_TOOL_SERVER = 'zotero';
@@ -38,23 +41,6 @@ export interface AgyUsage {
   cachedWriteTokens?: number;
   thoughtTokens?: number;
   totalTokens?: number;
-}
-
-export interface AgyTool {
-  name: string;
-  description: string;
-  inputSchema: unknown;
-}
-
-export interface AgyToolResult {
-  content: Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }>;
-  isError?: boolean;
-}
-
-/** Host side of the loopback MCP server for Agent mode: AI Bar lists and runs Zotero tools. */
-export interface AgyToolServer {
-  tools: AgyTool[];
-  call(name: string, args: unknown, toolUseId: string | undefined): Promise<AgyToolResult>;
 }
 
 export const REQUIRED_AGY_ACP_FLAGS = ['--stdio', '--sandbox', '--include-default-customizations'];
@@ -425,7 +411,7 @@ export function agyDenyPermissionResult(params: any): { outcome: { outcome: 'sel
 }
 
 /** Answers one JSON-RPC message `agy` sends to the ephemeral loopback Zotero MCP server. */
-export async function agyMcpReply(message: any, server: AgyToolServer): Promise<object | undefined> {
+export async function agyMcpReply(message: any, server: SubscriptionToolServer): Promise<object | undefined> {
   const id = message?.id;
   if (id === undefined || id === null) return undefined;
   if (message.method === 'initialize') {

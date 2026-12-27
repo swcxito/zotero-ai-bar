@@ -8,7 +8,6 @@
 import type { ChatBackendKind, ChatMessageSnapshot, ChatViewCommands } from '../../../types/chatUIMessage';
 import type { Session, TokenUsage } from '../../../modules/chatManager';
 import type { AskUserPayload } from '../../../utils/agentSchemas';
-import type { RequestToken } from '../../../modules/turnHistory';
 import { metadataItem, creatorNames } from '../../../utils/attachments';
 import { windowServices } from '../../../runtime/windowServices';
 import { getChatUI, ownChatView, releaseChatTree, releaseChatView } from '../../../runtime/chatRuntime';
@@ -23,23 +22,18 @@ import { getActiveModelContextLimit, saveV2Config } from '../../../utils/provide
 import { contextTokenInfo, normalizeUsage } from '../../../utils/tokenUsage';
 import { openCitation } from '../../../modules/citationAction';
 import { getItemFullTextByPage } from '../../../utils/zoteroItemAccess';
-import { commitTurnHistory } from '../../../modules/turnHistory';
+import { commitTurnHistory, matchesRequestSession, type RequestToken } from '../../../modules/turnHistory';
 import {
   createUnifiedStreamRunner,
   sharedAskUserRegistry,
   sharedDisplayPayloadStore,
   type UnifiedStreamRunner,
 } from '../../../modules/uiMessageStream';
-import { chatStreamStore } from '../../../modules/chatStreamStore';
+import { buildSavedAssistantSnapshot, chatStreamStore } from '../../../modules/chatStreamStore';
 
 if (typeof Zotero !== 'undefined') Zotero.debug?.('[zaibar-chatUI] module loaded');
 
 let transcriptRenderSequence = 0;
-
-function matchesRequestSession(session: Session, token?: RequestToken): boolean {
-  if (!token) return true;
-  return session.id === token.sessionId && session.pending === token.pending && session.pending.requestId === token.requestId;
-}
 
 /**
  * Create the host command bridge passed into window-scoped Svelte chat views.
@@ -142,30 +136,7 @@ export async function renderPersistedTranscript(session: Session, container: HTM
       });
       container.appendChild(userBox);
     }
-    const snapshot: ChatMessageSnapshot = {
-      revision: 1,
-      message: {
-        id: `saved:${turn.id || i}`,
-        role: 'assistant',
-        parts: [{ type: 'text', text: turn.assistantMarkdown, state: 'done' }],
-        metadata: {
-          sessionId: session.id,
-          requestId: 0,
-          messageId: `saved:${turn.id || i}`,
-          backend: 'saved',
-          sourceLabel: turn.sourceLabel,
-          translationPreview: !turn.userText ? turn.referenceText : undefined,
-          completed: true,
-        },
-      },
-      partMeta: [{ key: `saved-text:${turn.id || i}` }],
-      answerMarkdown: turn.assistantMarkdown,
-      previewText: turn.assistantMarkdown.replace(/\s+/g, ' ').trim(),
-      started: true,
-      complete: true,
-      aborted: false,
-      retryDisabled: true,
-    };
+    const snapshot = buildSavedAssistantSnapshot(session.id, turn, i);
     const pop = ChatBox({
       doc: container.ownerDocument,
       source: turn.sourceLabel,
@@ -308,11 +279,19 @@ function buildCitationMetadata(itemId: number): CitationMetadata {
   }
 }
 
+export interface FinishTurnOptions {
+  usage?: TokenUsage;
+  aborted?: boolean;
+  error?: string;
+  /** Commit the API checkpoint or raw Agent response only after the SDK has drained. */
+  beforeCommit?: (snapshot: ChatMessageSnapshot) => void;
+}
+
 export interface TurnDisplayHandle {
   readonly messageId: string;
   readonly token: RequestToken;
   readonly runner: UnifiedStreamRunner;
-  finish(options?: { usage?: TokenUsage; aborted?: boolean; error?: string }): Promise<ChatMessageSnapshot>;
+  finish(options?: FinishTurnOptions): Promise<ChatMessageSnapshot>;
 }
 
 /**
@@ -377,8 +356,8 @@ export function beginTurnDisplay(
   session.pending.streamRunner = runner;
 
   let finalized = false;
-  async function finish(finishOpts?: { usage?: TokenUsage; aborted?: boolean; error?: string }): Promise<ChatMessageSnapshot> {
-    if (finalized) return runner.getLatestSnapshot();
+  async function finish(finishOpts?: FinishTurnOptions): Promise<ChatMessageSnapshot> {
+    if (finalized) return runner.done;
     finalized = true;
 
     const normalized = finishOpts?.usage ? normalizeUsage(finishOpts.usage) : undefined;
@@ -401,7 +380,9 @@ export function beginTurnDisplay(
     standalone?.setSnapshot(finalSnapshot);
 
     const finalMarkdown = finalSnapshot.answerMarkdown;
-    if (!finishOpts?.error && !finishOpts?.aborted) {
+    const aborted = finishOpts?.aborted || finalSnapshot.aborted || token.abortController?.signal.aborted;
+    if (!aborted && finishOpts?.error === undefined && finalSnapshot.error === undefined) {
+      finishOpts?.beforeCommit?.(finalSnapshot);
       if (session.pending.shouldCopyResponse && finalMarkdown) {
         try {
           new ztoolkit.Clipboard().addText(finalMarkdown, 'text/plain').copy();
@@ -419,7 +400,7 @@ export function beginTurnDisplay(
       if (typeof addon !== 'undefined') {
         addon.chatManager?.recordCompletedTurn?.(session, finalMarkdown, false);
       }
-    } else if (finishOpts?.aborted && typeof addon !== 'undefined') {
+    } else if (typeof addon !== 'undefined') {
       addon.chatManager?.recordCompletedTurn?.(session, finalMarkdown, true);
     }
 
@@ -452,6 +433,7 @@ export function requestAskUser(
   if (!runner || runner.chunks.closed) {
     return Promise.resolve([]);
   }
+  if (effectiveSignal?.aborted) return Promise.reject(new DOMException('Cancelled', 'AbortError'));
   const askPartId = `ask-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   const { requestId, promise } = sharedAskUserRegistry.register({
     sessionId: session.id,

@@ -1,5 +1,7 @@
 import { assert } from 'chai';
-import { Session } from '../../src/modules/chatManager';
+import { commitTurnHistory } from '../../src/modules/turnHistory';
+import { chatStreamStore } from '../../src/modules/chatStreamStore';
+import { ChatManager, Session } from '../../src/modules/chatManager';
 import { renderPersistedTranscript } from '../../src/ui/hosts/chat/chatUI';
 import { ChatHistoryStore, type PersistedTurn } from '../../src/modules/chatHistoryStore';
 
@@ -23,6 +25,7 @@ describe('History transcript rendering in real Zotero', function () {
   });
 
   afterEach(function () {
+    chatStreamStore.deleteSession(session.id);
     container.remove();
   });
 
@@ -86,7 +89,7 @@ describe('History transcript rendering in real Zotero', function () {
     assert.lengthOf(container.children, 0);
   });
 
-  it('restores one copy per turn after writing and reading the actual history file', async function () {
+  it('restores a transcript-only file, continues it and reloads each turn exactly once', async function () {
     const store = new ChatHistoryStore();
     await store.initialize();
     const id = `history-roundtrip-${Date.now()}`;
@@ -103,13 +106,32 @@ describe('History transcript rendering in real Zotero', function () {
         contextMessages: [],
       });
       await store.flush();
-      const restored = new ChatHistoryStore();
-      await restored.initialize();
-      session.conversationId = id;
-      session.persistedTurns = restored.get(id)!.turns;
+      const manager = new ChatManager('history-roundtrip-tab');
+      await manager.initializeHistory();
+      manager.sessionsMap.set(session.id, session);
+      assert.isTrue(manager.activateConversation(session, id));
+      const prior = ['Question first', 'Answer first', 'Question second', 'Answer second'];
+      assert.deepEqual(
+        session.conversationHistory.map((message) => message.content),
+        prior
+      );
       await Promise.all([renderPersistedTranscript(session, container), renderPersistedTranscript(session, container, true)]);
       assert.deepEqual(answers(), ['Answer first', 'Answer second']);
-      assert.lengthOf(restored.get(id)!.turns, 2);
+      session.pending = { userMessage: { role: 'user', content: 'Follow-up' }, displayUserText: 'Follow-up' };
+      assert.isTrue(commitTurnHistory(session, { token: session.ensureRequestToken(), assistantText: 'Continued' }));
+      manager.recordCompletedTurn(session, 'Continued');
+      await manager.flushHistory();
+      const restored = new ChatHistoryStore();
+      await restored.initialize();
+      const saved = restored.get(id)!;
+      assert.deepEqual(
+        saved.turns.map((turn) => turn.assistantMarkdown),
+        ['Answer first', 'Answer second', 'Continued']
+      );
+      assert.deepEqual(
+        saved.contextMessages.map((message) => message.content),
+        [...prior, 'Follow-up', 'Continued']
+      );
     } finally {
       store.delete(id);
       await store.flush();
