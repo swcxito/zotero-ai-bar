@@ -275,6 +275,14 @@ describe('Svelte chat views in isolated Zotero', function () {
         },
       });
       assert.include(host.querySelector(row + ' small')!.textContent, 'preview');
+      const rowRect = host.querySelector(row)!.getBoundingClientRect();
+      const openRect = host.querySelector(row + ' .open')!.getBoundingClientRect();
+      const titleRect = host.querySelector(row + ' .open span')!.getBoundingClientRect();
+      const metaRect = host.querySelector(row + ' small')!.getBoundingClientRect();
+      assert.isAtLeast(titleRect.top - rowRect.top, 6, 'history row keeps top padding above the title');
+      assert.isAtLeast(rowRect.bottom - metaRect.bottom, 6, 'history row keeps bottom padding below the preview line');
+      assert.isAtLeast(metaRect.top - titleRect.bottom, 1.5, 'history row separates the title and metadata lines');
+      assert.isAtLeast(openRect.height, titleRect.height + metaRect.height + 1.5, 'history button is not clipped by Zotero button max-height');
       const before = host.querySelector(row);
       await click(row + ' .star');
       assert.strictEqual(host.querySelector(row), before);

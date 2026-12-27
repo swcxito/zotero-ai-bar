@@ -201,7 +201,8 @@
     white-space: nowrap;
   }
   .list {
-    gap: 6px;
+    gap: 5px;
+    padding-bottom: 4px;
     overflow-y: auto;
   }
   .empty {
@@ -215,8 +216,12 @@
     justify-content: center;
     border: 0;
     border-radius: var(--za-small-radius, 7px);
+    height: auto;
+    min-height: 0;
+    max-height: none;
     padding: 5px 9px;
     margin: 0;
+    font: inherit;
     cursor: pointer;
     color: var(--za-text, currentColor);
     background: transparent;
@@ -228,11 +233,11 @@
     cursor: default;
   }
   .toolbar button:hover:not(:disabled) {
-    background: var(--za-soft, rgba(127, 127, 127, 0.14));
+    background-color: var(--za-soft, rgba(127, 127, 127, 0.14));
     color: var(--za-accent-soft-ink, currentColor);
   }
   .toolbar button[aria-pressed='true'] {
-    background: var(--za-accent-soft, rgba(127, 127, 127, 0.18));
+    background-color: var(--za-accent-soft, rgba(127, 127, 127, 0.18));
     color: var(--za-accent-soft-ink, currentColor);
   }
   .row[data-current='true'] {
@@ -255,11 +260,12 @@
     display: grid;
     grid-template-columns: 28px minmax(0, 1fr) 28px var(--confirm-width);
     align-items: center;
+    flex: none;
     min-width: 0;
     width: 100%;
     box-sizing: border-box;
-    gap: 3px;
-    padding: 7px 5px;
+    gap: 4px;
+    padding: 6px 6px;
     border: 1px solid var(--za-line, #d9dfe3);
     border-radius: var(--za-small-radius, 9px);
   }
@@ -285,15 +291,18 @@
   }
   .open span {
     font-weight: 600;
+    line-height: 1.3;
   }
   small {
     font-size: 11px;
+    line-height: 1.25;
     color: var(--za-muted, currentColor);
     margin-top: 2px;
   }
   input {
     width: 100%;
     min-width: 0;
+    max-height: none;
     box-sizing: border-box;
     border: 1px solid var(--za-control-line, #d9dfe3);
     border-radius: var(--za-small-radius, 5px);
