@@ -145,6 +145,8 @@ export function isSingleWordSelection(text: string): boolean {
 
   if (CJK_WORD_RE.test(value)) {
     const segmentCount = countWordSegments(value, /\p{Script=Hiragana}|\p{Script=Katakana}/u.test(value) ? 'ja' : 'zh');
+    // Gecko 115 lacks Intl.Segmenter. Allow compact katakana loanwords without accepting mixed-script sentences.
+    if (segmentCount === 0 && /^\p{Script=Katakana}[\p{Script=Katakana}ー]{0,11}$/u.test(value)) return true;
     return segmentCount === 1 || Array.from(value).length <= 4;
   }
 

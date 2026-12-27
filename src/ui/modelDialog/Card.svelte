@@ -5,6 +5,7 @@
   import ModelList from './ModelList.svelte';
   import IconButton from '../shared/IconButton.svelte';
   import Icon from '../shared/Icon.svelte';
+  import { syncInert } from '../shared/syncInert';
   import type { DialogProps, ProviderDraft, Subscription, ModelRow } from './contract';
   let {
     card,
@@ -108,7 +109,7 @@
   </div>
   <div
     class={'grid transition-all duration-300 ease-in-out ' + (card.collapsed ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100')}
-    inert={card.collapsed}
+    use:syncInert={card.collapsed}
   >
     <div class="overflow-hidden">
       {#if 'key' in card}

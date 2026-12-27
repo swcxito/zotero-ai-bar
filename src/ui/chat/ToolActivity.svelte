@@ -1,5 +1,6 @@
 <script lang="ts">
   import { flushSync, onMount, type Snippet } from 'svelte';
+  import { syncInert } from '../shared/syncInert';
   const {
     target,
     title,
@@ -62,7 +63,7 @@
     class="chat-tool-activity-toggle cursor-pointer select-none text-left text-xs font-medium text-skin-muted">{title}</button
   >
   <span class="chat-tool-activity-status ml-2 text-xs text-skin-faint" role="status" data-zaibar-copy-ignore="">{status}</span>
-  <div class="chat-tool-activity-panel" inert={!expanded}>
+  <div class="chat-tool-activity-panel" use:syncInert={!expanded}>
     <div bind:this={body} class="chat-tool-activity-content">
       {#if children}{@render children()}{/if}
     </div>

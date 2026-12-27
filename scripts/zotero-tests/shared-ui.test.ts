@@ -253,7 +253,8 @@ describe('shared UI behavior in isolated Zotero', function () {
       assert.isNull(doc.querySelector('.zaibar-modal-dialog'));
       assert.deepEqual(opened[0], [913, { pageIndex: 2 }, { allowDuplicate: false }]);
 
-      const rightClick = new doc.defaultView!.MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 });
+      // Zotero 7 on macOS retargets a button-up contextmenu as a keyboard shortcut.
+      const rightClick = new doc.defaultView!.MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, buttons: 2 });
       pill.dispatchEvent(rightClick);
       const dialog = await waitForDialog();
       const options = dialog.querySelectorAll<HTMLButtonElement>('.zaibar-modal-option');

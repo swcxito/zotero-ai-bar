@@ -15,6 +15,7 @@ describe('translation routing', function () {
       }
       assert.isFalse(isSingleWordSelection('今天天气很好'));
       assert.isFalse(isSingleWordSelection('今日は晴れです'));
+      assert.isFalse(isSingleWordSelection('コンピューターを使う'));
     });
 
     it('uses dictionary segmentation for scripts that do not require spaces', function () {

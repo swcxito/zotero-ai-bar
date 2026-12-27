@@ -112,7 +112,7 @@ describe('Svelte preferences custom widgets in isolated Zotero', function () {
       assert.notInclude(keysLabel, 'zaibar-pref-sync-');
 
       const syncGroupbox = doc.getElementById('zaibar-sync-groupbox')!;
-      assert.isNull(syncGroupbox.getAttribute('data-zaibar-skin'));
+      assert.isFalse(syncGroupbox.hasAttribute('data-zaibar-skin'));
       assert.equal(computed(syncGroupbox).getPropertyValue('--za-neu-inset').trim(), '');
 
       // Verify migrated widgets follow Zotero's native preferences theme tokens and control styles

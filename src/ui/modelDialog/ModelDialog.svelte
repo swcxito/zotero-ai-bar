@@ -4,6 +4,7 @@
   import Card from './Card.svelte';
   import Picker from './Picker.svelte';
   import Icon from '../shared/Icon.svelte';
+  import { syncInert } from '../shared/syncInert';
   import type { Choice, DialogProps, ModelRow, ProviderDraft, Subscription, SubscriptionState } from './contract';
 
   const bridge: DialogProps = $props();
@@ -89,7 +90,7 @@
   }
 </script>
 
-<div class="mx-auto min-h-screen max-w-7xl px-8 py-8" inert={!!picker}>
+<div class="mx-auto min-h-screen max-w-7xl px-8 py-8" use:syncInert={!!picker}>
   <header id="provider-head" class="mb-10 flex flex-wrap items-center justify-between gap-3">
     <h2 class="font-skin-title text-xl font-semibold text-skin-base">{t('model-dialog-title')}</h2>
     <div id="add-provider-container" class="flex flex-wrap items-center gap-3">
