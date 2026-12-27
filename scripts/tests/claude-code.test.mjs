@@ -1110,6 +1110,24 @@ test('re-reads the model list only when the CLI version changes', async () => {
   globalThis.__claudeSettingsFixture.list = list;
   await settings.refreshClaudeCodeModels('/bin/claude', '2.1.168', true);
   assert.equal(listCalls, 3);
+  // Aborting an open refresh detaches it immediately without saving stale models or blocking a follow-up refresh.
+  const abortController = new AbortController();
+  let releaseStalled;
+  globalThis.__claudeSettingsFixture.list = (_cmd, signal) =>
+    new Promise((resolve, reject) => {
+      listCalls++;
+      releaseStalled = () => resolve(claudeCodeModels(cliModels));
+      signal?.addEventListener('abort', () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' })), { once: true });
+    });
+  const pendingRefresh = settings.refreshClaudeCodeModels('/bin/claude', '2.1.999', true, abortController.signal);
+  abortController.abort();
+  await assert.rejects(pendingRefresh, { name: 'AbortError' });
+  releaseStalled?.();
+  assert.equal(prefs['claudeCode.modelsVersion'], '2.1.168');
+  globalThis.__claudeSettingsFixture.list = list;
+  await settings.refreshClaudeCodeModels('/bin/claude', '2.1.352', true);
+  assert.equal(listCalls, 5);
+  assert.equal(prefs['claudeCode.modelsVersion'], '2.1.352');
   assert.equal(settings.claudeCodeHeadDetails(false).message, 'subscription-claude-not-logged-in');
   prefs['claudeCode.modelsVersion'] = '2.1.352 (Claude Code)';
   assert.equal(settings.claudeCodeHeadDetails(true).runtime, 'claude-code 2.1.352');

@@ -27,6 +27,7 @@
   data-subscription={'key' in card ? card.providerId : undefined}
   data-provider-id={card.providerId}
   data-collapsed={String(card.collapsed)}
+  data-refreshing={'key' in card ? String(!!card.refreshing) : undefined}
   hidden={'key' in card && !card.visible}
 >
   <div class="flex items-center justify-between gap-4 border-b border-skin-line bg-skin-raised p-4 transition-all duration-300">
@@ -145,5 +146,18 @@
   .url-input,
   .custom-name-input {
     max-width: 100%;
+  }
+  .provider-card[data-refreshing='true'] :global([id$='-refresh-models'] > span:first-child) {
+    animation: zaibar-refresh-spin 1s linear infinite;
+  }
+  @keyframes zaibar-refresh-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .provider-card[data-refreshing='true'] :global([id$='-refresh-models'] > span:first-child) {
+      animation: none;
+    }
   }
 </style>

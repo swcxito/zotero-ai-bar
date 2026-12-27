@@ -1,8 +1,8 @@
-import type { AccountDetails, SubscriptionState } from '../../ui/modelDialog/contract';
+import type { AccountDetails, ModelRow } from '../../ui/modelDialog/contract';
+import type { SubscriptionDialogAdapter } from '../../runtime/subscriptionDialogController';
 import { saveV2Config, type AddedModel } from '../../utils/providers';
 import { getPref, setPref } from '../../utils/prefs';
 import { getString } from '../../utils/locale';
-import { createSubscriptionRuntimeSettings } from '../../runtime/subscriptionRuntimeSettings';
 import { maskAccountEmail } from '../../utils/maskAccountEmail';
 import { AGY_PROVIDER_ID, agyModelFamily, redactAgyError, type AgyModel } from './protocol';
 import { checkAgy, stopAgy } from './runtime';
@@ -69,21 +69,30 @@ let refreshing: Promise<void> | undefined;
  * Re-reads the model list when the Antigravity CLI version changes (or when forced
  * from the model dialog). A failed read keeps the existing list and retries next time.
  */
-export function refreshAgyModels(version: string, force = false): Promise<void> {
+export function refreshAgyModels(version: string, force = false, signal?: AbortSignal): Promise<void> {
   if (!addon.data.userProviderConfigV2?.addedProviders[AGY_PROVIDER_ID]) return Promise.resolve();
   if (!force && getPref('agy.modelsVersion') === version) return Promise.resolve();
-  refreshing ??= (async () => {
-    try {
-      const info = await checkAgy();
-      if (!addon.data.userProviderConfigV2?.addedProviders[AGY_PROVIDER_ID]) return;
-      lastAgyInfo = { version: info.version, plan: info.plan, email: info.email };
-      await publishAgyModels(info.models, info.contextWindow, info.contextModelId);
-      setPref('agy.modelsVersion', info.version);
-    } finally {
-      refreshing = undefined;
-    }
-  })();
-  return refreshing;
+  if (signal?.aborted) return Promise.reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+  if (refreshing) return refreshing;
+  const task = (async () => {
+    const info = await checkAgy(undefined, signal);
+    if (signal?.aborted || !addon.data.userProviderConfigV2?.addedProviders[AGY_PROVIDER_ID]) return;
+    lastAgyInfo = { version: info.version, plan: info.plan, email: info.email };
+    await publishAgyModels(info.models, info.contextWindow, info.contextModelId);
+    if (signal?.aborted) return;
+    setPref('agy.modelsVersion', info.version);
+  })().finally(() => {
+    if (refreshing === task) refreshing = undefined;
+  });
+  refreshing = task;
+  signal?.addEventListener(
+    'abort',
+    () => {
+      if (refreshing === task) refreshing = undefined;
+    },
+    { once: true }
+  );
+  return task;
 }
 
 export async function disconnectAgy(): Promise<void> {
@@ -112,76 +121,32 @@ export function agyHeadDetails(connected: boolean): AccountDetails {
   };
 }
 
-export function createAgySettings(win: Window, hide: () => void, update: (patch: Partial<SubscriptionState>) => void) {
-  const connected = () => !!addon.data.userProviderConfigV2?.addedProviders[AGY_PROVIDER_ID];
-  let operation: AbortController | undefined;
-
-  const settings = createSubscriptionRuntimeSettings(win, {
-    path: getPref('agy.runtimePath') || '',
+export function createAgyDialogAdapter(iconUrl: string, buildModels: () => ModelRow[]): SubscriptionDialogAdapter {
+  const isPersisted = () => !!addon.data.userProviderConfigV2?.addedProviders[AGY_PROVIDER_ID];
+  return {
+    key: 'agy',
+    providerId: AGY_PROVIDER_ID,
+    name: getString('subscription-agy-card-title'),
+    iconUrl,
+    initialPath: getPref('agy.runtimePath') || '',
     description: getString('subscription-agy-description'),
     helpUrl: AGY_HELP_URL,
-    checkLogin: (path) => void checkAndPublish(path),
-    disconnectOrCancel: () => {
-      if (connected()) {
-        void run(async () => {
-          await disconnectAgy();
-          update({ panelOpen: false });
-          update({ status: '' });
-          hide();
-        });
-        return;
-      }
-      operation?.abort();
-      update({ panelOpen: false });
-      update({ status: '' });
-      hide();
-    },
-  });
-
-  function syncUi(busy: boolean) {
-    if (win.closed) return;
-    const isConnected = connected();
-    update({ connected: isConnected, busy, details: agyHeadDetails(isConnected) });
-  }
-
-  async function checkAndPublish(path: string) {
-    await run(async (signal) => {
+    isPersisted,
+    isConnected: isPersisted,
+    isVisible: (_initialChecking, setupVisible) => isPersisted() || setupVisible,
+    headDetails: (connected) => agyHeadDetails(connected),
+    models: (connected) => (connected ? buildModels() : []),
+    formatError: (error) => redactAgyError(String((error as Error).message || error)),
+    refreshOnOpen: (signal) => refreshAgyModels(getPref('agy.modelsVersion') || '', true, signal),
+    async checkLogin(path, signal) {
       setPref('agy.runtimePath', path);
       const info = await checkAgy(undefined, signal);
       signal.throwIfAborted();
-      if (win.closed) return;
       lastAgyInfo = { version: info.version, plan: info.plan, email: info.email };
       await publishAgyModels(info.models, info.contextWindow, info.contextModelId);
       setPref('agy.modelsVersion', info.version);
-      update({ status: `agy ${info.version} · ${info.plan}` });
-      update({ panelOpen: false });
-    });
-  }
-
-  async function run(action: (signal: AbortSignal) => Promise<void>) {
-    if (operation) return;
-    operation = new AbortController();
-    const { signal } = operation;
-    update({ status: '' });
-    syncUi(true);
-    try {
-      await action(signal);
-    } catch (error) {
-      if (!signal.aborted && !win.closed) {
-        update({ status: redactAgyError(String((error as Error).message || error)) });
-        update({ panelOpen: true });
-      }
-    } finally {
-      operation = undefined;
-      syncUi(false);
-    }
-  }
-
-  syncUi(false);
-  if (connected()) {
-    void refreshAgyModels(getPref('agy.modelsVersion') || '', true)
-      .then(() => syncUi(!!operation))
-      .catch(() => undefined);
-  }
-  return settings;
+      return { status: `agy ${info.version} · ${info.plan}`, panelOpen: false };
+    },
+    disconnect: disconnectAgy,
+  };
 }

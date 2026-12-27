@@ -20,7 +20,11 @@ import { config } from '../../../package.json';
 import { registerChatSkinRoot } from '../../utils/chatSkin';
 import { getString } from '../../utils/locale';
 import { getPref } from '../../utils/prefs';
-import { createSubscriptionRuntimeSettings } from '../../runtime/subscriptionRuntimeSettings';
+import {
+  createSubscriptionDialogController,
+  type SubscriptionDialogAdapter,
+  type SubscriptionDialogController,
+} from '../../runtime/subscriptionDialogController';
 import {
   getModelsDevLogoUrl,
   resolveProviderIcon,
@@ -37,9 +41,9 @@ import { CODEX_PROVIDER_ID } from '../../modules/codex/policy';
 import { publishModels, disconnectCodex, codexSettingsListeners } from '../../modules/codex/settings';
 import { codexRuntime } from '../../modules/codex/runtime';
 import { appsPanelData } from '../../modules/codex/appsPanel';
-import { createClaudeCodeSettings, claudeCodeHeadDetails } from '../../modules/claudeCode/settings';
+import { createClaudeCodeDialogAdapter } from '../../modules/claudeCode/settings';
 import { CLAUDE_CODE_PROVIDER_ID } from '../../modules/claudeCode/protocol';
-import { createAgySettings, agyHeadDetails } from '../../modules/agy/settings';
+import { createAgyDialogAdapter } from '../../modules/agy/settings';
 import { AGY_PROVIDER_ID } from '../../modules/agy/protocol';
 import { windowServices } from '../../runtime/windowServices';
 import { getBrowserUI } from '../../runtime/uiRuntime';
@@ -47,7 +51,7 @@ import { maskAccountEmail } from '../../utils/maskAccountEmail';
 import { isWindowAlive } from '../../utils/window';
 import { ModelDialogLifecycle, type ManagedModelDialog } from '../../utils/modelDialogLifecycle';
 import type { SubscriptionConnectKey } from '../../utils/subscriptionConnectState';
-import type { DialogProps, DialogView, ProviderDraft, Subscription, RuntimeSettings, AccountDetails } from '../modelDialog/contract';
+import type { DialogProps, DialogView, ProviderDraft, Subscription } from '../modelDialog/contract';
 import type { UserProviderConfigV2, CommonProviders, AddedProvider, AddedModel } from '../../utils/providers';
 
 const subscriptionIds: readonly string[] = [CODEX_PROVIDER_ID, CLAUDE_CODE_PROVIDER_ID, AGY_PROVIDER_ID];
@@ -101,11 +105,11 @@ export async function openDialog(onDialogClosed: () => void = () => {}) {
 
 class ModelDialog implements ManagedModelDialog<Window> {
   private readonly doc: Document;
+  private readonly dialogAbort = new AbortController();
+  private readonly subscriptions = new Map<SubscriptionConnectKey, SubscriptionDialogController>();
   private view?: DialogView;
   private saved = false;
   private discarded = false;
-  private codexOperation?: AbortController;
-  private showCodexSetup = false;
 
   constructor(readonly window: Window) {
     this.doc = window.document;
@@ -184,8 +188,7 @@ class ModelDialog implements ManagedModelDialog<Window> {
       },
       connect: (key) => {
         if (key === 'codex') {
-          this.showCodexSetup = true;
-          void this.runCodexConnection((signal) => codexRuntime.connectAccount(signal));
+          this.subscriptions.get('codex')?.connect();
         } else this.doc.getElementById(key + '-check-login')?.click();
       },
       enableModel: (providerId, id, enabled) => {
@@ -198,16 +201,15 @@ class ModelDialog implements ManagedModelDialog<Window> {
       },
     };
     this.view = mount(props);
-    this.renderCodexCard();
-    codexSettingsListeners.add(this.refreshCodex);
-    codexRuntime.listeners.add(this.refreshCodex);
-    if (v2.addedProviders[CODEX_PROVIDER_ID]) void this.runCodexConnection(() => codexRuntime.connect(), false);
+    for (const controller of this.subscriptions.values()) {
+      controller.attach(this.dialogAbort.signal);
+    }
   }
 
   private readonly unload = () => {
     modelDialogLifecycle.unregister(this);
-    codexSettingsListeners.delete(this.refreshCodex);
-    codexRuntime.listeners.delete(this.refreshCodex);
+    this.dialogAbort.abort();
+    for (const controller of this.subscriptions.values()) controller.dispose();
     // Capture the draft before unmount. Only the file write may outlive this window.
     const saving = modelDialogLifecycle.canSaveOnUnload(this, isAddonAlive()) ? this.saveSettings() : Promise.resolve();
     this.discarded = true;
@@ -222,157 +224,105 @@ class ModelDialog implements ManagedModelDialog<Window> {
       .catch((error) => Zotero.logError(error));
   };
 
-  private readonly refreshCodex = () => {
-    this.renderCodexCard();
-    this.view?.updateSubscription('codex', { status: [codexRuntime.status, ...codexRuntime.diagnostics].join('\n') });
-    void publishModels().catch(() => undefined);
-  };
-
-  private createSubscriptions(): Subscription[] {
-    const providers = addon.data.userProviderConfigV2!.addedProviders;
-    const make = (
-      key: SubscriptionConnectKey,
-      providerId: string,
-      name: string,
-      details: AccountDetails,
-      settings: RuntimeSettings,
-      refresh: (path: string) => void
-    ): Subscription => ({
-      key,
-      providerId,
-      name,
-      details,
-      settings,
-      status: key === 'codex' ? [codexRuntime.status, ...codexRuntime.diagnostics].join('\n') : '',
-      panelOpen: false,
-      refresh,
-      iconUrl: resolveProviderIcon(providerId),
-      visible: !!providers[providerId],
-      connected: !!providers[providerId],
-      collapsed: true,
-      busy: false,
-      pending: false,
-      models: buildModelRows(addon.data.userProviderConfigV2!, providerId),
-    });
-    const external = (key: 'claude-code' | 'agy', providerId: string, name: string) => {
-      const details = key === 'agy' ? agyHeadDetails : claudeCodeHeadDetails;
-      const create = key === 'agy' ? createAgySettings : createClaudeCodeSettings;
-      const settings = create(
-        this.window,
-        () => {
-          this.view?.updateSubscription(key, { visible: false });
-          this.doc.getElementById('connect-' + key + '-button')?.focus();
-        },
-        (state) =>
-          this.view?.updateSubscription(key, {
-            ...state,
-            ...(state.connected === undefined ? {} : { models: state.connected ? buildModelRows(addon.data.userProviderConfigV2!, providerId) : [] }),
-          })
-      );
-      return make(key, providerId, name, details(!!providers[providerId]), settings, settings.checkLogin);
-    };
-    return [
-      make(
-        'codex',
-        CODEX_PROVIDER_ID,
-        getString('codex-card-title'),
-        this.codexHeadDetails(codexRuntime.accountKey),
-        this.createCodexConnectionPanel(),
-        () => void this.runCodexConnection(() => codexRuntime.refreshAccount())
-      ),
-      external('claude-code', CLAUDE_CODE_PROVIDER_ID, 'Claude Code'),
-      external('agy', AGY_PROVIDER_ID, getString('subscription-agy-card-title')),
-    ];
-  }
-
-  private renderCodexCard() {
-    if (!this.view || this.discarded) return;
-    const account = codexRuntime.accountKey;
-    const busy = !!this.codexOperation || codexRuntime.loginPending;
-    this.view.updateSubscription('codex', {
-      details: this.codexHeadDetails(account),
-      apps: account ? appsPanelData(account) : undefined,
-      visible: !!account || this.showCodexSetup,
-      connected: !!account,
-      busy,
-      pending: codexRuntime.loginPending,
-      models: account ? buildModelRows(addon.data.userProviderConfigV2!, CODEX_PROVIDER_ID) : [],
-    });
-  }
-
-  private createCodexConnectionPanel(): RuntimeSettings {
-    return createSubscriptionRuntimeSettings(this.window, {
-      path: getPref('codex.runtimePath') || '',
+  private createCodexDialogAdapter(): SubscriptionDialogAdapter {
+    const isPersisted = () => !!addon.data.userProviderConfigV2?.addedProviders[CODEX_PROVIDER_ID];
+    let cachedWhileUnverified = isPersisted() && !codexRuntime.accountKey;
+    return {
+      key: 'codex',
+      providerId: CODEX_PROVIDER_ID,
+      name: getString('codex-card-title'),
+      iconUrl: resolveProviderIcon(CODEX_PROVIDER_ID),
+      initialPath: getPref('codex.runtimePath') || '',
       description: getString('subscription-codex-description'),
       help: 'codex-integration',
-      checkLogin: (path) =>
-        void this.runCodexConnection(async (signal) => {
-          if (path !== getPref('codex.runtimePath')) await codexRuntime.selectPath(path);
-          await codexRuntime.connectAccount(signal);
-        }),
-      install: () =>
-        void this.runCodexConnection(async (signal) => {
-          await codexRuntime.installCli(signal);
-          this.view?.updateSubscription('codex', { status: getString('subscription-cli-installed') });
-        }),
-      disconnectOrCancel: () => {
-        if (codexRuntime.accountKey) {
-          void this.runCodexConnection(async () => {
-            await disconnectCodex();
-            this.showCodexSetup = false;
-            this.view?.updateSubscription('codex', { panelOpen: false });
-          });
-          return;
+      isPersisted,
+      isConnected: (initialChecking) => !!codexRuntime.accountKey || ((initialChecking || cachedWhileUnverified) && isPersisted()),
+      isVisible: (_initialChecking, setupVisible) => !!codexRuntime.accountKey || setupVisible || isPersisted(),
+      isPending: () => codexRuntime.loginPending,
+      headDetails: (connected) => {
+        const account = codexRuntime.accountKey;
+        if (account) {
+          return {
+            email: maskAccountEmail(account),
+            plan: codexRuntime.account?.planType || 'unknown',
+            runtime: codexRuntime.info?.version || 'Codex',
+          };
         }
-        this.showCodexSetup = false;
-        this.view?.updateSubscription('codex', { panelOpen: false });
-        this.codexOperation?.abort();
-        this.renderCodexCard();
+        if (connected) return { runtime: codexRuntime.info?.version || 'Codex' };
+        return { message: getString('codex-status-not-logged-in') };
       },
+      apps: () => (codexRuntime.accountKey ? appsPanelData(codexRuntime.accountKey) : undefined),
+      models: (connected) => (connected ? buildModelRows(addon.data.userProviderConfigV2!, CODEX_PROVIDER_ID) : []),
+      initialStatus: () => [codexRuntime.status, ...codexRuntime.diagnostics].join('\n'),
+      formatError: (error) => (error as Error).message || String(error),
+      async refreshOnOpen(signal) {
+        await codexRuntime.connect();
+        if (signal.aborted) return;
+        cachedWhileUnverified = false;
+        if (codexRuntime.accountKey) await publishModels();
+      },
+      async connect(signal) {
+        cachedWhileUnverified = false;
+        await codexRuntime.connectAccount(signal);
+        if (!signal.aborted) await publishModels();
+      },
+      async checkLogin(path, signal) {
+        cachedWhileUnverified = false;
+        if (path !== getPref('codex.runtimePath')) await codexRuntime.selectPath(path);
+        await codexRuntime.connectAccount(signal);
+        if (!signal.aborted) await publishModels();
+      },
+      async refreshModels(_path, signal) {
+        cachedWhileUnverified = false;
+        await codexRuntime.refreshAccount();
+        if (!signal.aborted) await publishModels();
+      },
+      async install(signal) {
+        await codexRuntime.installCli(signal);
+        return getString('subscription-cli-installed');
+      },
+      async disconnect() {
+        cachedWhileUnverified = false;
+        await disconnectCodex();
+      },
+      onCancelUserAction: () => codexRuntime.stop(),
+      subscribe(onChange) {
+        const handler = () => {
+          onChange([codexRuntime.status, ...codexRuntime.diagnostics].join('\n'));
+          void publishModels().catch(() => undefined);
+        };
+        codexSettingsListeners.add(handler);
+        codexRuntime.listeners.add(handler);
+        return () => {
+          codexSettingsListeners.delete(handler);
+          codexRuntime.listeners.delete(handler);
+        };
+      },
+    };
+  }
+
+  private createSubscriptions(): Subscription[] {
+    const buttonSlug: Record<SubscriptionConnectKey, string> = {
+      codex: 'chatgpt',
+      'claude-code': 'claude-code',
+      agy: 'agy',
+    };
+    const adapters: SubscriptionDialogAdapter[] = [
+      this.createCodexDialogAdapter(),
+      createClaudeCodeDialogAdapter(resolveProviderIcon(CLAUDE_CODE_PROVIDER_ID), () =>
+        buildModelRows(addon.data.userProviderConfigV2!, CLAUDE_CODE_PROVIDER_ID)
+      ),
+      createAgyDialogAdapter(resolveProviderIcon(AGY_PROVIDER_ID), () => buildModelRows(addon.data.userProviderConfigV2!, AGY_PROVIDER_ID)),
+    ];
+    this.subscriptions.clear();
+    return adapters.map((adapter) => {
+      const controller = createSubscriptionDialogController(this.window, adapter, {
+        update: (patch) => this.view?.updateSubscription(adapter.key, patch),
+        onHide: () => this.doc.getElementById('connect-' + buttonSlug[adapter.key] + '-button')?.focus(),
+      });
+      this.subscriptions.set(adapter.key, controller);
+      return controller.initial();
     });
-  }
-
-  private async runCodexConnection(operation: (signal: AbortSignal) => Promise<unknown>, revealOnError = true) {
-    if (this.codexOperation) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    this.codexOperation = controller;
-    let stopping: Promise<void> | undefined;
-    signal.addEventListener(
-      'abort',
-      () => {
-        stopping = codexRuntime.stop();
-      },
-      { once: true }
-    );
-    this.renderCodexCard();
-    let failed = false;
-    try {
-      await operation(signal);
-      if (!signal.aborted) await publishModels();
-    } catch (error) {
-      if (!signal.aborted && !this.discarded) {
-        failed = true;
-        this.view?.updateSubscription('codex', { status: (error as Error).message });
-      }
-    } finally {
-      await stopping;
-      this.codexOperation = undefined;
-      this.renderCodexCard();
-      if (failed && revealOnError && !this.discarded) {
-        this.view?.updateSubscription('codex', { panelOpen: true, collapsed: false });
-      }
-    }
-  }
-
-  private codexHeadDetails(accountKey?: string): AccountDetails {
-    if (accountKey)
-      return {
-        email: maskAccountEmail(accountKey),
-        plan: codexRuntime.account?.planType || 'unknown',
-        runtime: codexRuntime.info?.version || 'Codex',
-      };
-    return { message: getString('codex-status-not-logged-in') };
   }
 
   private async saveSettings() {

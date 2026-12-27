@@ -362,6 +362,68 @@ describe('Codex in isolated Zotero', function () {
     }
   });
 
+  it('shows cached Codex models immediately during silent open refresh and keeps errors quiet', async function () {
+    const previous = addon.data.userProviderConfigV2;
+    const originalConnect = codexRuntime.connect;
+    const originalAccount = codexRuntime.account;
+    const originalModels = codexRuntime.models;
+    const originalRpc = codexRuntime.rpc;
+    let rejectConnect: ((error: Error) => void) | undefined;
+    let dialog: Window | undefined;
+    try {
+      codexRuntime.account = undefined;
+      codexRuntime.models = [];
+      codexRuntime.rpc = undefined;
+      codexRuntime.connect = () =>
+        new Promise((_resolve, reject) => {
+          rejectConnect = reject;
+        });
+      addon.data.userProviderConfigV2 = {
+        addedProviders: { [CODEX_PROVIDER_ID]: { id: CODEX_PROVIDER_ID, name: 'Codex 订阅', env: [] } },
+        addedModels: [{ providerId: CODEX_PROVIDER_ID, id: 'cached-gpt', name: 'Cached GPT', enabled: true, family: 'gpt' }],
+        env: {},
+        recentUsed: [],
+      } as any;
+      await openDialog();
+      for (let i = 0; i < 50; i++) {
+        await Zotero.Promise.delay(50);
+        for (const win of Services.wm.getEnumerator(null)) {
+          if ((win as Window).document?.getElementById('codex-provider-card')) dialog = win as Window;
+        }
+        if (dialog?.document.querySelector('#codex-provider-card .model-row-name')) break;
+      }
+      assert.isDefined(dialog);
+      const doc = dialog!.document;
+      const card = doc.getElementById('codex-provider-card')!;
+      const connect = doc.querySelector<HTMLButtonElement>('#connect-chatgpt-button')!;
+      const panel = card.querySelector<HTMLDetailsElement>('#codex-connection-panel')!;
+      const status = card.querySelector<HTMLElement>('#codex-connection-status')!;
+      assert.isFalse(card.hidden, 'persisted Codex card renders immediately on open');
+      assert.equal(connect.dataset.connected, 'true', 'persisted Codex stays connected during silent refresh');
+      assert.equal(connect.getAttribute('aria-busy'), 'false', 'silent open refresh does not mark the header pill busy');
+      assert.equal(card.dataset.refreshing, 'true', 'card exposes background refresh state');
+      assert.equal(card.querySelector('.model-row-name')?.textContent, 'Cached GPT');
+      assert.isFalse(panel.open);
+
+      rejectConnect?.(new Error('Background probe failed'));
+      for (let i = 0; i < 50 && card.dataset.refreshing === 'true'; i++) await Zotero.Promise.delay(20);
+      assert.equal(card.dataset.refreshing, 'false');
+      assert.isFalse(card.hidden, 'silent open failure keeps the persisted card visible');
+      assert.equal(connect.dataset.connected, 'true', 'silent open failure keeps cached models usable');
+      assert.equal(card.querySelector('.model-row-name')?.textContent, 'Cached GPT');
+      assert.isFalse(panel.open, 'silent open failure does not auto-expand runtime settings');
+      assert.include(status.textContent!, 'Background probe failed');
+    } finally {
+      dialog?.close();
+      await Zotero.Promise.delay(100);
+      codexRuntime.connect = originalConnect;
+      codexRuntime.account = originalAccount;
+      codexRuntime.models = originalModels;
+      codexRuntime.rpc = originalRpc;
+      addon.data.userProviderConfigV2 = previous;
+    }
+  });
+
   it('waits for browser authorization and handles success, failure, cancellation and timeout', async function () {
     const originalConnect = codexRuntime.connect;
     const originalLaunch = Zotero.launchURL;

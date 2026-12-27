@@ -25,6 +25,7 @@ export interface SubscriptionState extends SubscriptionConnectStatus {
   panelOpen: boolean;
   visible: boolean;
   collapsed: boolean;
+  refreshing?: boolean;
   pending: boolean;
   models: ModelRow[];
 }

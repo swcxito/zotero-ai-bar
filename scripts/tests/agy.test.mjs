@@ -1049,6 +1049,21 @@ test('enabling, refreshing and removing Antigravity preserves other providers an
   assert.equal(prefs['agy.modelsVersion'], '1.5.19');
   await settings.refreshAgyModels('1.5.19');
   assert.equal(checkCalls, 1);
+  // Aborting a forced refresh detaches immediately without writing config or blocking a follow-up refresh.
+  const originalCheck = globalThis.__agySettingsFixture.check;
+  const abortController = new AbortController();
+  globalThis.__agySettingsFixture.check = (_manual, signal) =>
+    new Promise((_resolve, reject) => {
+      checkCalls++;
+      signal?.addEventListener('abort', () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' })), { once: true });
+    });
+  const aborted = settings.refreshAgyModels('1.5.20', true, abortController.signal);
+  abortController.abort();
+  await assert.rejects(aborted, { name: 'AbortError' });
+  assert.equal(prefs['agy.modelsVersion'], '1.5.19');
+  globalThis.__agySettingsFixture.check = originalCheck;
+  await settings.refreshAgyModels('1.5.19', true);
+  assert.equal(checkCalls, 3);
   const head = settings.agyHeadDetails(true);
   assert.equal(head.email, 'a***@example.com');
   assert.equal(head.plan, 'Google AI Pro');
