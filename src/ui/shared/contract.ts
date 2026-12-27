@@ -1,7 +1,7 @@
 import type { FluentMessageId } from '../../../typings/i10n';
 
 export interface WindowServices {
-  t: (id: FluentMessageId) => string;
+  t: { (id: FluentMessageId): string; (id: FluentMessageId, options: { args: Record<string, unknown> }): string };
 }
 
 export type View<T> = { update: (next: T) => void; destroy: () => void };
@@ -12,6 +12,7 @@ export interface DropdownMenuItem {
   label: string;
   selected?: boolean;
   disabled?: boolean;
+  title?: string;
   iconText?: string;
   iconMarkup?: string;
   modelIcon?: string;

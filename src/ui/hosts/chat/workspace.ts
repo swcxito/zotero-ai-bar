@@ -15,6 +15,7 @@ import { createChatHistoryController, workspaceSession, workspaceInputContext } 
 import { GLOBAL_AGENT_SESSION_ID, subscribeChatWorkspace, type ChatWorkspaceHost } from '../../../modules/chatWorkspace';
 import { createChatEmptyBinding, syncChatEmptyState } from './chatEmptyState';
 import { createHeaderState } from './chatHeader';
+import { installChatFindShortcut, closeChatFind } from './chatFind';
 import { createInputAreaSession } from './inputArea';
 import { registerChatMessageList } from './messages';
 
@@ -91,6 +92,13 @@ export function mountChatWorkspace(root: HTMLElement, host: ChatWorkspaceHost, l
 
   const inputHandle = inputSession.attach(workspace.composer()!);
 
+  let searchContainer: HTMLElement | null = null;
+  const disposeFind = installChatFindShortcut(sidebar ? root : doc.documentElement, () => searchContainer);
+  function setSearchContainer(container: HTMLElement | null) {
+    if (searchContainer !== container) closeChatFind(doc);
+    searchContainer = container;
+  }
+
   function select(id: string) {
     const page = workspace.select(id);
     if (!pages.has(id)) {
@@ -105,6 +113,7 @@ export function mountChatWorkspace(root: HTMLElement, host: ChatWorkspaceHost, l
       const releaseEmpty = empty.bind(messageContainer, view.refreshEmpty);
       pages.set(id, page);
       ownChatView(page, () => {
+        if (searchContainer === messageContainer) setSearchContainer(null);
         releaseSelection();
         releaseMessages();
         releaseEmpty();
@@ -119,6 +128,7 @@ export function mountChatWorkspace(root: HTMLElement, host: ChatWorkspaceHost, l
     if (disposed) return;
     workspace.setHeader(headerState.read());
     if (__env__ !== 'production' && preview) {
+      setSearchContainer(null);
       const container = select('__skin-preview__');
       if (!container.firstElementChild) container.appendChild(createSkinPreview(doc));
       history.dispose();
@@ -126,7 +136,7 @@ export function mountChatWorkspace(root: HTMLElement, host: ChatWorkspaceHost, l
       return;
     }
     const session = workspaceSession(host);
-    if (!session) return;
+    if (!session) return setSearchContainer(null);
     const container = select(session.id);
     syncChatEmptyState(session, container);
     void renderPersistedTranscript(session, container);
@@ -138,6 +148,7 @@ export function mountChatWorkspace(root: HTMLElement, host: ChatWorkspaceHost, l
       refresh,
       layout,
     });
+    setSearchContainer(history.visible ? null : container);
     inputHandle.setContext(workspaceInputContext(host, session));
   }
 
@@ -147,6 +158,7 @@ export function mountChatWorkspace(root: HTMLElement, host: ChatWorkspaceHost, l
     refresh,
     dispose() {
       disposed = true;
+      disposeFind();
       unsubscribe();
       unsubscribeHistory();
       history.dispose();

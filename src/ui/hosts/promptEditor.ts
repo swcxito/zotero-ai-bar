@@ -47,6 +47,7 @@ export function onPromptEditorLoad(win: Window) {
         if (saved !== original) {
           setPref('prompt.userPrompts', saved);
           addon.data.userPrompts = JSON.parse(saved);
+          addon.chatManager.notifyHistoryStateChanged();
         }
       } catch (error) {
         Zotero.logError(error as Error);

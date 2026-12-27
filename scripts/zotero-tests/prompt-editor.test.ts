@@ -70,6 +70,7 @@ describe('Svelte prompt editor in isolated Zotero', function () {
       const id = get(first).dataset.promptId;
       assert.isOk(id);
       assert.include(get(first).textContent, '文献摘要');
+      assert.isNull(get(first).querySelector('.prompt-draft-badge'));
       await input(name, 'Cancelled draft');
       await click('#prompt-cancel-btn');
       assert.isTrue(get(body).matches(':disabled'));
@@ -79,6 +80,7 @@ describe('Svelte prompt editor in isolated Zotero', function () {
       await input(name, '   ');
       await click('#prompt-save-btn');
       assert.include(get(second).textContent, getString('pref-prompteditor-untitled'));
+      assert.equal(get(second).querySelector('.prompt-draft-badge')?.textContent, getString('pref-prompteditor-draft'));
       await input(name, '术语翻译');
       await input('#prompt-desc-input', '翻译并解释选中的专业术语');
       await click('#prompt-save-btn');

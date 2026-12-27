@@ -126,7 +126,20 @@ export type ModalDialogProps =
       cancelLabel: string;
       resolve: (index: number | undefined) => void;
     };
+export interface FindProps extends WindowServices {
+  move: (step: number) => void;
+  search: () => void;
+  close: () => void;
+}
 export interface ChatUI {
+  mountFind: (
+    target: HTMLElement,
+    props: FindProps
+  ) => {
+    input: HTMLInputElement;
+    update: (searching: boolean, index: number, count: number) => void;
+    destroy: () => void;
+  };
   workspace: (target: HTMLElement, options: boolean | WorkspaceProps) => WorkspaceView;
   sessionPage: (target: HTMLElement | ShadowRoot, props: SessionPageProps) => SessionPageView;
   dialog: (target: HTMLElement, props: ModalDialogProps) => () => void;
@@ -153,6 +166,8 @@ export interface ChatUI {
 }
 
 export interface ReplyUsage {
+  cachedTokens?: number;
+  cacheWriteTokens?: number;
   promptTokens?: number;
   completionTokens?: number;
   totalTokens?: number;
@@ -192,6 +207,8 @@ export interface MessageProps extends WindowServices {
   text?: string;
   images?: string[];
   reference?: string;
+  locate?: { title: string; highlight: () => () => void; open: () => void };
+  savedUsage?: ReplyUsage;
   openImage?: (index: number) => void;
   retry?: () => void;
   copy: (markdown: boolean) => boolean;
@@ -211,6 +228,13 @@ export interface ComposerProps extends WindowServices {
   skin?: (node: HTMLElement) => void;
   userSelectNone?: boolean;
   maxImages: number;
+  replyStyle: {
+    read: () => { id: string; name: string } | undefined;
+    list: () => { id: string; name: string; description?: string }[];
+    select: (id: string) => void;
+    manage: () => void;
+    subscribe: (refresh: () => void) => () => void;
+  };
   selectMode: (mode: ChatMode) => ChatMode;
   selectEffort: (effort: string) => void;
   modelChanged: () => void;
@@ -218,6 +242,7 @@ export interface ComposerProps extends WindowServices {
 
 export type ChatMode = 'normal' | 'full-text' | 'agent';
 export interface ComposerContext {
+  allowStyle?: boolean;
   sessionId?: string;
   mode: ChatMode;
   adjustable: boolean;

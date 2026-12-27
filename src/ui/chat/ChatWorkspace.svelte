@@ -225,7 +225,7 @@
     {stylesheets}
     {skin}
   >
-    <Composer bind:this={composerInstance} {...composerProps} />
+    <Composer bind:this={composerInstance} {...composerProps} onGrowth={(height) => deck.style.setProperty('--chat-input-growth', height + 'px')} />
   </ShadowHost>
 {:else}
   <div

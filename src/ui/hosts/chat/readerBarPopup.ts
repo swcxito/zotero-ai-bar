@@ -29,6 +29,7 @@ import { modelSelector, unregisterModelInfoAnchors } from './modelSelection';
 import type { DropdownMenuItem } from '../../shared/contract';
 import { refreshSelectionHints } from './selectionHint';
 import { getArticleSessionId } from '../../../modules/chatWorkspace';
+import { getSelectionLocation } from '../../../modules/referenceLocation';
 
 function getTargetLanguage(): string {
   const prefLang = getPref('translate.targetLanguage');
@@ -190,9 +191,13 @@ export function registerReaderInitializer() {
         };
         let timer: number | undefined;
         let stopped = false;
+        // Clear the selection before cleanup, so a cleanup error cannot leave a stale reference in the chat.
         const onDocumentUnload = () => {
-          stop();
-          clearReaderSelection(reader);
+          try {
+            clearReaderSelection(reader);
+          } finally {
+            stop();
+          }
         };
         function stop() {
           if (stopped) return;
@@ -208,12 +213,14 @@ export function registerReaderInitializer() {
           if (isUsableNode(popupContainer)) releaseChatView(popupContainer);
         }
         const onPopupGone = () => {
-          stop();
-          clearAutoTranslation(reader);
-          // Selecting new text re-renders the popup: a newer selection has
-          // already overwritten the cached state — leave it alone.
-          if (addon.data.selection.currentAnnotation !== annotation) return;
-          clearReaderSelection(reader);
+          try {
+            clearAutoTranslation(reader);
+            // Selecting new text re-renders the popup: a newer selection has
+            // already overwritten the cached state — leave it alone.
+            if (addon.data.selection.currentAnnotation === annotation) clearReaderSelection(reader);
+          } finally {
+            stop();
+          }
         };
         if (view) {
           selectionPopupWatchers.set(readerKey, stop);
@@ -333,6 +340,7 @@ function renderAIBar(
     const command = aiBarCommands[input];
     const selectedText = addon.data.selection.text;
     const contextPromise = selectedText ? addon.data.selection.contextPromise : undefined;
+    const location = selectedText ? getSelectionLocation() : undefined;
 
     if (!selectedText && command) return;
 
@@ -347,7 +355,7 @@ function renderAIBar(
       // If input matches a command, use the command's prompt; otherwise treat input as a custom prompt
       userPrompt: command?.getPrompt(getTargetLanguage()) ?? input,
       displayUserText: command ? formatPopupActionLabel(getString(command.label)) : input,
-      selectionSnapshot: { text: selectedText, contextPromise },
+      selectionSnapshot: { text: selectedText, contextPromise, location },
       sourceLabel: getReaderSourceLabel(reader),
       isFromPopup: true,
       // Enable auto-copy for smartCopy command only
@@ -376,6 +384,8 @@ function renderAIBar(
   // Add user prompts from addon.data.userPrompts
   const userPrompts = addon.data.userPrompts || [];
   for (const up of userPrompts) {
+    // Drafts (prompts without text) stay in the editor only.
+    if (!up.prompt?.trim()) continue;
     expandMenuItems.push({
       id: `user-${up.id}`,
       iconMarkup: 'Sparkle',
@@ -387,7 +397,7 @@ function renderAIBar(
         await addon.chatManager.sendChatRequest({
           userPrompt: up.prompt,
           displayUserText: formatPopupActionLabel(up.name),
-          selectionSnapshot: { text: selectedText, contextPromise: addon.data.selection.contextPromise },
+          selectionSnapshot: { text: selectedText, contextPromise: addon.data.selection.contextPromise, location: getSelectionLocation() },
           sourceLabel: getReaderSourceLabel(reader),
           isFromPopup: true,
           itemId: reader.itemID!,

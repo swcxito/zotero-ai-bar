@@ -5,6 +5,7 @@
   import type { ContextTokenInfo } from '../../utils/tokenCount';
   import ImageStrip from './ImageStrip.svelte';
   import ModelSelector from './ModelSelector.svelte';
+  import ReplyStyle from './ReplyStyle.svelte';
   import ChoiceSelector from './ChoiceSelector.svelte';
   import Icon from '../shared/Icon.svelte';
   import type { ComposerContext, ChatMode, ComposerProps } from './contract';
@@ -12,6 +13,8 @@
   const {
     t,
     initialSessionId,
+    onGrowth,
+    replyStyle,
     selectMode,
     selectEffort,
     modelChanged,
@@ -27,7 +30,22 @@
     stop,
     capture,
     addImage,
-  }: ComposerProps = $props();
+  }: ComposerProps & { onGrowth?: (growth: number) => void } = $props();
+  function observeGrowth(body: HTMLElement) {
+    if (!onGrowth) return;
+    const report = onGrowth;
+    const observer = new body.ownerDocument.defaultView!.ResizeObserver(([entry]) => {
+      if (!entry.contentRect.width) return;
+      const baseline = body.querySelector('.input-send-btn')!.getBoundingClientRect().height;
+      report(Math.max(0, entry.contentRect.height - baseline));
+    });
+    observer.observe(body);
+    return {
+      destroy() {
+        observer.disconnect();
+      },
+    };
+  }
   let root: HTMLElement;
   let sessionId = $state(untrack(() => initialSessionId));
   let modeMenu: ReturnType<typeof ChoiceSelector<ChatMode>>;
@@ -158,7 +176,7 @@
         <span class="selection-hint-text min-w-0 flex-1 truncate">“{hint}”</span>
       </div>
     </div>
-    <div class="flex flex-col px-1.5 py-1.5">
+    <div use:observeGrowth class="flex flex-col px-1.5 py-1.5">
       <ImageStrip {images} {t} {...preview} />
       <div class="flex items-end gap-1">
         <button
@@ -185,6 +203,7 @@
           submit={(value) => {
             if (!streaming && (value || images.length)) send(value);
           }}
+          animated
           maxHeight={112}
           onpaste={paste}
           placeholder={t('reader-bar-ask-placeholder')}
@@ -219,6 +238,9 @@
       glyph={modeGlyph}
       select={(mode) => (context = { ...context, mode: selectMode(mode) })}
     />
+    {#if context.allowStyle}
+      {#key sessionId}<ReplyStyle {t} bridge={replyStyle} />{/key}
+    {/if}
     <div class="min-w-0 flex-1"></div>
     <ContextRing {tokens} {limit} {t} {usageLine} />
     <ModelSelector {t} bridge={model} label changed={modelChanged} />

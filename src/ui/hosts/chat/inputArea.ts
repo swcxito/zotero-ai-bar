@@ -17,6 +17,8 @@
  */
 
 import { imageDraft, showChatImages, MAX_IMAGES } from './imagePreview';
+import { findReplyStyle } from '../../../utils/replyStyle';
+import { openPromptEditor } from '../promptEditor';
 import { modelSelector } from './modelSelection';
 import { getString } from '../../../utils/locale';
 import { codexEfforts } from '../../../modules/codex/settings';
@@ -203,6 +205,7 @@ export function createInputAreaSession(
       sessionId: activeSectionId,
       mode: session.effectiveChatMode,
       adjustable: chatModeAdjustable,
+      allowStyle: sessionKind !== 'translation',
       effort: current,
       efforts,
       captureVisible: allowScreenshot,
@@ -256,7 +259,14 @@ export function createInputAreaSession(
       preview.render();
     }
 
-    const userBubble = appendUserMessageBubble(messageContainer, text, imageUrls, openBubbleImageViewer, selectionSnapshot.text);
+    const userBubble = appendUserMessageBubble(
+      messageContainer,
+      text,
+      imageUrls,
+      openBubbleImageViewer,
+      selectionSnapshot.text,
+      selectionSnapshot.location
+    );
     if (opts?.onRenderUserBubble) {
       await opts.onRenderUserBubble(userBubble, text, requestContext.sessionId);
       if (disposed || !messageContainer.isConnected || !userBubble.isConnected) return;
@@ -320,6 +330,17 @@ export function createInputAreaSession(
     model: modelSelector,
     usageLine: (usage) => getString('token-usage-used', { args: { usage } }),
     maxImages: MAX_IMAGES,
+    replyStyle: {
+      read() {
+        const current = findReplyStyle(session.replyStyleId);
+        return current && { id: current.id, name: current.name };
+      },
+      list: () =>
+        (addon.data.userPrompts ?? []).filter((item) => item.prompt?.trim()).map(({ id, name, description }) => ({ id, name, description })),
+      select: (id) => addon.chatManager.setReplyStyle(session, id),
+      manage: () => void openPromptEditor(),
+      subscribe: (refresh) => addon.chatManager.subscribeHistory(refresh),
+    },
     selectMode(mode) {
       session.chatMode = mode;
       return session.effectiveChatMode;

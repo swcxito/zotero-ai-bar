@@ -570,6 +570,7 @@ test('all new TypeScript modules parse', async () => {
 
 // Exercise the backend-to-UI contract without needing a running Zotero window.
 let uiEvents = [];
+let renderContexts = [];
 let fakeResponse;
 let capturedModel;
 let capturedInput;
@@ -627,7 +628,10 @@ globalThis.__claudeBackendFixture = {
     return { tools: [{ name: 'read' }], call: async () => ({ content: [] }) };
   },
   start: () => uiEvents.push('start'),
-  update: async (data) => uiEvents.push(['update', data.fullText, data.segmentText, data.force]),
+  update: async (data) => {
+    renderContexts.push(data.renderContext);
+    uiEvents.push(['update', data.fullText, data.segmentText, data.force]);
+  },
   end: (session, usage, aborted) => {
     uiEvents.push(['end', usage, aborted]);
     globalThis.__claudeBackendFixture.onEnd?.(session, usage, aborted);
@@ -690,10 +694,15 @@ beforeEach(() => {
 });
 
 test('backend renders final text and reports usage through the existing UI', async () => {
+  fakeResponse.usage.cache_creation_input_tokens = 5;
   await streamClaudeCode([{ role: 'user', content: 'question' }], session('full-text'));
   assert.equal(capturedModel, 'sonnet');
   assert.match(capturedInput, /question/);
-  assert.deepEqual(uiEvents.at(-1), ['end', { promptTokens: 5, completionTokens: 4, totalTokens: 9 }, undefined]);
+  assert.deepEqual(uiEvents.at(-1), [
+    'end',
+    { promptTokens: 10, completionTokens: 4, totalTokens: 14, cachedTokens: 3, cacheWriteTokens: 5 },
+    undefined,
+  ]);
   assert.ok(uiEvents.some((event) => event[0] === 'update'));
   // Every successful reply lets the menu catch up with the CLI version that answered.
   assert.deepEqual(globalThis.__claudeBackendFixture.refreshes, [['/bin/claude', '2.1.302']]);
@@ -738,6 +747,28 @@ test('translation uses the lowest level unless it follows the chat, and Haiku se
   assert.equal(capturedEffort, 'max');
   await streamClaudeCode([{ role: 'user', content: 'w' }], chat, { modelKey: 'claude-code-local::haiku', selectedText: 'w' });
   assert.equal(capturedEffort, undefined);
+});
+
+test('streaming text renders every delta with one render cache, so a slow answer does not arrive in jumps', async () => {
+  const fixture = globalThis.__claudeBackendFixture;
+  fixture.agentRun = async (onText) => {
+    for (const text of ['The', 'The method', 'The method uses', 'The method uses EEG.']) await onText(text, text);
+    return { text: 'The method uses EEG.', segment: 'The method uses EEG.', path: '/bin/claude', version: '1.0.0' };
+  };
+  renderContexts = [];
+  try {
+    await streamClaudeCode([{ role: 'user', content: 'q' }], session('normal'));
+  } finally {
+    fixture.agentRun = undefined;
+  }
+  const updates = uiEvents.filter((event) => event[0] === 'update');
+  // Each delta is shorter than the chat's 20-character gate, so every update must be forced.
+  assert.deepEqual(
+    updates.slice(0, 4).map((update) => [update[1], update[3]]),
+    ['The', 'The method', 'The method uses', 'The method uses EEG.'].map((text) => [text, true])
+  );
+  assert.ok(renderContexts[0] instanceof Map);
+  assert.ok(renderContexts.every((context) => context === renderContexts[0]));
 });
 
 test('Agent mode runs with the Zotero tools and renders text after a tool below its card', async () => {

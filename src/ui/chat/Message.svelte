@@ -56,6 +56,8 @@
     text,
     images,
     reference,
+    locate,
+    savedUsage,
     openImage,
     copy,
     retry,
@@ -70,7 +72,7 @@
 
   let messageEl = $state<HTMLElement>();
   let complete = $state(untrack(() => response === 'saved'));
-  let usage = $state.raw<ReplyUsage>();
+  let usage = $state.raw<ReplyUsage | undefined>(untrack(() => savedUsage));
   let started = $state(false);
   let retryDisabled = $state(false);
   let failure = $state<string>();
@@ -403,10 +405,17 @@
     return markdown;
   }
 
+  const cacheLabel = $derived.by(() => {
+    if (!usage?.promptTokens || usage.cachedTokens === undefined || usage.cachedTokens > usage.promptTokens) return '';
+    const percent = Math.round((usage.cachedTokens / usage.promptTokens) * 100);
+    return ' (' + t('token-usage-cached-short', { args: { percent } }) + ')';
+  });
   const breakdown = $derived(
     usage
       ? [
           [t('token-usage-input'), usage.promptTokens],
+          [t('token-usage-cache-read'), usage.cachedTokens],
+          [t('token-usage-cache-write'), usage.cacheWriteTokens],
           [t('token-usage-output'), usage.completionTokens],
           [t('token-usage-total'), usage.totalTokens],
         ]
@@ -416,6 +425,50 @@
       : ''
   );
 
+  function bindLocation(node: HTMLElement) {
+    if (!locate) return;
+    const target = locate;
+    node.setAttribute('role', 'link');
+    node.tabIndex = 0;
+    const win = node.ownerDocument.defaultView!;
+    let timer: number | undefined;
+    let clear: (() => void) | undefined;
+    const leave = () => {
+      win.clearInterval(timer);
+      timer = undefined;
+      clear?.();
+      clear = undefined;
+    };
+    const enter = () => {
+      leave();
+      clear = target.highlight();
+      // Zotero can detach or hide the entire host without a mouseleave event.
+      timer = win.setInterval(() => {
+        if (!node.isConnected || !node.getClientRects().length) leave();
+      }, 500);
+    };
+    const open = () => {
+      const root = node.getRootNode() as ShadowRoot & { getSelection?: () => Selection | null };
+      const selection = root.getSelection?.() ?? node.ownerDocument.getSelection();
+      if (!selection || selection.isCollapsed) target.open();
+    };
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key === 'Enter') target.open();
+    };
+    node.addEventListener('mouseenter', enter);
+    node.addEventListener('mouseleave', leave);
+    node.addEventListener('click', open);
+    node.addEventListener('keydown', keydown);
+    return {
+      destroy() {
+        leave();
+        node.removeEventListener('mouseenter', enter);
+        node.removeEventListener('mouseleave', leave);
+        node.removeEventListener('click', open);
+        node.removeEventListener('keydown', keydown);
+      },
+    };
+  }
   let expanded = $state(false);
   let clipped = $state(false);
   function measure(body: HTMLElement) {
@@ -460,6 +513,9 @@
             class="chat-reference-text overflow-hidden whitespace-pre-wrap break-words leading-5"
             style:max-height={expanded ? 'none' : '2.5rem'}
             use:measure
+            use:bindLocation
+            title={locate?.title}
+            class:cursor-pointer={!!locate}
           >
             “{reference}”
           </div>
@@ -468,7 +524,7 @@
             class="chat-reference-toggle mt-1 select-none text-xs font-medium text-skin-faint hover:text-skin-accent-soft-ink"
             style:display={clipped ? '' : 'none'}
             aria-expanded={expanded}
-            onclick={() => (expanded = !expanded)}
+            onclick={() => flushSync(() => (expanded = !expanded))}
           >
             {t(expanded ? 'chat-reference-collapse' : 'chat-reference-expand')}
           </button>
@@ -557,7 +613,7 @@
       {#if usage && breakdown}
         <span
           class="chat-token-usage ml-auto select-none whitespace-nowrap rounded-skin-sm bg-skin-soft px-2 py-0.5 text-xs font-medium text-skin-muted"
-          title={breakdown}>↑{formatTokenCount(usage.promptTokens)} ↓{formatTokenCount(usage.completionTokens)}</span
+          title={breakdown}>↑{formatTokenCount(usage.promptTokens)}{cacheLabel} ↓{formatTokenCount(usage.completionTokens)}</span
         >
       {/if}
     </div>

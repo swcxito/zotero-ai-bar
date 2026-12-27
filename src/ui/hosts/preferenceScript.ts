@@ -32,6 +32,7 @@ import type { View } from '../shared/contract';
 import { CHAT_FONT_SIZE_LEVELS, getChatFontSizeValue, normalizeChatFontSizeIndex, refreshChatFontSize } from '../../utils/chatFontSize';
 import { CHAT_SKINS, type ChatSkin, normalizeChatSkin } from '../../utils/chatSkin';
 import { getString } from '../../utils/locale';
+import { defaultReplyStyleId } from '../../utils/replyStyle';
 import { getPref, setPref } from '../../utils/prefs';
 import type { ProviderId } from '../../utils/providers';
 import { saveV2Config } from '../../utils/providers';
@@ -332,9 +333,23 @@ export async function registerPrefsScripts(_window: Window) {
     descriptionLabel: getString('pref-prompteditor-description-label'),
     emptyText: getString('pref-no-custom-prompts'),
   });
+  const defaultStyle = doc.querySelector<HTMLSelectElement>(makeId('default-reply-style'));
+  on(defaultStyle, 'change', () => setPref('chat.defaultReplyStyle', defaultStyle!.value));
   const refreshPromptPreview = () => {
-    if (!disposed && isWindowAlive(_window)) promptPreviewView?.update(readPromptPreviewData());
+    if (disposed || !isWindowAlive(_window)) return;
+    promptPreviewView?.update(readPromptPreviewData());
+    if (!defaultStyle) return;
+    while (defaultStyle.options.length > 1) defaultStyle.remove(1);
+    for (const prompt of addon.data.userPrompts ?? []) {
+      if (!prompt.prompt?.trim()) continue;
+      const option = doc.createElement('option');
+      option.value = prompt.id;
+      option.textContent = prompt.name;
+      defaultStyle.appendChild(option);
+    }
+    defaultStyle.value = defaultReplyStyleId();
   };
+  refreshPromptPreview();
   const promptContainer = doc.querySelector(makeId('prompt-table-container')) as HTMLElement | null;
   if (promptContainer) {
     promptContainer.replaceChildren();

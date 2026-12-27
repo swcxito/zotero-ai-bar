@@ -42,9 +42,28 @@ describe('Svelte chat views in isolated Zotero', function () {
     assert.isAbove(initial.getBoundingClientRect().height, 10);
     const button = doc.getElementById('zaibar-sidepane-history-button') as HTMLButtonElement;
     const panel = doc.getElementById('zaibar-sidepane-history')!;
+    const openFind = (field: Element, container: Element) => {
+      const view = field.ownerDocument.defaultView!;
+      field.dispatchEvent(new view.KeyboardEvent('keydown', { key: 'f', ctrlKey: true, composed: true, bubbles: true, cancelable: true }));
+      const root = container.getRootNode() as Document | ShadowRoot;
+      const bar = root.querySelector<HTMLElement>('.chat-find-bar');
+      assert.exists(bar, 'composer opens find inside the active session');
+      assert.isAbove(bar!.getBoundingClientRect().height, 20);
+      return bar!;
+    };
+    const fixture = doc.createElement('p');
+    fixture.textContent = 'Find in the active conversation';
+    messages.append(fixture);
+    const bar = openFind(initial, messages);
+    const searchInput = bar.querySelector('input')!;
+    searchInput.value = 'active conversation';
+    searchInput.dispatchEvent(new win.Event('input', { bubbles: true }));
+    assert.equal(bar.querySelector('.chat-find-count')!.textContent, '1/1');
+    fixture.remove();
     button.click();
     await until(() => panel.dataset.visible === 'true' && !button.disabled);
     assert.exists(panel.querySelector('.zaibar-history-panel'));
+    assert.isFalse(bar.isConnected, 'history closes the chat search');
     button.click();
     await until(() => panel.dataset.visible === 'false' && !button.disabled);
     assert.strictEqual(initial, findInput());
@@ -55,7 +74,14 @@ describe('Svelte chat views in isolated Zotero', function () {
       field.value = text;
       field.dispatchEvent(new win.Event('input', { bubbles: true }));
     };
+    const deck = doc.getElementById('zaibar-sidepane-deck')!;
+    const growth = () => parseFloat(deck.style.getPropertyValue('--chat-input-growth'));
+    const originalHeight = initial.getBoundingClientRect().height;
+    setDraft('line\n'.repeat(12));
+    await until(() => growth() > 50);
+    assert.isAtMost(initial.getBoundingClientRect().height, 112.5);
     setDraft('workspace test draft');
+    await until(() => growth() < 1 && Math.abs(initial.getBoundingClientRect().height - originalHeight) < 1);
     try {
       (doc.getElementById('zaibar-sidepane-host-switch-button') as HTMLButtonElement).click();
       await until(
@@ -64,7 +90,11 @@ describe('Svelte chat views in isolated Zotero', function () {
       const popup = manager.chatWindow!.document;
       assert.isFalse(initial.isConnected);
       assert.equal(popup.querySelector<HTMLTextAreaElement>('.zaibar-window-shared-input textarea')?.value, 'workspace test draft');
-      assert.isAbove(popup.querySelector('.zaibar-window-deck .message-container')!.getBoundingClientRect().height, 40);
+      const popupMessages = popup.querySelector('.zaibar-window-deck .message-container')!;
+      assert.isAbove(popupMessages.getBoundingClientRect().height, 40);
+      const popupBar = openFind(popup.querySelector('.zaibar-window-shared-input textarea')!, popupMessages);
+      popupBar.querySelector<HTMLButtonElement>('.chat-find-close')!.click();
+      assert.isFalse(popupBar.isConnected);
     } finally {
       if (manager.getCurrentHostMode() === 'window') {
         manager.chatWindow!.document.querySelector<HTMLButtonElement>('.zaibar-window-host-switch')!.click();

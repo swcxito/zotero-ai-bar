@@ -6,6 +6,7 @@ import { flushSync } from 'svelte';
 import { mountWindow } from '../shared/mountWindow';
 import type { ChatUI } from './contract';
 import HistoryPanel from './HistoryPanel.svelte';
+import FindBar from './FindBar.svelte';
 import Composer from './Composer.svelte';
 import Message from './Message.svelte';
 
@@ -97,6 +98,10 @@ export const chatUI: ChatUI = {
       foldActivity: app.foldActivity,
       destroy,
     };
+  },
+  mountFind(target, props) {
+    const { app, destroy } = mountWindow(FindBar, props, target);
+    return { input: app.field(), update: (...args) => flushSync(() => app.update(...args)), destroy };
   },
   mountComposer(target, props) {
     const { app, destroy } = mountWindow(Composer, props, target);

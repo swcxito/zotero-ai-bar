@@ -22,6 +22,7 @@ describe('Svelte preferences custom widgets in isolated Zotero', function () {
   it('mounts SkinPicker, PromptPreview, and WebDavSync inside the native preferences pane', async function () {
     const originalSkin = getPref('chat.skin');
     const originalPrompts = addon.data.userPrompts;
+    const originalDefault = getPref('chat.defaultReplyStyle');
     const originalSync = {
       webdavUrl: getPref('sync.webdavUrl' as any),
       username: getPref('sync.username' as any),
@@ -101,6 +102,23 @@ describe('Svelte preferences custom widgets in isolated Zotero', function () {
       assert.include(rows[0].textContent || '', '提炼核心结论');
       assert.include(rows[1].textContent || '', '术语解释');
 
+      const defaultStyle = doc.querySelector<HTMLSelectElement>('#zaibar-default-reply-style')!;
+      assert.deepEqual(
+        Array.from(defaultStyle.options, (option) => option.value),
+        ['', 'p1', 'p2']
+      );
+      defaultStyle.value = 'p1';
+      defaultStyle.dispatchEvent(new prefWin!.Event('change'));
+      assert.equal(getPref('chat.defaultReplyStyle'), 'p1');
+      addon.data.userPrompts[1].prompt = '  ';
+      prefWin!.dispatchEvent(new prefWin!.Event('focus'));
+      assert.deepEqual(
+        Array.from(defaultStyle.options, (option) => option.value),
+        ['', 'p1'],
+        'drafts stay out of the default style menu'
+      );
+      assert.equal(defaultStyle.value, 'p1');
+
       // WebDavSync uses localized labels (including Fluent .label attributes) and native Zotero styles
       const autoCheckbox = doc.getElementById('zaibar-sync-auto') as HTMLInputElement;
       const keysCheckbox = doc.getElementById('zaibar-sync-include-keys') as HTMLInputElement;
@@ -121,7 +139,9 @@ describe('Svelte preferences custom widgets in isolated Zotero', function () {
       assert.equal(computed(testBtn).fontFamily, computed(nativeEditBtn).fontFamily);
       assert.equal(computed(testBtn).fontSize, computed(nativeEditBtn).fontSize);
       assert.equal(computed(testBtn).appearance, computed(nativeEditBtn).appearance);
-      assert.closeTo(testBtn.getBoundingClientRect().height, nativeEditBtn.getBoundingClientRect().height, 2);
+      // Gecko reports fractional heights with tiny differences between screen positions.
+      const height = (button: Element) => Number(button.getBoundingClientRect().height.toFixed(3));
+      assert.closeTo(height(testBtn), height(nativeEditBtn), 2);
       assert.notEqual(computed(promptBox).backgroundColor, 'rgba(0, 0, 0, 0)');
       assert.equal(computed(promptBox).color, computed(syncGroupbox).color);
 
@@ -149,9 +169,11 @@ describe('Svelte preferences custom widgets in isolated Zotero', function () {
         'reopened preferences did not remount'
       );
       assert.equal(prefWin!.document.querySelectorAll('#zaibar-prompt-table-container tbody tr').length, 2);
+      assert.equal(prefWin!.document.querySelector<HTMLSelectElement>('#zaibar-default-reply-style')!.value, 'p1');
     } finally {
       if (prefWin && !prefWin.closed) prefWin.close();
       addon.data.userPrompts = originalPrompts;
+      setPref('chat.defaultReplyStyle', originalDefault || '');
       setPref('chat.skin', originalSkin || 'rose');
       for (const [key, value] of Object.entries(originalSync)) {
         if (value === undefined) clearPref(`sync.${key}`);

@@ -17,6 +17,7 @@
  */
 
 import { broadcastSelectionHint } from './inputArea';
+import { getSelectionLocation, type ReferenceLocation } from '../../../modules/referenceLocation';
 
 /**
  * Push the current reader text-selection state into every registered composer.
@@ -29,7 +30,11 @@ export function refreshSelectionHints() {
 }
 
 /** Read live selection state at send time, before a popup polling tick can run. */
-export function getCurrentSelectionSnapshot(sourceTabId?: string): { text?: string; contextPromise?: Promise<string[] | undefined> } {
+export function getCurrentSelectionSnapshot(sourceTabId?: string): {
+  text?: string;
+  contextPromise?: Promise<string[] | undefined>;
+  location?: ReferenceLocation;
+} {
   const selection = addon.data.selection;
   const reader = selection.currentReader as any;
   if (!sourceTabId || reader?.tabID !== sourceTabId) return {};
@@ -47,5 +52,5 @@ export function getCurrentSelectionSnapshot(sourceTabId?: string): { text?: stri
     refreshSelectionHints();
     return {};
   }
-  return selection.text?.trim() ? { text: selection.text, contextPromise: selection.contextPromise } : {};
+  return selection.text?.trim() ? { text: selection.text, contextPromise: selection.contextPromise, location: getSelectionLocation() } : {};
 }

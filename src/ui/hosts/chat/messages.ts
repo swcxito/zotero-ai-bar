@@ -22,8 +22,11 @@ import { applyChatAuxiliaryFontSize } from '../../../utils/chatFontSize';
 import { getString } from '../../../utils/locale';
 import type { MessageProps, MessageView, ReplyUsage, SessionPageView } from '../../chat/contract';
 import { renderedElementToPlainText } from '../../../utils/chatSelectionCopy';
+import { highlightReference, openReference, type ReferenceLocation } from '../../../modules/referenceLocation';
 
 export interface ChatBoxProps {
+  referenceLocation?: ReferenceLocation;
+  savedUsage?: ReplyUsage;
   doc: Document;
   isUser?: boolean;
   onRegenerate?: () => void;
@@ -134,7 +137,16 @@ export type ChatMessageOptions = Omit<ChatBoxProps, 'doc'>;
 
 function prepareMessage(options: ChatMessageOptions, t: MessageProps['t']) {
   const ref: { element?: HTMLElement } = {};
+  const location = options.referenceLocation;
   const props: MessageProps = {
+    savedUsage: options.savedUsage,
+    locate: location
+      ? {
+          title: getString('chat-reference-locate', { args: { page: location.pageLabel || String(location.position.pageIndex + 1) } }),
+          highlight: () => highlightReference(location),
+          open: () => void openReference(location),
+        }
+      : undefined,
     t,
     ...options.message,
     user: options.isUser ?? false,
@@ -158,7 +170,8 @@ export function insertChatMessages(container: HTMLElement, batch: ChatMessageOpt
   }
   // Resolve repeated button labels once per transcript, without sharing them across windows.
   const labels = new Map<string, string>();
-  const translate: MessageProps['t'] = (id) => {
+  const translate: MessageProps['t'] = (id, options?: { args: Record<string, unknown> }) => {
+    if (options) return windowServices.t(id, options);
     const cached = labels.get(id);
     if (cached !== undefined) return cached;
     const label = windowServices.t(id);
@@ -189,10 +202,12 @@ export function appendUserMessageBubble(
   text: string,
   imageUrls: string[],
   openImageViewer: (images: string[], index: number) => void,
-  referenceText?: string
+  referenceText?: string,
+  referenceLocation?: ReferenceLocation
 ): HTMLElement {
   return appendChatMessage(container, {
     isUser: true,
+    referenceLocation,
     message: {
       text,
       images: imageUrls,
@@ -202,18 +217,12 @@ export function appendUserMessageBubble(
   });
 }
 
-export function ChatBox({ doc, isUser = false, onRegenerate, message, source, response }: ChatBoxProps): HTMLElement {
+export function ChatBox({ doc, ...options }: ChatBoxProps): HTMLElement {
   const box = doc.createElement('div');
-  const view = getChatUI(doc).mountMessage(box, {
-    ...windowServices,
-    ...message,
-    user: isUser,
-    source,
-    response,
-    retry: onRegenerate,
-    copy: buildCopyHandler(() => box),
-  });
-  if (message?.reference) applyChatAuxiliaryFontSize(box);
+  const { props, ref } = prepareMessage(options, windowServices.t);
+  ref.element = box;
+  const view = getChatUI(doc).mountMessage(box, props);
+  if (props.reference) applyChatAuxiliaryFontSize(box);
   messages.set(box, view);
   return box;
 }

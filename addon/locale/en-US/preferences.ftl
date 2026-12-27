@@ -67,6 +67,8 @@ pref-formula-optimization =
 # Custom Prompts
 pref-custom-prompts = Custom Prompts
 pref-edit-prompts = Edit Prompts
+pref-default-reply-style = Default reply style for new chats
+pref-default-reply-style-none = None
 pref-no-custom-prompts = No custom prompts. Click "Edit Prompts" to add.
 
 # Prompt Editor Window
@@ -79,6 +81,8 @@ pref-prompteditor-description-label = Description
 pref-prompteditor-description-placeholder = Brief description of what this prompt does
 pref-prompteditor-content-label = Prompt Content
 pref-prompteditor-content-placeholder = Enter your prompt template here...
+pref-prompteditor-draft = Draft
+pref-prompteditor-content-draft-hint = A prompt without content is kept as a draft and does not appear in any menu.
 pref-prompteditor-button-cancel = Cancel
 pref-prompteditor-button-save = Save
 pref-prompteditor-button-add = Add Prompt

@@ -96,7 +96,12 @@
             >
               <span class="cursor-grab text-skin-faint" title={t('pref-prompteditor-drag')}><Icon name="Grip" /></span>
               <span class="flex min-w-0 flex-col">
-                <span class="truncate font-medium text-skin-base">{item.name}</span>
+                <span class="flex min-w-0 items-center gap-1.5">
+                  <span class="truncate font-medium text-skin-base">{item.name}</span>
+                  {#if !item.prompt?.trim()}<span class="prompt-draft-badge shrink-0 rounded-skin-sm bg-skin-soft px-1.5 text-xs text-skin-muted"
+                      >{t('pref-prompteditor-draft')}</span
+                    >{/if}
+                </span>
                 <span class="truncate text-sm text-skin-muted">{item.description || t('pref-prompteditor-no-description')}</span>
               </span>
             </button>
@@ -161,6 +166,7 @@
             placeholder={t('pref-prompteditor-content-placeholder')}
             class="resize-y rounded-skin-sm border border-skin-line bg-skin-raised px-3 py-2 text-sm text-skin-base transition-all duration-200 ease-out focus:border-skin-accent focus:outline-none"
           ></textarea>
+          <p class="text-xs text-skin-muted">{t('pref-prompteditor-content-draft-hint')}</p>
         </div>
 
         <div class="flex justify-end gap-3">

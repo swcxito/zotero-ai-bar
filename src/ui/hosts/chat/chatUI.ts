@@ -44,7 +44,7 @@ import { showChatImages } from './imagePreview';
 import { broadcastContextTokens, broadcastStreaming } from './inputArea';
 import { buildErrorMessage } from '../../../modules/llm';
 import { getActiveModelContextLimit, saveV2Config } from '../../../utils/providers';
-import { contextTokenInfo, normalizeUsage } from '../../../utils/tokenUsage';
+import { contextTokenInfo, normalizeUsage, persistedTokenCounts } from '../../../utils/tokenUsage';
 import { openCitation } from '../../../modules/citationAction';
 import { getItemFullTextByPage } from '../../../utils/zoteroItemAccess';
 import { normalizePartOfSpeech, type TranslationResult } from '../../../utils/translation';
@@ -83,11 +83,12 @@ export async function renderPersistedTranscript(session: Session, container: HTM
     if (turn.userText) {
       batch.push({
         isUser: true,
+        referenceLocation: turn.referenceLocation,
         message: { text: turn.userText, images: [], reference: turn.referenceText?.trim() ? turn.referenceText : undefined },
       });
     }
     replies.push({ index: batch.length, html, markdown: turn.assistantMarkdown, translation: !turn.userText ? turn.referenceText : undefined });
-    batch.push({ source: turn.sourceLabel, response: 'saved' });
+    batch.push({ source: turn.sourceLabel, response: 'saved', savedUsage: turn.usage });
   }
   if (!isCurrentRender()) return;
   // A live turn can start during Markdown resolution. Keep it after the restored transcript.
@@ -257,7 +258,14 @@ export function onLLMStreamStartV2(session: Session) {
   if (!doc) return;
 
   if (session.pending.shouldRenderUserBubble && session.pending.displayUserText?.trim()) {
-    appendUserMessageBubble(container, session.pending.displayUserText.trim(), [], () => undefined, session.pending.displayReferenceText);
+    appendUserMessageBubble(
+      container,
+      session.pending.displayUserText.trim(),
+      [],
+      () => undefined,
+      session.pending.displayReferenceText,
+      session.pending.displayReferenceLocation
+    );
     session.pending.shouldRenderUserBubble = false;
   }
 
@@ -535,7 +543,7 @@ export function onLLMStreamEndV2(session: Session, usage?: TokenUsage, aborted?:
         });
       }
     }
-    addon.chatManager.recordCompletedTurn(session, (pop as HTMLElement).dataset.markdown || '', aborted);
+    addon.chatManager.recordCompletedTurn(session, (pop as HTMLElement).dataset.markdown || '', aborted, persistedTokenCounts(usage));
   }
   updateSectionInputArea(session.id, false);
   cleanupRequestData(session);

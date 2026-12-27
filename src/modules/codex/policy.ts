@@ -18,6 +18,8 @@ export interface CodexBinding {
   context: string;
   turnId?: string;
   apps?: string;
+  /** Reply style fingerprint the thread was started with. */
+  style?: string;
 }
 
 export function sanitizeCodexBinding(value: unknown): CodexBinding | undefined {
@@ -32,6 +34,7 @@ export function sanitizeCodexBinding(value: unknown): CodexBinding | undefined {
     context: v.context,
     turnId: typeof v.turnId === 'string' ? v.turnId : undefined,
     apps: typeof v.apps === 'string' ? v.apps : undefined,
+    style: typeof v.style === 'string' ? v.style : undefined,
   };
 }
 

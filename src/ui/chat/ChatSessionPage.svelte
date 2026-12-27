@@ -75,6 +75,7 @@
 <div bind:this={shell} class="chat-turn-navigator-shell">
   <div
     bind:this={messageContainer}
+    tabindex="-1"
     class={[
       'message-container flex min-h-0 min-w-0 flex-1 select-text flex-col overflow-y-auto pb-7 outline-none',
       sidebar ? 'overflow-x-auto' : 'overflow-x-hidden px-1',
@@ -111,6 +112,15 @@
     flex: 1 1 0%;
     min-width: 0;
     min-height: 0;
+  }
+
+  .message-container :global(::highlight(zaibar-find)) {
+    background-color: #ffe066;
+    color: #1f1f1f;
+  }
+  .message-container :global(::highlight(zaibar-find-current)) {
+    background-color: #ff8c1a;
+    color: #1f1f1f;
   }
 
   .message-container :global(::selection) {

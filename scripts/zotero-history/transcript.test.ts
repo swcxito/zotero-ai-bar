@@ -150,13 +150,22 @@ describe('History transcript rendering in real Zotero', function () {
       session.conversationId = 'replacement';
       const markdown = 'See [results](https://example.org/) and $x_1$.';
       session.persistedTurns = [
-        { ...turn('new'), referenceText: 'Selected text', sourceLabel: 'Paper', assistantMarkdown: markdown },
+        {
+          ...turn('new'),
+          referenceText: 'Selected text',
+          referenceLocation: { attachmentKey: 'ABC12345', pageLabel: 'iv', position: { pageIndex: 3, rects: [[0, 0, 1, 1]] } },
+          usage: { promptTokens: 100, cachedTokens: 25, completionTokens: 10 },
+          sourceLabel: 'Paper',
+          assistantMarkdown: markdown,
+        },
         { id: 'translation', createdAt: 2, referenceText: 'Original text', assistantMarkdown: 'Translation' },
       ];
       await Promise.all([stale, renderPersistedTranscript(session, messages)]);
       assert.deepEqual(batches, [3]);
       const [user, reply, translation] = Array.from(messages.children) as HTMLElement[];
       assert.include(user.querySelector('.chat-reference-card')?.textContent, 'Selected text');
+      assert.include(user.querySelector<HTMLElement>('.chat-reference-text')!.title, 'iv');
+      assert.include(reply.querySelector('.chat-token-usage')?.textContent, getString('token-usage-cached-short', { args: { percent: 25 } }));
       assert.include(reply.querySelector('.chat-source-label')?.textContent, 'Paper');
       assert.equal(reply.querySelector('a')?.dataset.bound, '1');
       assert.equal(reply.dataset.chatPreviewText, 'See results and $x_1$.');
@@ -183,7 +192,8 @@ describe('History transcript rendering in real Zotero', function () {
     });
   });
 
-  it('restores one copy per turn after writing and reading the actual history file', async function () {
+  it('restores replies and their cache badge after writing and reading the actual history file', async function () {
+    session.persistedTurns[1].usage = { promptTokens: 400, completionTokens: 120, totalTokens: 520, cachedTokens: 300, cacheWriteTokens: 40 };
     const store = new ChatHistoryStore();
     await store.initialize();
     const id = `history-roundtrip-${Date.now()}`;
@@ -207,6 +217,13 @@ describe('History transcript rendering in real Zotero', function () {
       await Promise.all([renderPersistedTranscript(session, container), renderPersistedTranscript(session, container, true)]);
       assert.deepEqual(answers(), ['Answer first', 'Answer second']);
       assert.lengthOf(restored.get(id)!.turns, 2);
+      const badges = container.querySelectorAll<HTMLElement>('.chat-token-usage');
+      assert.lengthOf(badges, 1, 'the older reply has no saved usage');
+      assert.equal(badges[0].closest('[data-markdown]')?.getAttribute('data-markdown'), 'Answer second');
+      const cachedShare = getString('token-usage-cached-short', { args: { percent: 75 } });
+      assert.equal(badges[0].textContent, `↑400 (${cachedShare}) ↓120`);
+      assert.include(badges[0].title, `${getString('token-usage-cache-read')}: 300`);
+      assert.include(badges[0].title, `${getString('token-usage-cache-write')}: 40`);
     } finally {
       store.delete(id);
       await store.flush();

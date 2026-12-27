@@ -3,11 +3,11 @@ import { streamCodex } from '../../src/modules/codex/backend';
 import { messagesFor, prepareTurn, resetFixture, sessionFixture, state, codexRuntime } from './backend-fixture';
 
 describe('Codex chat backend', function () {
-  const counters = (inputTokens: number, outputTokens: number) => ({
+  const counters = (inputTokens: number, outputTokens: number, cachedInputTokens = 20) => ({
     inputTokens,
     outputTokens,
     totalTokens: inputTokens + outputTokens,
-    cachedInputTokens: 20,
+    cachedInputTokens,
     reasoningOutputTokens: 10,
   });
 
@@ -167,22 +167,24 @@ describe('Codex chat backend', function () {
       promptTokens: 100,
       completionTokens: 30,
       totalTokens: 130,
-      cumulative: { promptTokens: 100, completionTokens: 30, totalTokens: 130 },
-      context: { promptTokens: 100, completionTokens: 30, totalTokens: 130 },
+      cachedTokens: 20,
+      cumulative: { promptTokens: 100, completionTokens: 30, totalTokens: 130, cachedTokens: 20 },
+      context: { promptTokens: 100, completionTokens: 30, totalTokens: 130, cachedTokens: 20 },
       contextWindow: 200000,
     });
     prepareTurn(session);
     state.server.tokenUsageUpdates = [
-      { total: counters(250, 70), last: counters(150, 40) },
-      { total: counters(450, 120), last: counters(200, 50) },
+      { total: counters(250, 70, 70), last: counters(150, 40, 50) },
+      { total: counters(450, 120, 170), last: counters(200, 50, 100) },
     ];
     await streamCodex(messagesFor(session), session);
     assert.deepEqual(state.ends[1].usage, {
       promptTokens: 350,
       completionTokens: 90,
       totalTokens: 440,
-      cumulative: { promptTokens: 450, completionTokens: 120, totalTokens: 570 },
-      context: { promptTokens: 200, completionTokens: 50, totalTokens: 250 },
+      cachedTokens: 150,
+      cumulative: { promptTokens: 450, completionTokens: 120, totalTokens: 570, cachedTokens: 170 },
+      context: { promptTokens: 200, completionTokens: 50, totalTokens: 250, cachedTokens: 100 },
       contextWindow: 200000,
     });
     assert.deepEqual(session.lastUsage, state.ends[1].usage);
@@ -208,8 +210,9 @@ describe('Codex chat backend', function () {
       promptTokens: 300,
       completionTokens: 60,
       totalTokens: 360,
-      cumulative: { promptTokens: 600, completionTokens: 120, totalTokens: 720 },
-      context: { promptTokens: 100, completionTokens: 20, totalTokens: 120 },
+      cachedTokens: 20,
+      cumulative: { promptTokens: 600, completionTokens: 120, totalTokens: 720, cachedTokens: 20 },
+      context: { promptTokens: 100, completionTokens: 20, totalTokens: 120, cachedTokens: 20 },
     });
   });
 
@@ -254,6 +257,36 @@ describe('Codex chat backend', function () {
     );
     const turns = state.server.requests.filter((r: any) => r.method === 'turn/start');
     assert.lengthOf(turns[1].params.input, 1);
+  });
+
+  it('starts a new thread when the reply style changes, since a resumed thread keeps its first instructions', async function () {
+    addon.data.userPrompts = [
+      { id: 'storyteller', name: 'Storyteller', description: '', prompt: 'Open with a story.' },
+      { id: 'engineer', name: 'Engineer', description: '', prompt: 'Start with TL;DR.' },
+    ];
+    const starts = () => state.server.requests.filter((r: any) => r.method === 'thread/start').length;
+    const session = sessionFixture();
+    session.replyStyleId = 'storyteller';
+    await streamCodex(messagesFor(session), session);
+    prepareTurn(session);
+    await streamCodex(messagesFor(session), session);
+    assert.equal(starts(), 1, 'an unchanged style resumes the thread');
+    session.replyStyleId = 'engineer';
+    prepareTurn(session);
+    await streamCodex(messagesFor(session), session);
+    assert.equal(starts(), 2, 'switching the style starts a new thread');
+    addon.data.userPrompts[1].prompt = 'End with EOF.';
+    prepareTurn(session);
+    await streamCodex(messagesFor(session), session);
+    assert.equal(starts(), 3, 'editing the active style starts a new thread');
+    session.replyStyleId = '';
+    prepareTurn(session);
+    await streamCodex(messagesFor(session), session);
+    assert.equal(starts(), 4, 'turning the style off starts a new thread');
+    prepareTurn(session);
+    await streamCodex(messagesFor(session), session);
+    assert.equal(starts(), 4);
+    assert.isEmpty(state.errors);
   });
 
   it('retries by forking before the replaced turn', async function () {

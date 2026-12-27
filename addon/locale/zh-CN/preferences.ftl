@@ -67,6 +67,8 @@ pref-formula-optimization =
 # 自定义提示词
 pref-custom-prompts = 自定义提示词
 pref-edit-prompts = 编辑提示词
+pref-default-reply-style = 新对话的默认回复风格
+pref-default-reply-style-none = 无
 pref-no-custom-prompts = 暂无自定义提示词，点击"编辑提示词"添加。
 
 # 提示词编辑器窗口
@@ -79,6 +81,8 @@ pref-prompteditor-description-label = 说明
 pref-prompteditor-description-placeholder = 此提示词的功能简要说明
 pref-prompteditor-content-label = 提示词内容
 pref-prompteditor-content-placeholder = 在此输入提示词模板...
+pref-prompteditor-draft = 草稿
+pref-prompteditor-content-draft-hint = 内容为空的提示词会保存为草稿，不会出现在任何菜单中。
 pref-prompteditor-button-cancel = 取消
 pref-prompteditor-button-save = 保存
 pref-prompteditor-button-add = 添加提示词

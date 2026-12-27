@@ -124,6 +124,7 @@
           role={item.selected === undefined ? 'menuitem' : 'menuitemradio'}
           aria-checked={item.selected}
           aria-label={item.label}
+          title={item.title}
           tabindex="-1"
           disabled={item.disabled}
           data-zaibar-copy-ignore="true"
