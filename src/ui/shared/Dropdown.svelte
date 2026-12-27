@@ -162,8 +162,9 @@
         class="model-dropdown-item model-dropdown-add-button"
         onclick={(e) => {
           e.stopPropagation();
+          const action = footer?.action;
           close();
-          footer?.action();
+          action?.();
         }}
       >
         <span class="dropdown-item-icon-text" aria-hidden="true">+</span><span>{footer.label}</span></button

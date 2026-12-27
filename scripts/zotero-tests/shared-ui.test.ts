@@ -581,6 +581,25 @@ describe('shared UI behavior in isolated Zotero', function () {
     assert.isNull(shell.querySelector('.model-dropdown-menu'));
   });
 
+  it('invokes dropdown footer actions when closing the menu', function () {
+    let calls = 0;
+    const footerMenu = mountTestMenu(shell, false, {
+      menuId: 'footer-action-fixture',
+      groups: [{ items: [{ id: 'item', label: 'Item' }] }],
+      footer: { label: 'Add model', action: () => calls++ },
+    });
+    try {
+      footerMenu.anchor.click();
+      const addButton = footerMenu.menu()?.querySelector<HTMLButtonElement>('.model-dropdown-add-button');
+      assert.exists(addButton, 'footer button renders inside the menu');
+      addButton!.click();
+      assert.isNull(footerMenu.menu(), 'clicking the footer button closes the menu');
+      assert.equal(calls, 1, 'footer action still runs after closing the menu');
+    } finally {
+      footerMenu.destroy();
+    }
+  });
+
   it('opens fixed workspace mode menus for inspection while keeping their choices disabled', function () {
     const ids = [`fixed-menu-${Date.now()}`, `article-menu-${Date.now()}`];
     const shadow = shell.attachShadow({ mode: 'open' });
