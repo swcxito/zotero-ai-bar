@@ -69,7 +69,7 @@
   const preview = $derived(user ? text?.trim() || (images?.length ? t('chat-turn-navigator-image-message') : reference?.trim() || '') : undefined);
 
   let messageEl = $state<HTMLElement>();
-  let complete = $state(false);
+  let complete = $state(untrack(() => response === 'saved'));
   let usage = $state.raw<ReplyUsage>();
   let started = $state(false);
   let retryDisabled = $state(false);
@@ -78,7 +78,9 @@
 
   let nextBlockId = 0;
   let blocks = $state<StreamBlock[]>(
-    untrack(() => (response ? [{ id: 'blk-0', kind: 'text', commentary: false, pending: false, markdown: '', inActivity: false }] : []))
+    untrack(() =>
+      response === 'streaming' ? [{ id: 'blk-0', kind: 'text', commentary: false, pending: false, markdown: '', inActivity: false }] : []
+    )
   );
   const blockEls = new Map<string, HTMLElement>();
   const reasoningNodes = new Map<string, Text>();
@@ -526,9 +528,13 @@
             {/each}
           </ToolActivity>
         {/if}
-        {#each visibleBlocks as block (block.id)}
-          {@render renderBlock(block)}
-        {/each}
+        {#if response === 'saved'}
+          <div class="chat-message-content"></div>
+        {:else}
+          {#each visibleBlocks as block (block.id)}
+            {@render renderBlock(block)}
+          {/each}
+        {/if}
         {#if stopped || failure !== undefined}
           <div class="chat-message-content" class:ai-bar-error-text={failure !== undefined} role="status">
             {failure ?? t('thinking-card-stopped')}

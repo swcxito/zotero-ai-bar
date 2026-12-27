@@ -38,7 +38,7 @@ export const chatUI: ChatUI = {
     return {
       ...app.elements(),
       refreshEmpty: app.refreshEmpty,
-      appendMessage: app.appendMessage,
+      insertMessages: app.insertMessages,
       removeMessage: app.removeMessage,
       clearMessages: app.clearMessages,
       destroy,

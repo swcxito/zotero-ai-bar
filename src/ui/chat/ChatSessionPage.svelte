@@ -49,12 +49,12 @@
   export function refreshEmpty() {
     emptyView?.refresh();
   }
-  export function appendMessage(props: MessageProps): { id: string; element: HTMLElement; view: MessageView } {
-    const id = `msg-${++nextId}`;
+  export function insertMessages(batch: MessageProps[], position: 'start' | 'end') {
+    const added = Array.from(batch, (props) => ({ id: `msg-${++nextId}`, props }));
     flushSync(() => {
-      items = [...items, { id, props }];
+      items = position === 'start' ? [...added, ...items] : [...items, ...added];
     });
-    return { id, element: itemElements.get(id)!, view: toView(id) };
+    return added.map(({ id }) => ({ id, element: itemElements.get(id)!, view: toView(id) }));
   }
   export function removeMessage(id: string) {
     flushSync(() => {

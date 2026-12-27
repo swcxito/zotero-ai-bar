@@ -71,12 +71,17 @@ function selectionsForContainer(doc: Document, container: HTMLElement): Selectio
   return selections;
 }
 
+function renderedLatex(element: Element) {
+  return (
+    element.querySelector('annotation[encoding="application/x-tex"]')?.textContent?.trim() ||
+    element.querySelector('annotation')?.textContent?.trim() ||
+    element.querySelector('.katex-mathml')?.textContent?.trim()
+  );
+}
+
 function replaceRenderedMath(root: ParentNode, doc: Document): void {
   const replaceMath = (element: Element, display: boolean) => {
-    const latex =
-      element.querySelector('annotation[encoding="application/x-tex"]')?.textContent?.trim() ||
-      element.querySelector('annotation')?.textContent?.trim() ||
-      element.querySelector('.katex-mathml')?.textContent?.trim();
+    const latex = renderedLatex(element);
     if (!latex) return;
     const placeholder = doc.createElement('span');
     placeholder.setAttribute('data-zaibar-math', display ? 'display' : 'inline');
@@ -234,9 +239,10 @@ function plainTextForNode(node: Node): string {
   if (element.hasAttribute('data-zaibar-copy-ignore')) return '';
   const tag = element.tagName.toLowerCase();
   const mathKind = element.getAttribute('data-zaibar-math');
-  if (mathKind) {
-    const latex = element.textContent?.trim() ?? '';
-    return mathKind === 'display' ? `$$\n${latex}\n$$` : `$${latex}$`;
+  const display = mathKind === 'display' || element.classList.contains('katex-display');
+  if (mathKind || display || element.classList.contains('katex')) {
+    const latex = mathKind ? element.textContent?.trim() : renderedLatex(element);
+    if (latex) return display ? `$$\n${latex}\n$$` : `$${latex}$`;
   }
   if (tag === 'br') return '\n';
   const content = Array.from(element.childNodes).map(plainTextForNode).join('');
@@ -248,19 +254,17 @@ function plainTextForNode(node: Node): string {
 export function htmlToPlainText(html: string): string {
   if (!html) return '';
   const parsed = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
-  return Array.from(parsed.body.childNodes)
+  return renderedElementToPlainText(parsed.body);
+}
+
+/** Read the existing DOM once, skipping KaTeX's visual glyphs and non-copyable controls. */
+export function renderedElementToPlainText(element: Element): string {
+  return Array.from(element.childNodes)
     .map(plainTextForNode)
     .join('')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
-}
-
-/** Convert an already-rendered chat element to plain text while retaining LaTeX delimiters. */
-export function renderedElementToPlainText(element: Element): string {
-  const clone = element.cloneNode(true) as HTMLElement;
-  replaceRenderedMath(clone, element.ownerDocument);
-  return htmlToPlainText(clone.innerHTML);
 }
 
 export function htmlToMarkdown(html: string): string {

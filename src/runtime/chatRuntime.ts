@@ -19,8 +19,12 @@ export function ownChatView(root: HTMLElement, destroy: () => void) {
 export function releaseChatTree(node: Node) {
   if (node.nodeType !== 1) return;
   const root = node as Element;
-  for (const view of Array.from(root.querySelectorAll('[data-zaibar-view]')).reverse()) releaseChatView(view);
+  releaseChatDescendants(root);
   releaseChatView(root);
+}
+
+export function releaseChatDescendants(root: Element) {
+  for (const view of Array.from(root.querySelectorAll('[data-zaibar-view]')).reverse()) releaseChatView(view);
 }
 
 export function releaseChatView(root: Element) {

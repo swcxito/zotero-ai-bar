@@ -1,4 +1,7 @@
 import { assert } from 'chai';
+import { getChatUI } from '../../src/runtime/chatRuntime';
+import { getString } from '../../src/utils/locale';
+import { appendChatMessage, clearChatMessages, getChatMessageView, registerChatMessageList } from '../../src/ui/hosts/chat/messages';
 import { Session } from '../../src/modules/chatManager';
 import { renderPersistedTranscript } from '../../src/ui/hosts/chat/chatUI';
 import { ChatHistoryStore, type PersistedTurn } from '../../src/modules/chatHistoryStore';
@@ -74,7 +77,7 @@ describe('History transcript rendering in real Zotero', function () {
     liveReply.dataset.markdown = 'Answer live';
     container.appendChild(liveReply);
     await rendering;
-    assert.equal(answers().filter((text) => text === 'Answer live').length, 1);
+    assert.deepEqual(answers(), ['Answer first', 'Answer second', 'Answer live']);
   });
 
   it('cancels pending replies when a new conversation clears the container', async function () {
@@ -84,6 +87,100 @@ describe('History transcript rendering in real Zotero', function () {
     container.dataset.conversationId = session.conversationId;
     await rendering;
     assert.lengthOf(container.children, 0);
+  });
+
+  describe('registered Svelte message list', function () {
+    let messages: HTMLElement;
+    let cleanup: () => void;
+    let batches: number[];
+
+    beforeEach(function () {
+      const page = getChatUI(container.ownerDocument).sessionPage(container, {
+        sidebar: true,
+        t: getString,
+        turnLabel: String,
+        translationLabel: String,
+      });
+      messages = page.messageContainer;
+      batches = [];
+      const release = registerChatMessageList(messages, {
+        ...page,
+        insertMessages(batch, position) {
+          batches.push(batch.length);
+          return page.insertMessages(batch, position);
+        },
+      });
+      cleanup = () => {
+        release();
+        page.destroy();
+      };
+    });
+
+    afterEach(function () {
+      cleanup();
+    });
+
+    it('mounts one historical batch before a live reply without losing its view or content', async function () {
+      session.persistedTurns = Array.from({ length: 40 }, (_, i) => turn(String(i)));
+      const restoring = renderPersistedTranscript(session, messages);
+      const live = appendChatMessage(messages, { response: 'streaming' });
+      const view = getChatMessageView(live);
+      live.querySelector('.chat-message-content')!.textContent = 'live answer';
+      session.persistedTurns.push(turn('live'));
+      await restoring;
+      assert.deepEqual(batches, [1, 80]);
+      assert.strictEqual(messages.lastElementChild, live);
+      assert.isDefined(view);
+      assert.strictEqual(getChatMessageView(live), view);
+      assert.include(live.textContent, 'live answer');
+      const replies = Array.from(messages.querySelectorAll<HTMLElement>('[data-markdown]'));
+      assert.deepEqual(
+        replies.map((el) => el.dataset.markdown),
+        Array.from({ length: 40 }, (_, i) => 'Answer ' + i)
+      );
+      assert.isNull(messages.querySelector('[data-markdown] .chat-actions.hidden'));
+      clearChatMessages(messages);
+      assert.isUndefined(getChatMessageView(live));
+      assert.isUndefined(getChatMessageView(replies[0]));
+      assert.equal(messages.childElementCount, 0);
+    });
+
+    it('discards a superseded batch and preserves translations, links and per-row copy targets', async function () {
+      const stale = renderPersistedTranscript(session, messages);
+      session.conversationId = 'replacement';
+      const markdown = 'See [results](https://example.org/) and $x_1$.';
+      session.persistedTurns = [
+        { ...turn('new'), referenceText: 'Selected text', sourceLabel: 'Paper', assistantMarkdown: markdown },
+        { id: 'translation', createdAt: 2, referenceText: 'Original text', assistantMarkdown: 'Translation' },
+      ];
+      await Promise.all([stale, renderPersistedTranscript(session, messages)]);
+      assert.deepEqual(batches, [3]);
+      const [user, reply, translation] = Array.from(messages.children) as HTMLElement[];
+      assert.include(user.querySelector('.chat-reference-card')?.textContent, 'Selected text');
+      assert.include(reply.querySelector('.chat-source-label')?.textContent, 'Paper');
+      assert.equal(reply.querySelector('a')?.dataset.bound, '1');
+      assert.equal(reply.dataset.chatPreviewText, 'See results and $x_1$.');
+      assert.equal(translation.dataset.chatTranslationPreview, 'Original text');
+      assert.equal(translation.dataset.chatPreviewText, 'Translation');
+      const copied: string[] = [];
+      const previous = (globalThis as any).ztoolkit;
+      try {
+        (globalThis as any).ztoolkit = {
+          Clipboard: class {
+            addText(text: string) {
+              return { copy: () => copied.push(text) };
+            }
+          },
+        };
+        reply.querySelectorAll<HTMLButtonElement>('.chat-actions button')[1].click();
+        translation.querySelector<HTMLButtonElement>('.chat-actions button')!.click();
+        reply.querySelector<HTMLButtonElement>('.chat-actions button')!.click();
+        assert.deepEqual(copied, [markdown, 'Translation', 'See results and $x_1$.']);
+        assert.exists(reply.querySelector('.katex'));
+      } finally {
+        (globalThis as any).ztoolkit = previous;
+      }
+    });
   });
 
   it('restores one copy per turn after writing and reading the actual history file', async function () {

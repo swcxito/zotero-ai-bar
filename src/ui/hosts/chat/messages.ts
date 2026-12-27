@@ -16,7 +16,7 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
-import { getChatUI, releaseChatTree, ownChatView } from '../../../runtime/chatRuntime';
+import { getChatUI, releaseChatTree, releaseChatDescendants, ownChatView } from '../../../runtime/chatRuntime';
 import { windowServices } from '../../../runtime/windowServices';
 import { applyChatAuxiliaryFontSize } from '../../../utils/chatFontSize';
 import { getString } from '../../../utils/locale';
@@ -41,8 +41,10 @@ export interface ChatBoxProps {
  */
 function getAnswerText(messageEl: Element | null | undefined): string {
   if (!messageEl) return '';
+  const excluded = '.chat-tool-activity, .tool-call-box, .chat-source-label, .chat-actions';
+  if (!messageEl.querySelector(excluded)) return renderedElementToPlainText(messageEl);
   const clone = messageEl.cloneNode(true) as HTMLElement;
-  clone.querySelectorAll('.chat-tool-activity, .tool-call-box, .chat-source-label, .chat-actions').forEach((el) => el.remove());
+  clone.querySelectorAll(excluded).forEach((el) => el.remove());
   return renderedElementToPlainText(clone);
 }
 
@@ -52,12 +54,10 @@ export function captureAssistantPreviewSnapshot(assistant: HTMLElement) {
 
 const messages = new WeakMap<Node, MessageView>();
 const removers = new WeakMap<Node, () => void>();
-const messageLists = new WeakMap<HTMLElement, Pick<SessionPageView, 'appendMessage' | 'removeMessage' | 'clearMessages'>>();
+type MessageList = Pick<SessionPageView, 'insertMessages' | 'removeMessage' | 'clearMessages'>;
+const messageLists = new WeakMap<HTMLElement, MessageList>();
 
-export function registerChatMessageList(
-  container: HTMLElement,
-  page: Pick<SessionPageView, 'appendMessage' | 'removeMessage' | 'clearMessages'>
-): () => void {
+export function registerChatMessageList(container: HTMLElement, page: MessageList): () => void {
   messageLists.set(container, page);
   return () => {
     clearChatMessages(container);
@@ -101,22 +101,20 @@ export function removeChatMessage(node: Element) {
 }
 
 export function clearChatMessages(container: HTMLElement) {
-  for (const child of Array.from(container.children)) {
-    releaseChatTree(child);
-    if (messageLists.has(container)) {
-      messages.delete(child);
-      removers.delete(child);
-    } else {
-      disposeChatMessage(child);
-    }
-  }
   const page = messageLists.get(container);
-  if (page) {
-    page.clearMessages();
-    for (const extra of Array.from(container.children)) extra.remove();
-  } else {
+  if (!page) {
+    for (const child of Array.from(container.children)) disposeChatMessage(child);
     container.replaceChildren();
+    return;
   }
+  // The page owns all rows. Release nested views in one pass before Svelte unmounts them.
+  releaseChatDescendants(container);
+  for (const child of container.children) {
+    messages.delete(child);
+    removers.delete(child);
+  }
+  page.clearMessages();
+  for (const extra of Array.from(container.children)) extra.remove();
 }
 
 function buildCopyHandler(getBox: () => HTMLElement | undefined): MessageProps['copy'] {
@@ -132,29 +130,58 @@ function buildCopyHandler(getBox: () => HTMLElement | undefined): MessageProps['
   };
 }
 
-export function appendChatMessage(container: HTMLElement, options: Omit<ChatBoxProps, 'doc'>): HTMLElement {
-  const page = messageLists.get(container);
-  if (!page) {
-    const box = ChatBox({ doc: container.ownerDocument, ...options });
-    container.appendChild(box);
-    return box;
-  }
+export type ChatMessageOptions = Omit<ChatBoxProps, 'doc'>;
+
+function prepareMessage(options: ChatMessageOptions, t: MessageProps['t']) {
   const ref: { element?: HTMLElement } = {};
-  const created = page.appendMessage({
-    ...windowServices,
+  const props: MessageProps = {
+    t,
     ...options.message,
     user: options.isUser ?? false,
     source: options.source,
     response: options.response,
     retry: options.onRegenerate,
     copy: buildCopyHandler(() => ref.element),
+  };
+  return { props, ref };
+}
+
+export function insertChatMessages(container: HTMLElement, batch: ChatMessageOptions[], position: 'start' | 'end'): HTMLElement[] {
+  if (!batch.length) return [];
+  const page = messageLists.get(container);
+  if (!page) {
+    const fragment = container.ownerDocument.createDocumentFragment();
+    const boxes = batch.map((options) => ChatBox({ doc: container.ownerDocument, ...options }));
+    for (const box of boxes) fragment.appendChild(box);
+    container.insertBefore(fragment, position === 'start' ? container.firstChild : null);
+    return boxes;
+  }
+  // Resolve repeated button labels once per transcript, without sharing them across windows.
+  const labels = new Map<string, string>();
+  const translate: MessageProps['t'] = (id) => {
+    const cached = labels.get(id);
+    if (cached !== undefined) return cached;
+    const label = windowServices.t(id);
+    labels.set(id, label);
+    return label;
+  };
+  const prepared = batch.map((options) => prepareMessage(options, batch.length > 1 ? translate : windowServices.t));
+  const created = page.insertMessages(
+    prepared.map(({ props }) => props),
+    position
+  );
+  return created.map(({ element, id, view }, index) => {
+    const { ref, props } = prepared[index];
+    ref.element = element;
+    if (props.reference) applyChatAuxiliaryFontSize(element);
+    messages.set(element, view);
+    removers.set(element, () => page.removeMessage(id));
+    return element;
   });
-  const box = created.element;
-  ref.element = box;
-  if (options.message?.reference) applyChatAuxiliaryFontSize(box);
-  messages.set(box, created.view);
-  removers.set(box, () => page.removeMessage(created.id));
-  return box;
+}
+
+export function appendChatMessage(container: HTMLElement, options: ChatMessageOptions): HTMLElement {
+  return insertChatMessages(container, [options], 'end')[0];
 }
 
 export function appendUserMessageBubble(

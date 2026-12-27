@@ -98,7 +98,7 @@ export interface SessionPageView {
   shell: HTMLElement;
   messageContainer: HTMLElement;
   refreshEmpty: () => void;
-  appendMessage: (props: MessageProps) => { id: string; element: HTMLElement; view: MessageView };
+  insertMessages: (props: MessageProps[], position: 'start' | 'end') => { id: string; element: HTMLElement; view: MessageView }[];
   removeMessage: (id: string) => void;
   clearMessages: () => void;
   destroy: () => void;

@@ -33,7 +33,9 @@
       timer = window.setTimeout(() => (copied = false), code ? 1600 : 4000);
     }
   }
-  onDestroy(() => window.clearTimeout(timer));
+  onDestroy(() => {
+    if (timer !== undefined) window.clearTimeout(timer);
+  });
 </script>
 
 {#if code}

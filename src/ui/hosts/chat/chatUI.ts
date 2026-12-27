@@ -24,6 +24,8 @@ import { getChatUI, ownChatView, releaseChatView } from '../../../runtime/chatRu
 import type { ToolDetails, TranslationData } from '../../chat/contract';
 import {
   appendChatMessage,
+  insertChatMessages,
+  type ChatMessageOptions,
   appendUserMessageBubble,
   clearChatMessages,
   finishChatMessage,
@@ -72,22 +74,32 @@ export async function renderPersistedTranscript(session: Session, container: HTM
   const turns = session.persistedTurns.map((turn) => ({ ...turn }));
   const itemId = session.itemId;
 
+  const batch: ChatMessageOptions[] = [];
+  const replies: { index: number; html: string; markdown: string; translation?: string }[] = [];
+  const context: MarkdownRenderContext = new Map();
   for (const turn of turns) {
     if (!isCurrentRender()) return;
-    // Wait for Markdown before mounting either bubble. A newer render may take over.
-    const html = await renderMarkdown(turn.assistantMarkdown, itemId);
-    if (!isCurrentRender()) return;
+    const html = await renderMarkdown(turn.assistantMarkdown, itemId, context);
     if (turn.userText) {
-      appendUserMessageBubble(container, turn.userText, [], () => undefined, turn.referenceText);
+      batch.push({
+        isUser: true,
+        message: { text: turn.userText, images: [], reference: turn.referenceText?.trim() ? turn.referenceText : undefined },
+      });
     }
-    const pop = appendChatMessage(container, { source: turn.sourceLabel, response: 'saved' });
-    setChatTranslationPreview(pop, !turn.userText ? turn.referenceText : undefined);
+    replies.push({ index: batch.length, html, markdown: turn.assistantMarkdown, translation: !turn.userText ? turn.referenceText : undefined });
+    batch.push({ source: turn.sourceLabel, response: 'saved' });
+  }
+  if (!isCurrentRender()) return;
+  // A live turn can start during Markdown resolution. Keep it after the restored transcript.
+  const boxes = insertChatMessages(container, batch, 'start');
+  for (const { index, html, markdown, translation } of replies) {
+    const pop = boxes[index];
+    setChatTranslationPreview(pop, translation);
     const content = pop.querySelector<HTMLElement>('.chat-message-content')!;
     content.innerHTML = html;
     attachMarkdownHandlers(content);
-    pop.dataset.markdown = turn.assistantMarkdown;
+    pop.dataset.markdown = markdown;
     captureAssistantPreviewSnapshot(pop);
-    finishChatMessage(pop);
   }
   if (isCurrentRender()) container.scrollTop = container.scrollHeight;
 }

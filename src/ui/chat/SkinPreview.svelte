@@ -7,11 +7,9 @@
   const { root, t, markdown, copy }: PreviewProps & { root: HTMLElement } = $props();
   const question = 'Transformer 为什么不需要循环结构？请结合论文解释它处理长距离依赖的优势，并给我一个直观例子。';
   const followup = '再简短总结一下。';
-  let reply: ReturnType<typeof Message>;
   onMount(() => {
     root.className = 'zaibar-skin-preview message-container';
     root.setAttribute('aria-label', '皮肤预览');
-    reply.finish();
     markdown(root.querySelector<HTMLElement>('.chat-message-content')!, PREVIEW_ANSWER);
   });
 </script>
@@ -25,7 +23,6 @@
   expanded={true}
 />
 <Message
-  bind:this={reply}
   {t}
   user={false}
   response="saved"
