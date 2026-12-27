@@ -46,10 +46,11 @@
 
   let markerPositions = $state.raw<number[]>([]);
   let activeIndex = $state(-1);
-  let hoveredIndex = $state<number | null>(null);
+  let expandedIndex = $state<number | null>(null);
+  let suppressPreviewUntilLeave = $state(false);
+  const hoveredIndex = $derived(suppressPreviewUntilLeave ? null : expandedIndex);
   let pointerInside = false;
   let pointerDown = false;
-  let suppressHoverUntilLeave = false;
   let keyboardFocused = false;
   let scheduledFrame: number | undefined;
   let disposed = false;
@@ -99,7 +100,7 @@
         }
     }
     turns = nextTurns;
-    if (hoveredIndex !== null && hoveredIndex >= turns.length) hoveredIndex = turns.length ? turns.length - 1 : null;
+    if (expandedIndex !== null && expandedIndex >= turns.length) expandedIndex = turns.length ? turns.length - 1 : null;
 
     const hasRoom = shell.clientWidth >= CHAT_TURN_NAVIGATOR_MIN_WIDTH;
     shell.dataset.navigatorCompact = String(shouldUseCompactNavigator(shell.clientWidth, getRootFontSize()));
@@ -110,9 +111,9 @@
     if (!visible) {
       pointerInside = false;
       pointerDown = false;
-      suppressHoverUntilLeave = false;
+      suppressPreviewUntilLeave = false;
       keyboardFocused = false;
-      hoveredIndex = null;
+      expandedIndex = null;
       markerPositions = [];
       maskBounds = undefined;
       return;
@@ -157,40 +158,43 @@
 
   const showIndex = (index: number) => {
     if (index < 0 || index >= turns.length) return;
-    hoveredIndex = index;
+    expandedIndex = index;
   };
 
   const onPointerMove = (event: PointerEvent) => {
     if (shell.dataset.navigatorVisible !== 'true') return;
     pointerInside = true;
-    if (suppressHoverUntilLeave) return;
     const rect = rail.getBoundingClientRect();
     const targetIndex = getMarkerHitIndex(markerPositions, event.clientY - rect.top);
     if (targetIndex >= 0) {
       showIndex(targetIndex);
     } else {
-      hoveredIndex = null;
+      expandedIndex = null;
     }
   };
   const onPointerLeave = () => {
     pointerInside = false;
     pointerDown = false;
-    suppressHoverUntilLeave = false;
+    suppressPreviewUntilLeave = false;
     if (keyboardFocused && isRailFocused()) return;
     keyboardFocused = false;
-    hoveredIndex = null;
+    expandedIndex = null;
   };
   const onPointerDown = (event: PointerEvent) => {
     if (event.button !== 0 || shell.dataset.navigatorVisible !== 'true') return;
     event.preventDefault();
+    pointerInside = true;
     pointerDown = true;
     keyboardFocused = false;
-    hoveredIndex = null;
     const rect = rail.getBoundingClientRect();
     const targetIndex = getMarkerHitIndex(markerPositions, event.clientY - rect.top);
     if (targetIndex >= 0) {
       jumpToTurn(targetIndex);
-      suppressHoverUntilLeave = true;
+      expandedIndex = targetIndex;
+      suppressPreviewUntilLeave = true;
+    } else {
+      expandedIndex = null;
+      suppressPreviewUntilLeave = false;
     }
     rail.blur();
   };
@@ -203,29 +207,34 @@
     event.preventDefault();
   };
   const onFocus = () => {
-    if (pointerDown || shell.dataset.navigatorVisible !== 'true') {
+    if (shell.dataset.navigatorVisible !== 'true') {
       keyboardFocused = false;
-      hoveredIndex = null;
+      expandedIndex = null;
       rail.blur();
       return;
     }
-    suppressHoverUntilLeave = false;
+    if (pointerDown) {
+      keyboardFocused = false;
+      rail.blur();
+      return;
+    }
+    suppressPreviewUntilLeave = false;
     keyboardFocused = true;
     showIndex(activeIndex >= 0 ? activeIndex : 0);
   };
   const onBlur = () => {
     keyboardFocused = false;
     if (pointerInside) return;
-    hoveredIndex = null;
+    expandedIndex = null;
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (!turns.length) return;
-    suppressHoverUntilLeave = false;
+    suppressPreviewUntilLeave = false;
     if (event.key === 'Escape') {
-      hoveredIndex = null;
+      expandedIndex = null;
       return;
     }
-    let nextIndex = hoveredIndex ?? Math.max(0, activeIndex);
+    let nextIndex = expandedIndex ?? Math.max(0, activeIndex);
     if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') nextIndex = Math.max(0, nextIndex - 1);
     else if (event.key === 'ArrowDown' || event.key === 'ArrowRight') nextIndex = Math.min(turns.length - 1, nextIndex + 1);
     else if (event.key === 'Home') nextIndex = 0;
@@ -247,9 +256,9 @@
     const onWindowBlur = () => {
       pointerInside = false;
       pointerDown = false;
-      suppressHoverUntilLeave = false;
+      suppressPreviewUntilLeave = false;
       keyboardFocused = false;
-      hoveredIndex = null;
+      expandedIndex = null;
     };
     view?.addEventListener('blur', onWindowBlur);
 
@@ -295,7 +304,7 @@
   class="chat-turn-navigator"
   aria-label={t('chat-turn-navigator-label')}
   tabindex="0"
-  data-expanded={String(hoveredIndex !== null)}
+  data-expanded={String(expandedIndex !== null)}
   style:--chat-turn-navigator-mask-top={maskBounds ? maskBounds.top + 'px' : undefined}
   style:--chat-turn-navigator-mask-height={maskBounds ? maskBounds.height + 'px' : undefined}
   onpointermove={onPointerMove}
@@ -317,7 +326,7 @@
         data-active={String(index === activeIndex)}
         data-hovered={String(index === hoveredIndex)}
         style:top={position + 'px'}
-        style:width={(hoveredIndex === null ? 8 : getHoverMarkerWidth(index, hoveredIndex)) + 'px'}
+        style:width={(expandedIndex === null ? 8 : getHoverMarkerWidth(index, expandedIndex)) + 'px'}
       ></span>
     {/each}
   </div>

@@ -224,24 +224,32 @@ describe('review regressions in isolated Zotero', function () {
       rail.dispatchEvent(new win.PointerEvent('pointerup', { bubbles: true, button: 0, clientX: p3.x, clientY: p3.y }));
       await wait();
       assert.isTrue(preview.hidden, 'clicking a marker hides the preview immediately');
+      assert.equal(rail.dataset.expanded, 'true', 'clicking a marker keeps the rail extended while the pointer stays inside');
+      assert.equal(markers[3].style.width, '26px', 'clicked marker stays extended');
       assert.notStrictEqual(doc.activeElement, rail, 'clicking a marker must not leave the rail focused');
 
       // Moving across a neighboring marker while leaving the rail must not reopen or stick the preview.
       rail.dispatchEvent(new win.PointerEvent('pointermove', { bubbles: true, clientX: p4.x, clientY: p4.y }));
       await wait();
       assert.isTrue(preview.hidden, 'passing an adjacent marker before leaving stays hidden');
+      assert.equal(rail.dataset.expanded, 'true', 'moving along the rail after a click keeps it extended');
+      assert.equal(markers[4].style.width, '26px', 'extended wave follows the pointer along the rail');
       rail.dispatchEvent(new win.PointerEvent('pointerleave', { bubbles: false, clientX: p4.x - 40, clientY: p4.y }));
       await wait();
       assert.isTrue(preview.hidden, 'leaving the rail after a click keeps the preview hidden');
+      assert.equal(rail.dataset.expanded, 'false', 'leaving the rail collapses the markers');
+      assert.equal(markers[4].style.width, '8px', 'markers retract to idle width on leave');
 
       // Re-entering the rail restores normal hover preview and dismisses on leave.
       rail.dispatchEvent(new win.PointerEvent('pointermove', { bubbles: true, clientX: p5.x, clientY: p5.y }));
       await wait();
       assert.isFalse(preview.hidden, 're-entering the rail restores hover previews');
+      assert.equal(rail.dataset.expanded, 'true', 're-entering the rail extends the markers');
       assert.equal(rail.querySelector('.chat-turn-navigator-preview-user')?.textContent?.trim(), 'Question 5');
       rail.dispatchEvent(new win.PointerEvent('pointerleave', { bubbles: false, clientX: p5.x - 40, clientY: p5.y }));
       await wait();
       assert.isTrue(preview.hidden, 'leaving the rail dismisses the hover preview');
+      assert.equal(rail.dataset.expanded, 'false', 'leaving the rail collapses the markers');
 
       // Native Gecko mouse synthesis verifies EventStateManager never focuses the rail on click.
       const utils = (win as any).windowUtils;
@@ -256,11 +264,14 @@ describe('review regressions in isolated Zotero', function () {
         utils.sendMouseEvent('mouseup', p6.x, p6.y, 0, 1, 0);
         await wait();
         assert.isTrue(preview.hidden, 'native click hides preview');
+        assert.equal(rail.dataset.expanded, 'true', 'native click keeps rail extended until pointer exits');
+        assert.equal(markers[6].style.width, '26px', 'native click keeps marker extended');
         assert.notStrictEqual(doc.activeElement, rail, 'native click does not focus rail');
         utils.sendMouseEvent('mousemove', p7.x, p7.y, 0, 0, 0);
         utils.sendMouseEvent('mousemove', railRect.left - 30, p7.y, 0, 0, 0);
         await wait();
         assert.isTrue(preview.hidden, 'moving away natively after click keeps preview hidden');
+        assert.equal(rail.dataset.expanded, 'false', 'moving away natively collapses the rail');
       }
 
       // Keyboard focus still opens previews and Escape / blur dismisses them.
