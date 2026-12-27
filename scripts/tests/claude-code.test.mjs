@@ -1542,11 +1542,11 @@ test('opt-in custom CLI settings include custom models and label custom-mapped a
   assert.deepEqual(
     models.map((m) => [m.id, m.name]),
     [
-      ['default', 'Claude Code · Default (deepseek-flash[1m])'],
-      ['opus', 'Claude Code · Opus (glm-5)'],
-      ['sonnet', 'Claude Code · Sonnet (glm-4.7)'],
-      ['haiku', 'Claude Code · Haiku (glm-4.5-air)'],
-      ['deepseek-ai/DeepSeek-V3', 'Claude Code · deepseek-ai/DeepSeek-V3'],
+      ['default', 'Default (deepseek-flash[1m])'],
+      ['opus', 'Opus (glm-5)'],
+      ['sonnet', 'Sonnet (glm-4.7)'],
+      ['haiku', 'Haiku (glm-4.5-air)'],
+      ['deepseek-ai/DeepSeek-V3', 'deepseek-ai/DeepSeek-V3'],
     ]
   );
   assert.deepEqual(models[0].efforts, ['low', 'medium', 'high']);

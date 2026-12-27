@@ -338,11 +338,11 @@ export function claudeCodeModels(list: unknown, allowCustomSettings = false): Cl
     if (named) {
       name = `Claude ${version}`;
     } else if (allowCustomSettings && id === 'default' && resolved) {
-      name = `Claude Code · Default (${resolved})`;
+      name = `Default (${resolved})`;
     } else if (allowCustomSettings && ['opus', 'sonnet', 'haiku'].includes(id) && display && display.toLowerCase() !== id) {
-      name = `Claude Code · ${id.charAt(0).toUpperCase()}${id.slice(1)} (${display})`;
+      name = `${id.charAt(0).toUpperCase()}${id.slice(1)} (${display})`;
     } else {
-      name = `Claude Code · ${display || id}`;
+      name = display || id;
     }
     models.set(id, {
       id,
