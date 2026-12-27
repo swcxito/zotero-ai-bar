@@ -174,47 +174,69 @@ async function networkEnvironment(allowCustomSettings = allowCustomClaudeSetting
 export async function checkClaudeCode(
   manual?: string,
   signal?: AbortSignal,
-  allowCustom = allowCustomClaudeSettings()
+  allowCustom = allowCustomClaudeSettings(),
+  onVerified?: (command: string, version: string) => void
 ): Promise<{ path: string; version: string; plan: string; email?: string }> {
   signal?.throwIfAborted();
   const command = await findClaudeCode(manual);
   const env = claudeEnvironment(subprocess().getEnvironment(), allowCustom);
-  const version = (await diagnostic(command, ['--version'], env, signal)).trim();
-  if (!/Claude Code/i.test(version)) throw new Error('The selected executable is not recognized as official Claude Code.');
-  const help = await diagnostic(command, ['--help'], env, signal);
-  if (REQUIRED_CLAUDE_FLAGS.some((flag) => !help.includes(flag)))
-    throw new Error('Update Claude Code: required streaming/isolation options are missing.');
-  let status: any;
+  const diagAbort = new AbortController();
+  const onAbort = () => diagAbort.abort(signal?.reason);
+  signal?.addEventListener('abort', onAbort, { once: true });
+  const versionPromise = diagnostic(command, ['--version'], env, diagAbort.signal);
+  const helpPromise = diagnostic(command, ['--help'], env, diagAbort.signal);
+  const authPromise = diagnostic(command, ['auth', 'status', '--json'], env, diagAbort.signal);
+  // Prevent unhandled rejection if version/help fail before auth settles.
+  authPromise.catch(() => undefined);
   try {
-    status = JSON.parse(await diagnostic(command, ['auth', 'status', '--json'], env, signal));
-  } catch {
+    const [versionResult, helpResult] = await Promise.allSettled([versionPromise, helpPromise]);
     signal?.throwIfAborted();
-    throw new Error(
-      allowCustom
-        ? 'Unable to check Claude Code configuration. Configure Claude Code in a terminal and verify `claude auth status --json`, then retry.'
-        : 'Unable to check Claude Code login. Run claude and sign in with your Claude account, then retry.'
-    );
+    if (versionResult.status === 'rejected') throw versionResult.reason;
+    const version = versionResult.value.trim();
+    if (!/Claude Code/i.test(version)) throw new Error('The selected executable is not recognized as official Claude Code.');
+    if (helpResult.status === 'rejected') throw helpResult.reason;
+    const help = helpResult.value;
+    if (REQUIRED_CLAUDE_FLAGS.some((flag) => !help.includes(flag)))
+      throw new Error('Update Claude Code: required streaming/isolation options are missing.');
+    // Binary identity and required flags are verified; callers may overlap model discovery with auth status.
+    onVerified?.(command, version);
+    let status: any;
+    try {
+      status = JSON.parse(await authPromise);
+    } catch {
+      signal?.throwIfAborted();
+      throw new Error(
+        allowCustom
+          ? 'Unable to check Claude Code configuration. Configure Claude Code in a terminal and verify `claude auth status --json`, then retry.'
+          : 'Unable to check Claude Code login. Run claude and sign in with your Claude account, then retry.'
+      );
+    }
+    if (status.loggedIn !== true || (!allowCustom && status.authMethod !== 'claude.ai'))
+      throw new Error(
+        allowCustom
+          ? 'Claude Code is not configured or signed in. Sign in or configure your provider in Claude Code, then retry.'
+          : 'Sign in to the official Claude Code CLI using your Claude subscription, or enable custom CLI settings below to use your existing third-party/API configuration.'
+      );
+    signal?.throwIfAborted();
+    if (manual?.trim()) setPref('claudeCode.runtimePath', command);
+    const plan =
+      typeof status.subscriptionType === 'string' && status.subscriptionType
+        ? status.subscriptionType
+        : status.authMethod === 'claude.ai'
+          ? 'Claude account'
+          : typeof status.apiProvider === 'string' && status.apiProvider && status.apiProvider !== 'firstParty'
+            ? status.apiProvider
+            : typeof status.authMethod === 'string' && status.authMethod
+              ? status.authMethod
+              : 'custom';
+    const email = typeof status.email === 'string' && status.email.includes('@') ? status.email.trim() : undefined;
+    return { path: command, version, plan, ...(email ? { email } : {}) };
+  } catch (error) {
+    diagAbort.abort(error);
+    throw error;
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
   }
-  if (status.loggedIn !== true || (!allowCustom && status.authMethod !== 'claude.ai'))
-    throw new Error(
-      allowCustom
-        ? 'Claude Code is not configured or signed in. Sign in or configure your provider in Claude Code, then retry.'
-        : 'Sign in to the official Claude Code CLI using your Claude subscription, or enable custom CLI settings below to use your existing third-party/API configuration.'
-    );
-  signal?.throwIfAborted();
-  if (manual?.trim()) setPref('claudeCode.runtimePath', command);
-  const plan =
-    typeof status.subscriptionType === 'string' && status.subscriptionType
-      ? status.subscriptionType
-      : status.authMethod === 'claude.ai'
-        ? 'Claude account'
-        : typeof status.apiProvider === 'string' && status.apiProvider && status.apiProvider !== 'firstParty'
-          ? status.apiProvider
-          : typeof status.authMethod === 'string' && status.authMethod
-            ? status.authMethod
-            : 'custom';
-  const email = typeof status.email === 'string' && status.email.includes('@') ? status.email.trim() : undefined;
-  return { path: command, version, plan, ...(email ? { email } : {}) };
 }
 
 /** The models the official CLI offers this account (as in its /model picker). No model call is made. */

@@ -458,23 +458,26 @@ class CodexRuntime {
       let policyRejected = false;
       let runtimeDetected = false;
       this.changed();
-      await prepareDirectories();
-      const candidates = await discoverCandidates();
+      const [, candidates] = await Promise.all([prepareDirectories(), discoverCandidates()]);
       for (const candidate of candidates) {
         if (this.stopped) return undefined;
         try {
           const version = await runLocal(candidate.path, ['--version']);
           runtimeDetected = true;
-          const features = await runLocal(candidate.path, ['features', 'list']);
+          const [featuresResult, helpResult] = await Promise.allSettled([
+            runLocal(candidate.path, ['features', 'list']),
+            runLocal(candidate.path, ['app-server', '--help']),
+          ]);
+          if (featuresResult.status === 'rejected') throw featuresResult.reason;
           let policy: Record<string, unknown>;
           try {
-            policy = runtimePolicy(version, features);
+            policy = runtimePolicy(version, featuresResult.value);
           } catch (error) {
             policyRejected = true;
             throw error;
           }
-          const help = await runLocal(candidate.path, ['app-server', '--help']);
-          if (!help.includes('generate-json-schema'))
+          if (helpResult.status === 'rejected') throw helpResult.reason;
+          if (!helpResult.value.includes('generate-json-schema'))
             throw new Error(codexString('codex-error-app-server-unsupported', '缺少 App Server 协议支持。'));
           this.info = { ...candidate, version: version.trim(), policy };
           this.status = codexString('codex-status-ready', '运行时就绪');
@@ -529,9 +532,15 @@ class CodexRuntime {
 
   private async startConnection(generation: number): Promise<CodexRpc> {
     const cached = !!this.info;
-    const info = this.info || (await this.detect());
+    const [infoResult, networkResult] = await Promise.allSettled([
+      this.info ? Promise.resolve(this.info) : this.detect(),
+      runtimeNetworkEnvironment(),
+    ]);
+    if (infoResult.status === 'rejected') throw infoResult.reason;
+    const info = infoResult.value;
     if (!info) throw new Error(this.status);
-    const network = await runtimeNetworkEnvironment();
+    if (networkResult.status === 'rejected') throw networkResult.reason;
+    const network = networkResult.value;
     if (this.stopped || generation !== this.generation) throw new Error(codexString('codex-error-connection-cancelled', '连接已取消。'));
     let process: any;
     try {

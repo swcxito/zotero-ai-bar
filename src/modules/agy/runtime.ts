@@ -266,59 +266,73 @@ export async function checkAgy(manual?: string, signal?: AbortSignal): Promise<A
   signal?.throwIfAborted();
   const command = await findAgy(manual);
   const baseEnv = agyEnvironment(subprocess().getEnvironment());
-  const [help, email] = await Promise.all([
-    diagnostic(command, ['acp', '--help'], baseEnv, signal),
-    diagnostic(command, ['login', '--status'], baseEnv, signal)
-      .then((output) => agyEmailFromLoginStatus(output))
-      .catch(() => undefined),
-  ]);
-  if (REQUIRED_AGY_ACP_FLAGS.some((flag) => !help.includes(flag))) {
-    throw new Error('Update Antigravity CLI: required ACP isolation options are missing.');
-  }
-  const env = await networkEnvironment();
-  signal?.throwIfAborted();
-
-  let contextWindow = 0;
-  const acp = await startAcpProcess(command, env, signal, undefined, (size) => {
-    contextWindow = size;
-  });
-  const onAbort = () => void acp.cleanup();
-  signal?.addEventListener('abort', onAbort, { once: true });
+  const emailAbort = new AbortController();
+  const onExternalAbort = () => emailAbort.abort(signal?.reason);
+  signal?.addEventListener('abort', onExternalAbort, { once: true });
+  const emailPromise = diagnostic(command, ['login', '--status'], baseEnv, emailAbort.signal)
+    .then((output) => agyEmailFromLoginStatus(output))
+    .catch(() => undefined);
   try {
+    const [helpResult, envResult] = await Promise.allSettled([diagnostic(command, ['acp', '--help'], baseEnv, signal), networkEnvironment()]);
     signal?.throwIfAborted();
-    let created: any;
+    if (helpResult.status === 'rejected') throw helpResult.reason;
+    if (REQUIRED_AGY_ACP_FLAGS.some((flag) => !helpResult.value.includes(flag))) {
+      throw new Error('Update Antigravity CLI: required ACP isolation options are missing.');
+    }
+    if (envResult.status === 'rejected') throw envResult.reason;
+    const env = envResult.value;
+
+    let contextWindow = 0;
+    const acp = await startAcpProcess(command, env, signal, undefined, (size) => {
+      contextWindow = size;
+    });
+    const onAbort = () => void acp.cleanup();
+    signal?.addEventListener('abort', onAbort, { once: true });
     try {
-      created = await acp.client.request('session/new', { cwd: directory(), mcpServers: [] }, 30000);
-    } catch (error) {
       signal?.throwIfAborted();
-      throw formatAgyAuthError(error);
+      let created: any;
+      try {
+        created = await acp.client.request('session/new', { cwd: directory(), mcpServers: [] }, 30000);
+      } catch (error) {
+        signal?.throwIfAborted();
+        throw formatAgyAuthError(error);
+      }
+      const models = agyModelsFromSessionNew(created);
+      if (!models.length) {
+        throw new Error('Antigravity CLI returned no models. Run agy (or agy acp --login) in a terminal to sign in, then retry.');
+      }
+      const currentModelId = typeof created?.models?.currentModelId === 'string' ? created.models.currentModelId : undefined;
+      const contextModelId = currentModelId
+        ? models.find(
+            (m) => m.id === currentModelId || m.defaultModelId === currentModelId || Object.values(m.effortModelIds).includes(currentModelId)
+          )?.id
+        : undefined;
+      const [email] = await Promise.all([
+        emailPromise,
+        typeof created?.sessionId === 'string'
+          ? acp.client.request('session/close', { sessionId: created.sessionId }, 5000).catch(() => undefined)
+          : Promise.resolve(),
+      ]);
+      signal?.throwIfAborted();
+      if (manual?.trim()) setPref('agy.runtimePath', command);
+      return {
+        path: command,
+        version: acp.version,
+        plan: agyTierFromSessionNew(created),
+        ...(email ? { email } : {}),
+        models,
+        contextWindow,
+        contextModelId,
+      };
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
+      await acp.cleanup();
     }
-    const models = agyModelsFromSessionNew(created);
-    if (!models.length) {
-      throw new Error('Antigravity CLI returned no models. Run agy (or agy acp --login) in a terminal to sign in, then retry.');
-    }
-    const currentModelId = typeof created?.models?.currentModelId === 'string' ? created.models.currentModelId : undefined;
-    const contextModelId = currentModelId
-      ? models.find((m) => m.id === currentModelId || m.defaultModelId === currentModelId || Object.values(m.effortModelIds).includes(currentModelId))
-          ?.id
-      : undefined;
-    if (typeof created?.sessionId === 'string') {
-      await acp.client.request('session/close', { sessionId: created.sessionId }, 5000).catch(() => undefined);
-    }
-    signal?.throwIfAborted();
-    if (manual?.trim()) setPref('agy.runtimePath', command);
-    return {
-      path: command,
-      version: acp.version,
-      plan: agyTierFromSessionNew(created),
-      ...(email ? { email } : {}),
-      models,
-      contextWindow,
-      contextModelId,
-    };
+  } catch (error) {
+    emailAbort.abort(error);
+    throw error;
   } finally {
-    signal?.removeEventListener('abort', onAbort);
-    await acp.cleanup();
+    signal?.removeEventListener('abort', onExternalAbort);
   }
 }
 
