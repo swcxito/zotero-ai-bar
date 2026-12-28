@@ -4,7 +4,7 @@ import { mountChatHeader, refreshChatHeader, disposeChatHeader } from '../../src
 import { assert } from 'chai';
 import { config } from '../../package.json';
 import { getChatUI, chatContentUrl } from '../../src/runtime/chatRuntime';
-import { clearChatMessages, disposeChatMessage, registerChatMessageList } from '../../src/ui/hosts/chat/messages';
+import { appendUserMessageBubble, clearChatMessages, disposeChatMessage, registerChatMessageList } from '../../src/ui/hosts/chat/messages';
 import { mountInputArea, type InputAreaHandle } from '../../src/ui/hosts/chat/inputArea';
 import { mountChatHistoryPanel } from '../../src/ui/hosts/chat/chatHistoryPanel';
 import { Session } from '../../src/modules/chatManager';
@@ -184,13 +184,16 @@ describe('Svelte chat views in isolated Zotero', function () {
       strip.querySelector<HTMLButtonElement>('button[title]')!.click();
       assert.equal(draft.getCount(), 8);
       assert.equal(strip.querySelector('img')?.src, images[1]);
-      const viewer = createImageViewer(images, 99, doc.documentElement, doc);
+      const annotated = [images[0], { src: images[1], caption: 'Figure 2. Green' }];
+      const viewer = createImageViewer(annotated, 99, doc.documentElement, doc);
+      assert.equal(viewer.overlay.querySelector('.viewer-caption')?.textContent, 'Figure 2. Green');
       assert.include(viewer.overlay.textContent, '2 / 2');
       viewer.overlay.dispatchEvent(new doc.defaultView!.KeyboardEvent('keydown', { key: 'ArrowLeft' }));
       assert.include(viewer.overlay.textContent, '1 / 2');
+      assert.notExists(viewer.overlay.querySelector('.viewer-caption'));
       viewer.overlay.dispatchEvent(new doc.defaultView!.KeyboardEvent('keydown', { key: 'Escape' }));
       assert.isFalse(viewer.overlay.isConnected);
-      openCapturePreview(images, 1);
+      openCapturePreview(annotated, 1);
       for (let i = 0; i < 50; i++) {
         await wait(40);
         const windows = Services.wm.getEnumerator(null);
@@ -204,8 +207,12 @@ describe('Svelte chat views in isolated Zotero', function () {
       const popup = preview!.document;
       assert.equal(popup.getElementById('counter')?.textContent, '2 / 2');
       assert.equal(popup.getElementById('info')?.textContent, '12 × 10 px');
+      const caption = popup.querySelector('.viewer-caption')!;
+      assert.equal(caption.textContent, 'Figure 2. Green');
+      assert.isAbove(caption.getBoundingClientRect().top, popup.getElementById('captured-image')!.getBoundingClientRect().bottom);
       popup.dispatchEvent(new preview!.KeyboardEvent('keydown', { key: 'ArrowLeft' }));
       assert.equal(popup.getElementById('counter')?.textContent, '1 / 2');
+      assert.notExists(popup.querySelector('.viewer-caption'));
       assert.equal(popup.getElementById('prev-btn')?.style.display, 'none');
       popup.getElementById('close-btn')!.click();
       await wait(80);
@@ -215,6 +222,186 @@ describe('Svelte chat views in isolated Zotero', function () {
       handle.dispose();
       host.remove();
       addon.data.inputImages.delete(id);
+      addon.chatManager.sessionsMap.delete(id);
+    }
+  });
+
+  it('keeps the remove button and the next attachment close to the visible thumbnail', async function () {
+    const win = Zotero.getMainWindow();
+    const doc = win.document;
+    const root = doc.getElementById('zaibar-sidepane-shared-input')!.shadowRoot!;
+    const host = doc.createElement('div');
+    host.style.cssText = 'position:fixed;left:0;top:0;width:580px;visibility:hidden;';
+    root.appendChild(host);
+    const id = 'figure-thumbnail-spacing';
+    const input = mountInputArea(host, id, { register: false });
+    try {
+      const canvas = doc.createElementNS('http://www.w3.org/1999/xhtml', 'canvas');
+      canvas.height = 1000;
+      for (const width of [920, 1040]) {
+        canvas.width = width;
+        input.images.addImage(canvas.toDataURL(), 'Figure with a long caption that should be truncated');
+      }
+      const strip = input.element.querySelector('.image-preview-strip')!;
+      const images = Array.from(strip.querySelectorAll('img'));
+      assert.lengthOf(images, 2);
+      await Promise.all(images.map((image) => image.decode()));
+      const [first, second] = images.map((image) => image.getBoundingClientRect());
+      const gap = parseFloat(win.getComputedStyle(strip).columnGap);
+      const remove = strip.querySelector('button[aria-label]')!.getBoundingClientRect();
+      assert.closeTo(second.left - first.right, gap, 1, 'only the strip gap separates the images');
+      assert.closeTo(remove.right, first.right, 3, 'remove button stays in the top right of the image');
+      assert.closeTo(remove.top, first.top, 3);
+      assert.closeTo(first.width, first.height, 1, 'crop a portrait to a square');
+      assert.equal(win.getComputedStyle(images[0]).objectFit, 'cover');
+      assert.closeTo(second.width / second.height, 1.04, 0.02, 'keep a slightly wider figure intact');
+    } finally {
+      input.dispose();
+      host.remove();
+      addon.data.inputImages.delete(id);
+    }
+  });
+
+  it('limits sent thumbnails to ratios from 1:1 to 3:1 without changing their source', async function () {
+    const doc = Zotero.getMainWindow().document;
+    const root = doc.getElementById('zaibar-sidepane-shared-input')!.shadowRoot!;
+    const messages = doc.createElement('div');
+    messages.className = 'flex flex-col';
+    messages.style.cssText = 'position:fixed;left:0;top:0;width:580px;visibility:hidden;';
+    root.appendChild(messages);
+    try {
+      const canvas = doc.createElementNS('http://www.w3.org/1999/xhtml', 'canvas');
+      canvas.height = 400;
+      const images = [100, 400, 600, 1200, 1800].map((width) => {
+        canvas.width = width;
+        return { src: canvas.toDataURL() };
+      });
+      const bubble = appendUserMessageBubble(messages, '', images, () => {});
+      const thumbs = Array.from(bubble.querySelectorAll('img'));
+      assert.lengthOf(thumbs, 5);
+      await Promise.all(thumbs.map((image) => image.decode()));
+      for (const [index, ratio] of [1, 1, 1.5, 3, 3].entries()) {
+        assert.equal(thumbs[index].src, images[index].src);
+        const bounds = thumbs[index].getBoundingClientRect();
+        assert.closeTo(bounds.width / bounds.height, ratio, 0.02);
+      }
+    } finally {
+      clearChatMessages(messages);
+      messages.remove();
+    }
+  });
+
+  it('fits wide images with and without captions in a narrow sidebar and reflows on resize', async function () {
+    const doc = Zotero.getMainWindow().document;
+    const root = doc.getElementById('zaibar-sidepane-shared-input')!.shadowRoot!;
+    const host = doc.createElement('div');
+    host.style.cssText = 'position:fixed;left:0;top:0;width:260px;visibility:hidden;';
+    root.appendChild(host);
+    const messages = doc.createElement('div');
+    messages.className = 'flex flex-col';
+    host.appendChild(messages);
+    const id = 'figure-row-width';
+    const input = mountInputArea(host, id, { register: false });
+    try {
+      const canvas = doc.createElementNS('http://www.w3.org/1999/xhtml', 'canvas');
+      canvas.width = 1200;
+      canvas.height = 300;
+      const src = canvas.toDataURL();
+      const images = [1, 2, 3].map((n) => ({
+        src,
+        caption: n === 3 ? undefined : 'Figure ' + n + ' — a long caption that must not widen the thumbnail',
+      }));
+      for (const image of images) input.images.addImage(image.src, image.caption);
+      const bubble = appendUserMessageBubble(messages, '', images, () => {});
+      await Promise.all(Array.from(host.querySelectorAll('img'), (image) => image.decode()));
+      const rects = (parent: Element) => Array.from(parent.querySelectorAll('.chat-image-thumbnail'), (node) => node.getBoundingClientRect());
+      const sent = rects(bubble);
+      assert.lengthOf(sent, 3);
+      assert.isAbove(sent[0].width, 0);
+      assert.isAtLeast(sent[0].left, messages.getBoundingClientRect().left - 1, 'first image fits inside the message column');
+      assert.closeTo(sent[1].top, sent[0].top, 1, 'two wide images on the same message row');
+      assert.isAtLeast(sent[1].left, sent[0].right);
+      assert.isAtMost(sent[1].right, bubble.getBoundingClientRect().right + 1);
+      const strip = input.element.querySelector('.image-preview-strip')!;
+      const draft = rects(strip);
+      assert.isAbove(draft[0].width, 0);
+      for (const rect of [...sent, ...draft]) {
+        assert.closeTo(rect.width / rect.height, 3, 0.02, 'crop extra-wide figures to 3:1');
+      }
+      assert.isAtMost(draft[1].right, strip.getBoundingClientRect().right + 1, 'two visible draft images');
+      assert.isAbove(strip.scrollWidth, strip.clientWidth);
+      host.style.width = '900px';
+      const wide = rects(bubble);
+      assert.closeTo(wide[2].top, wide[0].top, 1, 'use extra room when available');
+      for (const rect of [...wide, ...rects(strip)]) {
+        assert.closeTo(rect.width / rect.height, 3, 0.02, 'resizing keeps the 3:1 crop');
+        assert.isAbove(rect.height, draft[0].height, 'grow back when the sidebar widens');
+      }
+    } finally {
+      input.dispose();
+      clearChatMessages(messages);
+      host.remove();
+      addon.data.inputImages.delete(id);
+      addon.chatManager.sessionsMap.delete(id);
+    }
+  });
+
+  it('keeps attachment captions in the user bubble and request without changing the typed prompt', async function () {
+    const doc = Zotero.getMainWindow().document;
+    const previous = addon.data.userProviderConfigV2;
+    const original = addon.chatManager.sendChatRequest;
+    const id = 'image-caption-chat';
+    const host = doc.createElement('div');
+    const messages = doc.createElement('div');
+    host.append(messages);
+    doc.documentElement.append(host);
+    const input = mountInputArea(host, id, { register: false, resolveMessageContainer: () => messages });
+    const requests: any[] = [];
+    try {
+      addon.data.userProviderConfigV2 = {
+        active: { providerId: 'fixture', modelId: 'vision' },
+        addedModels: [{ id: 'vision', providerId: 'fixture', modalities: { input: ['text', 'image'] } }],
+      } as any;
+      addon.chatManager.sendChatRequest = async (request) => {
+        requests.push(request);
+      };
+      const src = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1KkAAAAASUVORK5CYII=';
+      input.images.addImage(src, 'First caption');
+      input.images.addImage(src);
+      input.images.addImage(src, 'Third caption');
+      input.images.remove(0);
+      const field = input.element.querySelector('textarea')!;
+      field.value = 'Compare these';
+      field.dispatchEvent(new doc.defaultView!.Event('input', { bubbles: true }));
+      field.dispatchEvent(new doc.defaultView!.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await wait();
+      assert.lengthOf(requests, 1);
+      assert.equal(requests[0].userPrompt, 'Compare these');
+      assert.deepEqual(
+        requests[0].images.map((item: any) => item.caption),
+        [undefined, 'Third caption']
+      );
+      assert.equal(input.images.getCount(), 0);
+      assert.equal(messages.querySelector('.chat-message')?.textContent?.trim(), 'Compare these');
+      const thumbnails = messages.querySelectorAll<HTMLButtonElement>('.chat-image-thumbnail');
+      assert.lengthOf(thumbnails, 2);
+      assert.notExists(thumbnails[0].querySelector('.image-caption'));
+      assert.equal(thumbnails[1].querySelector('.image-caption')?.textContent, 'Third caption');
+      assert.closeTo(thumbnails[0].getBoundingClientRect().height, thumbnails[1].getBoundingClientRect().height, 1);
+      assert.closeTo(thumbnails[1].getBoundingClientRect().width, thumbnails[1].querySelector('img')!.getBoundingClientRect().width, 1);
+      thumbnails[1].click();
+      await wait();
+      const overlay = doc.querySelector<HTMLElement>('.zaibar-image-overlay')!;
+      assert.equal(overlay.querySelector('.viewer-caption')?.textContent, 'Third caption');
+      overlay.dispatchEvent(new doc.defaultView!.KeyboardEvent('keydown', { key: 'Escape' }));
+    } finally {
+      addon.chatManager.sendChatRequest = original;
+      addon.data.userProviderConfigV2 = previous;
+      input.dispose();
+      clearChatMessages(messages);
+      host.remove();
+      addon.data.inputImages.delete(id);
+      addon.data.inputDraftTexts.delete(id);
       addon.chatManager.sessionsMap.delete(id);
     }
   });

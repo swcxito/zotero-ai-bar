@@ -16,6 +16,7 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
+import { imageMessageParts, type ChatImage } from '../utils/chatImages';
 import { getCurrentSelectionSnapshot } from '../ui/hosts/chat/selectionHint';
 import type { ReferenceLocation } from './referenceLocation';
 import { sessionMessageContainer } from '../utils/chatSessionDOM';
@@ -286,7 +287,7 @@ type ChatRequestParams = (
   };
   /** Active PDF captured before asynchronous composer work. Null means no active PDF. */
   globalReaderContext?: GlobalReaderContext | null;
-  images?: string[];
+  images?: (ChatImage | string)[];
   /** Override the session's thinkingEffort for this single request. */
   thinkingEffort?: Session['thinkingEffort'];
   /** Internal marker for the dedicated structured translation path. */
@@ -1231,7 +1232,7 @@ export class ChatManager {
           promptText = getAutoImagePrompt(outputLang);
           ztoolkit.log('[chat] Auto-supplementing image prompt');
         }
-        userContent = [{ type: 'text', text: contextPrefix + promptText }, ...images.map((dataUrl) => ({ type: 'image' as const, image: dataUrl }))];
+        userContent = [{ type: 'text', text: contextPrefix + promptText }, ...imageMessageParts(images)];
         ztoolkit.log(`[chat] Sending with ${images.length} image(s)`);
       } else {
         userContent = contextPrefix + params.userPrompt;

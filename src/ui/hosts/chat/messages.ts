@@ -16,6 +16,7 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
+import type { ChatImage } from '../../../utils/chatImages';
 import { getChatUI, releaseChatTree, releaseChatDescendants, ownChatView } from '../../../runtime/chatRuntime';
 import { windowServices } from '../../../runtime/windowServices';
 import { applyChatAuxiliaryFontSize } from '../../../utils/chatFontSize';
@@ -200,8 +201,8 @@ export function appendChatMessage(container: HTMLElement, options: ChatMessageOp
 export function appendUserMessageBubble(
   container: HTMLElement,
   text: string,
-  imageUrls: string[],
-  openImageViewer: (images: string[], index: number) => void,
+  images: ChatImage[],
+  openImageViewer: (images: ChatImage[], index: number) => void,
   referenceText?: string,
   referenceLocation?: ReferenceLocation
 ): HTMLElement {
@@ -210,9 +211,9 @@ export function appendUserMessageBubble(
     referenceLocation,
     message: {
       text,
-      images: imageUrls,
+      images,
       reference: referenceText?.trim() ? referenceText : undefined,
-      openImage: (index) => openImageViewer(imageUrls, index),
+      openImage: (index) => openImageViewer(images, index),
     },
   });
 }

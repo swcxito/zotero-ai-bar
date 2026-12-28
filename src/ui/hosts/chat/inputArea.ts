@@ -16,6 +16,7 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
+import type { ChatImage } from '../../../utils/chatImages';
 import { imageDraft, showChatImages, MAX_IMAGES } from './imagePreview';
 import { findReplyStyle } from '../../../utils/replyStyle';
 import { openPromptEditor } from '../promptEditor';
@@ -221,7 +222,7 @@ export function createInputAreaSession(
     if (!disposed) composer?.setHint(text, tab);
   }
 
-  function openBubbleImageViewer(images: string[], index: number) {
+  function openBubbleImageViewer(images: ChatImage[], index: number) {
     if (element) showChatImages(element, images, index, sourceTabId);
   }
 
@@ -249,14 +250,14 @@ export function createInputAreaSession(
         : ((element?.parentElement?.querySelector('.message-container') as HTMLElement | null) ?? null));
     if (!messageContainer) return;
 
-    const imageUrls = addon.data.inputImages.get(draftId) || [];
-    if (imageUrls.length > 0 && !checkModelSupportsImage()) {
+    const attachments = addon.data.inputImages.get(draftId) || [];
+    if (attachments.length > 0 && !checkModelSupportsImage()) {
       if (!(await promptModelImageUnsupported(doc))) return;
       if (disposed || !messageContainer.isConnected) return;
       addon.data.inputImages.delete(draftId);
       preview.render();
-      imageUrls.length = 0;
-    } else if (imageUrls.length > 0) {
+      attachments.length = 0;
+    } else if (attachments.length > 0) {
       addon.data.inputImages.delete(draftId);
       preview.render();
     }
@@ -264,7 +265,7 @@ export function createInputAreaSession(
     const userBubble = appendUserMessageBubble(
       messageContainer,
       text,
-      imageUrls,
+      attachments,
       openBubbleImageViewer,
       selectionSnapshot.text,
       selectionSnapshot.location
@@ -286,7 +287,7 @@ export function createInputAreaSession(
         sourceTabId: requestContext.sourceTabId,
         itemId: requestContext.sourceTabId ? getReaderByTabId(requestContext.sourceTabId)?.itemID : undefined,
         globalReaderContext: requestContext.globalReaderContext,
-        images: imageUrls.length > 0 ? imageUrls : undefined,
+        images: attachments.length > 0 ? attachments : undefined,
         selectionSnapshot,
       });
     } catch (e) {

@@ -16,6 +16,7 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
+import { asChatImage, type ChatImage } from '../../../utils/chatImages';
 import { getChatUI } from '../../../runtime/chatRuntime';
 import { windowServices } from '../../../runtime/windowServices';
 import { getReaderByTabId } from '../../../modules/tabObserver';
@@ -26,7 +27,7 @@ import { ensureSkinStyles, registerChatSkinRoot } from '../../../utils/chatSkin'
 export const MAX_IMAGES = 9;
 
 export function createImageViewer(
-  images: string[],
+  images: (string | ChatImage)[],
   startIndex: number,
   parent: HTMLElement | ShadowRoot,
   ownerDoc: Document
@@ -39,7 +40,7 @@ export function createImageViewer(
     view.destroy();
   };
   const view = getChatUI(ownerDoc).viewer(parent, {
-    images: [...images],
+    images: images.map(asChatImage),
     startIndex,
     overlay: true,
     skin: registerChatSkinRoot,
@@ -50,7 +51,7 @@ export function createImageViewer(
   return { overlay: view.element()!, close };
 }
 
-export function showChatImages(anchor: HTMLElement, images: string[], index: number, sourceTabId?: string) {
+export function showChatImages(anchor: HTMLElement, images: (string | ChatImage)[], index: number, sourceTabId?: string) {
   const root = anchor.getRootNode() as Document | ShadowRoot;
   const doc = anchor.ownerDocument;
   if ('host' in root) {
@@ -65,7 +66,7 @@ export function showChatImages(anchor: HTMLElement, images: string[], index: num
 export function imageDraft(
   anchor: HTMLElement | (() => HTMLElement | undefined),
   sectionId: string,
-  onChange: (images: string[]) => void,
+  onChange: (images: ChatImage[]) => void,
   source: () => string | undefined
 ) {
   let viewer: ReturnType<typeof createImageViewer> | undefined;
@@ -79,10 +80,10 @@ export function imageDraft(
     render,
     getCount: () => read().length,
     isFull: () => read().length >= MAX_IMAGES,
-    addImage(dataUrl: string) {
+    addImage(dataUrl: string, caption?: string) {
       const images = read();
       if (images.length >= MAX_IMAGES) return;
-      images.push(dataUrl);
+      images.push({ src: dataUrl, caption });
       addon.data.inputImages.set(sectionId, images);
       render();
     },

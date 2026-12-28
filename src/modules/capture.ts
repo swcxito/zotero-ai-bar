@@ -17,6 +17,7 @@
  */
 
 import { ensureAttachmentFile } from './citationAction';
+import { asChatImage, type ChatImage } from '../utils/chatImages';
 import { getChatUI } from '../runtime/chatRuntime';
 import { windowServices } from '../runtime/windowServices';
 import { resolveAttachment } from '../utils/attachments';
@@ -516,9 +517,9 @@ function waitForPDFReader(attachmentId: number, timeoutMs: number): Promise<_Zot
   });
 }
 
-export function openCapturePreview(images: string[], startIndex: number): void {
+export function openCapturePreview(images: (string | ChatImage)[], startIndex: number): void {
   if (!images.length) return;
-  const snapshot = [...images];
+  const snapshot = images.map(asChatImage);
   const windowArgs = {
     onBodyLoaded(win: Window) {
       const doc = win.document;

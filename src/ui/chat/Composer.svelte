@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack, onMount, tick } from 'svelte';
+  import type { ChatImage } from '../../utils/chatImages';
   import PromptInput from './PromptInput.svelte';
   import ContextRing from './ContextRing.svelte';
   import type { ContextTokenInfo } from '../../utils/tokenCount';
@@ -54,7 +55,7 @@
   let effortMenu: ReturnType<typeof ChoiceSelector<string>>;
   let hint = $state('');
   let showHint = $state(false);
-  let images = $state.raw<string[]>([]);
+  let images = $state.raw<ChatImage[]>([]);
   let context = $state.raw<ComposerContext>({
     mode: 'normal',
     adjustable: true,
@@ -87,15 +88,15 @@
   let picker = $state<ReturnType<typeof FigurePicker>>();
   let figuresOpen = $state(false);
   async function insertFigure(image?: string, caption?: string) {
-    if (image) addImage(image);
-    if (caption) {
+    if (image) addImage(image, caption);
+    else if (caption) {
       draft = draft ? draft + '\n\n' + caption : caption;
       saveDraft(draft);
     }
     await tick();
     const field = root?.querySelector('textarea');
     field?.focus();
-    if (field && caption) field.setSelectionRange(draft.length, draft.length);
+    if (field && !image && caption) field.setSelectionRange(draft.length, draft.length);
   }
   let streaming = $state(false);
   let draft = $state(untrack(() => initialDraft));
@@ -139,7 +140,7 @@
     saveDraft('');
   }
 
-  export function setImages(next: string[]) {
+  export function setImages(next: ChatImage[]) {
     images = next;
   }
 

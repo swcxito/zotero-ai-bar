@@ -223,7 +223,7 @@ describe('PDF figure picker in isolated Zotero', function () {
     }
   });
 
-  it('appends the caption to the draft, inserts the image and supports text-only insertion', async function () {
+  it('bundles captions with images and only types a caption for the text-only action', async function () {
     const win = Zotero.getMainWindow();
     const host = win.document.createElement('div');
     win.document.documentElement.appendChild(host);
@@ -245,13 +245,28 @@ describe('PDF figure picker in isolated Zotero', function () {
       await until(() => !!button('.figure-insert'));
       button('.figure-insert').click();
       await until(() => handle.images.getCount() === 1);
-      assert.equal(field.value, 'Prompt\n\nFig. 1. Sample second line.');
+      assert.equal(field.value, 'Prompt');
+      const caption = host.querySelector<HTMLElement>('.image-preview-strip .image-caption')!;
+      assert.equal(caption.textContent, 'Fig. 1. Sample second line.');
+      assert.equal(addon.data.inputImages.get(id)?.[0].caption, caption.textContent);
+      assert.equal(win.getComputedStyle(caption).whiteSpace, 'nowrap');
+      assert.include(win.getComputedStyle(caption).backgroundColor, 'rgba');
+      const thumbnail = caption.closest('button')!;
+      const image = thumbnail.querySelector('img')!;
+      await image.decode();
+      // Decoding can finish before the load handler applies the landscape ratio.
+      await until(() => image.getBoundingClientRect().width > image.getBoundingClientRect().height);
+      const bounds = image.getBoundingClientRect();
+      assert.isAbove(bounds.height, 0);
+      assert.closeTo(bounds.width / bounds.height, image.naturalWidth / image.naturalHeight, 0.03, 'figure preserves the PDF aspect ratio');
+      assert.closeTo(bounds.width, thumbnail.getBoundingClientRect().width, 1, 'no side gutters');
+      assert.closeTo(caption.getBoundingClientRect().bottom, bounds.bottom, 1, 'caption overlays the lower edge');
       button('.input-figures-btn').click();
       await until(() => !!button('.figure-caption'));
       button('.figure-caption').click();
       await until(() => !button('.figure-picker'));
       assert.equal(handle.images.getCount(), 1);
-      assert.equal(field.value, 'Prompt\n\nFig. 1. Sample second line.\n\nFig. 1. Sample second line.');
+      assert.equal(field.value, 'Prompt\n\nFig. 1. Sample second line.');
       const withText = field.value;
       button('.input-figures-btn').click();
       await until(() => !!button('.figure-insert'));
@@ -260,6 +275,12 @@ describe('PDF figure picker in isolated Zotero', function () {
       button('.figure-insert').click();
       await until(() => handle.images.getCount() === 2);
       assert.equal(field.value, withText, 'image only keeps the original text');
+      assert.lengthOf(host.querySelectorAll('.image-preview-strip .image-caption'), 1);
+      const plain = host.querySelectorAll<HTMLButtonElement>('.image-preview-strip .chat-image-thumbnail')[1];
+      assert.closeTo(thumbnail.getBoundingClientRect().height, plain.getBoundingClientRect().height, 1);
+      handle.images.remove(0);
+      assert.notExists(host.querySelector('.image-caption'), 'removing an attachment also removes its caption');
+      assert.isUndefined(addon.data.inputImages.get(id)?.[0].caption);
 
       while (!handle.images.isFull()) handle.images.addImage('test-placeholder');
       button('.input-figures-btn').click();

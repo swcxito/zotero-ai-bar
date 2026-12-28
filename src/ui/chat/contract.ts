@@ -1,3 +1,4 @@
+import type { ChatImage } from '../../utils/chatImages';
 import type { ContextTokenInfo } from '../../utils/tokenCount';
 import type { Render, WindowServices, DropdownMenuItem, MenuOptions } from '../shared/contract';
 
@@ -205,7 +206,7 @@ export interface MessageProps extends WindowServices {
   source?: string;
   response?: 'saved' | 'streaming';
   text?: string;
-  images?: string[];
+  images?: ChatImage[];
   reference?: string;
   locate?: { title: string; highlight: () => () => void; open: () => void };
   savedUsage?: ReplyUsage;
@@ -239,7 +240,7 @@ export interface ComposerProps extends WindowServices {
   scanFigures: (publish: (progress: FigureProgress) => void, cancelled: () => boolean, cache: Map<number, PdfFigure[]>) => Promise<void>;
   send: (text: string) => void;
   stop: () => void;
-  addImage: (source: string) => void;
+  addImage: (source: string, caption?: string) => void;
   preview: Pick<ImageStripData, 'remove' | 'open'>;
   usageLine: (usage: string) => string;
   model: ModelSelectorBridge;
@@ -276,7 +277,7 @@ export interface ComposerView {
   element: () => HTMLElement;
   setHint: (text?: string, tab?: string) => void;
   setContext: (context: ComposerContext) => void;
-  setImages: (images: string[]) => void;
+  setImages: (images: ChatImage[]) => void;
   setTokens: (info: ContextTokenInfo, limit?: number) => void;
   setStreaming: (active: boolean) => void;
   clearDraft: () => void;
@@ -362,12 +363,12 @@ export interface HeaderData extends WindowServices {
 }
 
 export interface ImageStripData extends WindowServices {
-  images: string[];
+  images: ChatImage[];
   remove: (index: number) => void;
   open: (index: number) => void;
 }
 export interface ImageViewerData extends Pick<WindowServices, 't'> {
-  images: string[];
+  images: ChatImage[];
   startIndex: number;
   overlay?: boolean;
   skin?: (node: HTMLElement) => void;

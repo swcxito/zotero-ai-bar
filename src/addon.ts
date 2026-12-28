@@ -1,3 +1,4 @@
+import type { ChatImage } from './utils/chatImages';
 import { config } from '../package.json';
 import { DialogHelper } from 'zotero-plugin-toolkit';
 import hooks from './hooks';
@@ -49,7 +50,7 @@ class Addon {
     // Injected main-window side pane elements (splitter + pane + workspace).
     // Set by mainWindowSidePane.registerMainWindowSidePane, cleared on unregister.
     sidePaneElements?: { splitter: XULElement; pane: XULElement; workspace: { refresh: () => void; dispose: () => void } };
-    inputImages: Map<string, string[]>;
+    inputImages: Map<string, ChatImage[]>;
     inputDraftTexts: Map<string, string>;
     _tabObserverID?: string;
     _readerPopupHandler?: (event: any) => void;
@@ -74,7 +75,7 @@ class Addon {
         initialized: false,
         ztoolkit: createZToolkit(),
         selection: {},
-        inputImages: new Map<string, string[]>(),
+        inputImages: new Map<string, ChatImage[]>(),
         inputDraftTexts: new Map<string, string>(),
         sharedInputAreas: new Set<HTMLElement>(),
         inputAreaControllers: new Map<HTMLElement, RegisteredInputArea>(),

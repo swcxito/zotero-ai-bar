@@ -1,5 +1,6 @@
 <script lang="ts">
   import { flushSync, untrack } from 'svelte';
+  import ImageThumbnail from './ImageThumbnail.svelte';
   import ChatBlock from './ChatBlock.svelte';
   import { formatTokenCount } from '../../utils/tokenCount';
   import type { Answer, MessageProps, Question, ReplyUsage, ToolDetails, TranslationData } from './contract';
@@ -533,15 +534,9 @@
     </div>
   {/if}
   {#if images?.length}
-    <div class={['flex flex-wrap justify-end gap-1.5 pb-2 pr-1 pt-1', text ? 'mb-2' : 'mb-1 border-b-2 border-skin-accent']}>
-      {#each images as url, index}
-        <button type="button" onclick={() => openImage?.(index)}>
-          <img
-            src={url}
-            alt={t('chat-turn-navigator-image-message')}
-            class="h-14 w-14 shrink-0 cursor-pointer rounded-skin-sm object-cover shadow-sm transition-shadow hover:shadow-md hover:ring-2 hover:ring-skin-accent"
-          />
-        </button>
+    <div class={['message-images flex max-w-full flex-wrap justify-end pb-2 pr-1 pt-1', text ? 'mb-2' : 'mb-1 border-b-2 border-skin-accent']}>
+      {#each images as image, index}
+        <ImageThumbnail {image} compact open={() => openImage?.(index)} alt={t('chat-turn-navigator-image-message')} />
       {/each}
     </div>
   {/if}
@@ -621,6 +616,15 @@
 </ChatBlock>
 
 <style>
+  .message-images {
+    --image-gap: 0.375rem;
+    gap: var(--image-gap);
+    align-items: center;
+  }
+  .message-images > :global(.chat-image-thumbnail:not(:only-child)) {
+    max-width: calc((100% - var(--image-gap)) / 2);
+  }
+
   .zaibar-thinking-placeholder {
     display: inline-flex;
     align-items: baseline;

@@ -9,6 +9,7 @@
   let overlayEl = $state<HTMLElement>();
   let current = $state({ index: 0, counter: '', hasPrevious: false, hasNext: false });
   let info = $state('');
+  const image = $derived(images[current.index]);
   const navigation = createImageNavigation(
     initialImages.length,
     initialStart,
@@ -39,13 +40,21 @@
   });
   async function copy() {
     try {
-      const blob = await (await fetch(images[current.index])).blob();
+      const blob = await (await fetch(image.src)).blob();
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
     } catch {
       info = t('chat-image-copy-error');
     }
   }
 </script>
+
+{#snippet caption()}
+  {#if image.caption}
+    {#key current.index}
+      <div class="viewer-caption">{image.caption}</div>
+    {/key}
+  {/if}
+{/snippet}
 
 {#snippet arrow(previous: boolean)}
   <button
@@ -74,7 +83,8 @@
       if (e.target === overlayEl) close();
     }}
   >
-    <img src={images[current.index]} alt={t('chat-image-preview')} class="overlay-image" />
+    <img src={image.src} alt={t('chat-image-preview')} class="overlay-image" />
+    {@render caption()}
     {#if images.length > 1}
       {@render arrow(true)}
       {@render arrow(false)}
@@ -94,18 +104,46 @@
     {@render arrow(true)}
     <img
       id="captured-image"
-      src={images[current.index]}
+      src={image.src}
       alt={t('chat-image-preview')}
       onload={(e) => {
         const img = e.currentTarget as HTMLImageElement;
         info = img.naturalWidth + ' × ' + img.naturalHeight + ' px';
       }}
     />
+    {@render caption()}
     {@render arrow(false)}
   </div>
 {/if}
 
 <style>
+  .zaibar-image-overlay,
+  #image-container {
+    flex-direction: column;
+    min-height: 0;
+  }
+  .viewer-caption {
+    color: white;
+    background: rgba(17, 24, 39, 0.74);
+    font: 14px/1.55 var(--za-font, sans-serif);
+    margin-top: 8px;
+    box-sizing: border-box;
+    padding: 8px 14px;
+    border-radius: var(--za-small-radius, 6px);
+    max-width: min(85vw, 52rem);
+    max-height: 22vh;
+    flex-shrink: 0;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    cursor: text;
+    user-select: text;
+  }
+  #captured-image,
+  .overlay-image {
+    min-height: 0;
+    object-fit: contain;
+  }
   .zaibar-image-overlay {
     position: fixed;
     inset: 0;
