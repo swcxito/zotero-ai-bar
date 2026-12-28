@@ -555,7 +555,7 @@ describe('API text streaming in isolated Zotero', function () {
     }
   });
 
-  it('transitions the tool activity panel between its actual content height and zero', async function () {
+  async function mountStyledChat() {
     const doc = wrapper.ownerDocument;
     const shadow = wrapper.attachShadow({ mode: 'open' });
     const link = doc.createElement('link');
@@ -565,6 +565,94 @@ describe('API text streaming in isolated Zotero', function () {
       link.onload = () => resolve();
       link.onerror = () => reject(new Error('Chat stylesheet failed to load'));
     });
+    shadow.append(link);
+    await loaded;
+    return shadow;
+  }
+
+  async function scrollableToolReply() {
+    const doc = wrapper.ownerDocument;
+    const shadow = await mountStyledChat();
+    const container = doc.createElementNS('http://www.w3.org/1999/xhtml', 'div');
+    container.className = 'message-container flex flex-col overflow-y-auto';
+    container.style.cssText = 'position:fixed;top:0;left:0;width:360px;height:240px;opacity:0;overflow:auto;overflow-anchor:none;';
+    const previous = doc.createElementNS('http://www.w3.org/1999/xhtml', 'div');
+    previous.style.minHeight = '480px';
+    shadow.append(container);
+    container.append(previous, pop);
+    for (let i = 0; i < 4; i++) {
+      const call = { toolCallId: 'scroll-' + i, toolName: 'read' };
+      onToolCallStartV2(session, call);
+      onToolCallEndV2(session, { ...call, output: { text: '工具结果' } });
+    }
+    await onLLMStreamUpdateV2({ session, fullText: '正在阅读的回答', force: true });
+    const answer = pop.querySelector<HTMLElement>('.chat-message > .chat-message-content')!;
+    const panel = pop.querySelector<HTMLElement>('.chat-tool-activity-panel')!;
+    const offset = () => answer.getBoundingClientRect().top - container.getBoundingClientRect().top;
+    const settled = async () => {
+      await Promise.all(panel.getAnimations().map((animation) => animation.finished));
+      // ResizeObserver runs after animation frame callbacks, even without a transition.
+      const win = doc.defaultView!;
+      await new Promise<void>((resolve) => win.requestAnimationFrame(() => win.requestAnimationFrame(() => resolve())));
+      assert.equal(panel.getBoundingClientRect().height, 0);
+    };
+    assert.isAbove(panel.getBoundingClientRect().height, 100);
+    return { container, answer, panel, offset, settled };
+  }
+
+  it('keeps the visible answer at its reading position while tool activity auto-folds', async function () {
+    const { container, answer, offset, settled } = await scrollableToolReply();
+    answer.style.minHeight = '900px';
+    session.pending.scrollUserPaused = true;
+    container.scrollTop = offset() + 80;
+    const before = offset();
+    assert.closeTo(before, -80, 1, 'start in the middle of the answer');
+    onLLMStreamEndV2(session);
+    await settled();
+    assert.closeTo(offset(), before, 1, 'folding above the viewport must not shift the answer');
+  });
+
+  it('holds the beginning of a long answer when automatic following has paused', async function () {
+    const { container, answer, offset, settled } = await scrollableToolReply();
+    answer.style.minHeight = '900px';
+    container.scrollTop = offset() - 5;
+    session.pending.shouldAutoScroll = true;
+    await onLLMStreamUpdateV2({ session, fullText: '长回答的第一行', force: true });
+    assert.isTrue(session.pending.scrollLengthPaused);
+    const before = offset();
+    onLLMStreamEndV2(session);
+    await settled();
+    assert.closeTo(offset(), before, 1);
+  });
+
+  it('preserves the reading position on a native final phase without waiting for stream end', async function () {
+    const { container, answer, panel, offset, settled } = await scrollableToolReply();
+    panel.style.transition = 'none';
+    answer.style.minHeight = '900px';
+    session.pending.scrollUserPaused = true;
+    container.scrollTop = offset() + 30;
+    const before = offset();
+    await onLLMStreamUpdateV2({ session, fullText: '原生最终回答', isFinalAnswer: true, force: true });
+    await settled();
+    assert.closeTo(offset(), before, 1);
+    assert.isTrue(session.pending.scrollUserPaused);
+  });
+
+  it('keeps the bottom pinned when a short answer finishes after tool calls', async function () {
+    const { container, offset, settled } = await scrollableToolReply();
+    session.pending.shouldAutoScroll = true;
+    container.scrollTop = container.scrollHeight;
+    assert.isAbove(container.scrollTop, 0);
+    const before = offset();
+    onLLMStreamEndV2(session);
+    await settled();
+    assert.closeTo(container.scrollTop + container.clientHeight, container.scrollHeight, 1);
+    assert.closeTo(offset(), before, 1, 'revealing the action bar should not displace the answer');
+  });
+
+  it('transitions the tool activity panel between its actual content height and zero', async function () {
+    const doc = wrapper.ownerDocument;
+    const shadow = await mountStyledChat();
     const { root, content } = createToolActivity(doc);
     root.style.width = '320px';
     const tool = doc.createElement('div');
@@ -572,8 +660,7 @@ describe('API text streaming in isolated Zotero', function () {
     content.appendChild(tool);
     const pending = doc.createElement('div');
     pending.className = 'chat-tool-pending-text';
-    shadow.append(link, root, pending);
-    await loaded;
+    shadow.append(root, pending);
     const panel = root.querySelector<HTMLElement>('.chat-tool-activity-panel')!;
     const toggle = root.querySelector<HTMLButtonElement>('.chat-tool-activity-toggle')!;
     const reducedMotion = doc.defaultView!.matchMedia('(prefers-reduced-motion: reduce)').matches;

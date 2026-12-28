@@ -328,9 +328,11 @@ export async function onLLMStreamUpdateV2(data: {
     return;
   if (!prevLen) view.beginOutput();
   updateMarkdownContent(chatMessage, html, attachMarkdownHandlers);
+  const isFinal = !data.isToolCommentary && !!data.isFinalAnswer;
+  if (isFinal) preserveAnswerOnFold(data.session);
   view.updateTextSegment(chatMessage, {
     commentary: !!data.isToolCommentary,
-    isFinal: !data.isToolCommentary && !!data.isFinalAnswer,
+    isFinal,
     text: renderedText,
   });
   (pop as HTMLElement).dataset.markdown = data.fullText;
@@ -346,10 +348,42 @@ export async function onLLMStreamUpdateV2(data: {
  * they do not change the user's pause/override flags. Manual history jumps
  * keep their own smooth-scroll behavior.
  */
-function followToBottom(container: HTMLElement) {
+function scrollProgrammatically(container: HTMLElement, top: number) {
   const host = container as HTMLElement & { __markProgrammaticScroll?: () => void };
   host.__markProgrammaticScroll?.();
-  container.scrollTo({ top: container.scrollHeight, behavior: 'instant' });
+  container.scrollTo({ top, behavior: 'instant' });
+}
+
+// The activity panel shrinks over several frames, often after the turn has
+// already been cleaned up. Correct only the displacement left by the browser's
+// own scroll anchoring, and yield immediately to a new user gesture.
+function preserveAnswerOnFold(session: Session) {
+  const { messagePop, currentTextSegment: answer, scrollUserPaused, scrollLengthPaused, shouldAutoScroll } = session.pending;
+  if (!answer || (shouldAutoScroll && !scrollUserPaused && !scrollLengthPaused)) return;
+  const container = messagePop?.parentElement;
+  const win = container?.ownerDocument.defaultView;
+  if (!win || !container || container.scrollTop <= 0) return;
+  const panel = messagePop?.querySelector<HTMLElement>('.chat-tool-activity[data-open] .chat-tool-activity-panel');
+  if (!panel || panel.contains(answer) || !answer.isConnected) return;
+  const offset = () => answer.getBoundingClientRect().top - container.getBoundingClientRect().top;
+  const before = offset();
+  if (before >= container.clientHeight || before + answer.offsetHeight <= 0) return;
+
+  const events = new win.AbortController();
+  const observer = new win.ResizeObserver(([entry]) => {
+    if (!answer.isConnected || panel.parentElement?.hasAttribute('data-open') || !container.clientHeight) return stop();
+    const delta = offset() - before;
+    if (Math.abs(delta) > 0.5) scrollProgrammatically(container, container.scrollTop + delta);
+    if (!entry.contentRect.height || container.scrollTop <= 0) stop();
+  });
+  function stop() {
+    observer.disconnect();
+    events.abort();
+  }
+  for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown']) {
+    container.addEventListener(type, stop, { passive: true, signal: events.signal });
+  }
+  observer.observe(panel);
 }
 
 /**
@@ -374,7 +408,7 @@ function maybeAutoScroll(session: Session) {
   if (!session.pending.shouldAutoScroll) return;
   // Rule 2: tool phase always follows.
   if (session.pending.inToolPhase) {
-    followToBottom(container);
+    scrollProgrammatically(container, container.scrollHeight);
     return;
   }
   // Rule 3: final-answer text phase.
@@ -393,7 +427,7 @@ function maybeAutoScroll(session: Session) {
   }
   // User overrode (scrollUserOverride) → always follow, bypass 6px.
   session.pending.scrollLengthPaused = false;
-  followToBottom(container);
+  scrollProgrammatically(container, container.scrollHeight);
 }
 
 /**
@@ -401,7 +435,7 @@ function maybeAutoScroll(session: Session) {
  * the active session id (window mode reuses one container across items).
  *  - user scrolls up (wheel/touch/scrollbar) → scrollUserPaused=true (stop)
  *  - user scrolls back to bottom → clear pauses, set override (follow)
- * Programmatic followToBottom is suppressed via __markProgrammaticScroll.
+ * Programmatic scrolling is suppressed via __markProgrammaticScroll.
  */
 function bindAutoScrollTracker(container: HTMLElement, session: Session) {
   const host = container as HTMLElement & {
@@ -504,6 +538,7 @@ export function onLLMStreamEndV2(session: Session, usage?: TokenUsage, aborted?:
   if (pop) {
     const assistantContent = (pop as HTMLElement).dataset.markdown || '';
     onReasoningEndV2(session, aborted);
+    preserveAnswerOnFold(session);
     const folded = getChatMessageView(pop)?.foldActivity();
     if (folded !== undefined) (pop as HTMLElement).dataset.markdown = folded;
     finishChatMessage(pop, normalizeUsage(usage), { aborted });
@@ -591,6 +626,7 @@ export function onLLMStreamErrorV2(data: { session: Session; error: string }) {
   }
 
   if (pop) {
+    preserveAnswerOnFold(data.session);
     endTextSegment(data.session);
     const folded = getChatMessageView(pop)?.foldActivity();
     if (folded !== undefined) (pop as HTMLElement).dataset.markdown = folded;
