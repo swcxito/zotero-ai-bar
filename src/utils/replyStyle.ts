@@ -1,11 +1,12 @@
 import type { UserPrompt } from '../types';
 import { getPref } from './prefs';
 import { textFingerprint } from './textPrimitives';
+import { isReplyStylePrompt } from './userPrompts';
 
-/** A saved custom prompt that can be used as a reply style: it exists and has text. */
+/** A saved custom prompt that can be used as a reply style: it exists, has text, and is not toolbar-only. */
 export function findReplyStyle(id: string | undefined): UserPrompt | undefined {
   if (!id) return undefined;
-  return (addon.data.userPrompts ?? []).find((prompt) => prompt.id === id && !!prompt.prompt?.trim());
+  return (addon.data.userPrompts ?? []).find((prompt) => prompt.id === id && isReplyStylePrompt(prompt));
 }
 
 /** The reply style a new conversation starts with; '' when none is set or the prompt is gone. */

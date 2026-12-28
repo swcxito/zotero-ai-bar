@@ -17,12 +17,14 @@ export interface SkinPickerData {
 export interface PromptPreviewItem {
   id: string;
   name: string;
+  type: string;
   description: string;
 }
 
 export interface PromptPreviewData {
   items: readonly PromptPreviewItem[];
   nameLabel: string;
+  typeLabel: string;
   descriptionLabel: string;
   emptyText: string;
 }

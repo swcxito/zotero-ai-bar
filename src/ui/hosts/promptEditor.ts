@@ -19,7 +19,7 @@ export async function openPromptEditor(onClosed: () => void = () => {}) {
   const win = Zotero.getMainWindow().openDialog(
     `chrome://${config.addonRef}/content/promptEditor.html`,
     `${config.addonRef}-prompt-editor`,
-    'chrome,centerscreen,resizable,status,dialog=no,width=800,height=550',
+    'chrome,centerscreen,resizable,status,dialog=no,width=800,height=640',
     windowArgs
   );
   editor = win ? { win } : undefined;

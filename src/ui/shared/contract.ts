@@ -7,6 +7,13 @@ export interface WindowServices {
 export type View<T> = { update: (next: T) => void; destroy: () => void };
 export type Render<T> = (target: HTMLElement, initial: T) => View<T>;
 
+export interface SegmentedOption<T extends string = string> {
+  value: T;
+  label: string;
+  title?: string;
+  disabled?: boolean;
+}
+
 export interface DropdownMenuItem {
   id: string;
   label: string;

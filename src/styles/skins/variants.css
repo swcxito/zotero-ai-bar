@@ -97,7 +97,7 @@ html[data-zaibar-skin='rose'] .provider-card .model-card-list > [data-model-id] 
 }
 
 [data-zaibar-skin='neumorphism']
-  :is(#provider-search-input, #model-search-input, #prompt-edit-panel input, #prompt-edit-panel textarea):focus-visible {
+  :is(#provider-search-input, #model-search-input, #prompt-edit-panel input:not([type='radio']), #prompt-edit-panel textarea):focus-visible {
   outline: 2px solid var(--za-accent);
   outline-offset: 2px;
   box-shadow: var(--za-neu-inset);
@@ -121,6 +121,11 @@ html[data-zaibar-skin='rose'] .provider-card .model-card-list > [data-model-id] 
 [data-zaibar-skin='contrast'] :focus-visible {
   outline: 3px solid var(--za-accent);
   outline-offset: 2px;
+}
+
+[data-zaibar-skin='contrast'] .zaibar-segmented-control {
+  --za-segmented-focus-width: 3px;
+  --za-segmented-focus-offset: 2px;
 }
 
 [data-zaibar-skin='contrast'] .chat-message a {

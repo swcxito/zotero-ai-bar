@@ -24,6 +24,7 @@ import { getSelectionContext } from '../../../utils/selectionContext';
 import { getString } from '../../../utils/locale';
 import { getPref } from '../../../utils/prefs';
 import { aiBarCommands } from '../../../utils/prompts';
+import { isToolbarPrompt } from '../../../utils/userPrompts';
 import { getChatUI, ownChatView, releaseChatView } from '../../../runtime/chatRuntime';
 import { modelSelector, unregisterModelInfoAnchors } from './modelSelection';
 import type { DropdownMenuItem } from '../../shared/contract';
@@ -384,8 +385,8 @@ function renderAIBar(
   // Add user prompts from addon.data.userPrompts
   const userPrompts = addon.data.userPrompts || [];
   for (const up of userPrompts) {
-    // Drafts (prompts without text) stay in the editor only.
-    if (!up.prompt?.trim()) continue;
+    // Drafts and style-only prompts do not appear in the reader toolbar.
+    if (!isToolbarPrompt(up)) continue;
     expandMenuItems.push({
       id: `user-${up.id}`,
       iconMarkup: 'Sparkle',

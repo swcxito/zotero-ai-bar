@@ -77,6 +77,8 @@
       .provider-card,
       .provider-card > div:first-child,
       .prompt-row,
+      .zaibar-segmented-control,
+      .zaibar-segmented-indicator,
       .model-dropdown-menu,
       .chat-mode-dropdown,
       .thinking-effort-dropdown,

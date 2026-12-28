@@ -19,6 +19,7 @@
 import type { ChatImage } from '../../../utils/chatImages';
 import { imageDraft, showChatImages, MAX_IMAGES } from './imagePreview';
 import { findReplyStyle } from '../../../utils/replyStyle';
+import { isReplyStylePrompt } from '../../../utils/userPrompts';
 import { openPromptEditor } from '../promptEditor';
 import { modelSelector } from './modelSelection';
 import { getString } from '../../../utils/locale';
@@ -349,8 +350,7 @@ export function createInputAreaSession(
         const current = findReplyStyle(session.replyStyleId);
         return current && { id: current.id, name: current.name };
       },
-      list: () =>
-        (addon.data.userPrompts ?? []).filter((item) => item.prompt?.trim()).map(({ id, name, description }) => ({ id, name, description })),
+      list: () => (addon.data.userPrompts ?? []).filter(isReplyStylePrompt).map(({ id, name, description }) => ({ id, name, description })),
       select: (id) => addon.chatManager.setReplyStyle(session, id),
       manage: () => void openPromptEditor(),
       subscribe: (refresh) => addon.chatManager.subscribeHistory(refresh),

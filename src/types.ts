@@ -36,9 +36,12 @@ export interface UserProviderConfig {
   isCustom: boolean;
 }
 
+export type UserPromptType = 'general' | 'tool' | 'style';
+
 export interface UserPrompt {
   id: string;
   name: string;
   description: string;
   prompt: string;
+  type?: UserPromptType;
 }

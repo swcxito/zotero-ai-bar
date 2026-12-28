@@ -33,6 +33,7 @@ import { CHAT_FONT_SIZE_LEVELS, getChatFontSizeValue, normalizeChatFontSizeIndex
 import { CHAT_SKINS, type ChatSkin, normalizeChatSkin } from '../../utils/chatSkin';
 import { getString } from '../../utils/locale';
 import { defaultReplyStyleId } from '../../utils/replyStyle';
+import { isReplyStylePrompt, normalizeUserPromptType, USER_PROMPT_TYPE_LABEL_KEYS } from '../../utils/userPrompts';
 import { getPref, setPref } from '../../utils/prefs';
 import type { ProviderId } from '../../utils/providers';
 import { saveV2Config } from '../../utils/providers';
@@ -327,9 +328,11 @@ export async function registerPrefsScripts(_window: Window) {
     items: (addon.data.userPrompts ?? []).map((prompt, index) => ({
       id: prompt.id || String(index),
       name: prompt.name,
+      type: getString(USER_PROMPT_TYPE_LABEL_KEYS[normalizeUserPromptType(prompt.type)]),
       description: prompt.description || '',
     })),
     nameLabel: getString('pref-prompteditor-name-label'),
+    typeLabel: getString('pref-prompteditor-type-label'),
     descriptionLabel: getString('pref-prompteditor-description-label'),
     emptyText: getString('pref-no-custom-prompts'),
   });
@@ -341,7 +344,7 @@ export async function registerPrefsScripts(_window: Window) {
     if (!defaultStyle) return;
     while (defaultStyle.options.length > 1) defaultStyle.remove(1);
     for (const prompt of addon.data.userPrompts ?? []) {
-      if (!prompt.prompt?.trim()) continue;
+      if (!isReplyStylePrompt(prompt)) continue;
       const option = doc.createElement('option');
       option.value = prompt.id;
       option.textContent = prompt.name;

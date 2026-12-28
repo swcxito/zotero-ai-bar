@@ -600,7 +600,7 @@ html[data-zaibar-skin] .provider-card input[type='checkbox'] {
 html[data-zaibar-skin] .provider-card :is(.env-input, .custom-name-input, .url-input):focus,
 html[data-zaibar-skin] .provider-card :is(.env-input, .custom-name-input, .url-input):focus-visible,
 html[data-zaibar-skin] :is(#provider-search-input, #model-search-input):focus,
-html[data-zaibar-skin] #prompt-edit-panel :is(input, textarea):focus {
+html[data-zaibar-skin] #prompt-edit-panel :is(input:not([type='radio']), textarea):focus {
   outline: none;
   border-color: var(--za-accent);
   box-shadow: 0 0 0 2px var(--za-accent-soft);

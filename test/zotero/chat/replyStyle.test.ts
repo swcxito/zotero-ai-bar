@@ -8,8 +8,9 @@ import { config } from '../../../package.json';
 
 const styles: UserPrompt[] = [
   { id: 'style-reviewer', name: 'Reviewer', description: 'Point out weaknesses first', prompt: 'Answer as a critical reviewer.' },
-  { id: 'style-plain', name: 'Plain language', description: '', prompt: 'Explain in plain language.' },
-  { id: 'style-empty', name: 'Empty', description: '', prompt: '   ' },
+  { id: 'style-plain', name: 'Plain language', description: '', prompt: 'Explain in plain language.', type: 'style' },
+  { id: 'style-tool', name: 'Toolbar helper', description: 'Toolbar only', prompt: 'Summarize selected passage.', type: 'tool' },
+  { id: 'style-empty', name: 'Empty', description: '', prompt: '   ', type: 'style' },
 ];
 
 function conversation(id: string, replyStyle?: unknown): PersistedConversation {
@@ -91,6 +92,8 @@ describe('reply style', function () {
     assert.isTrue(styled.trimEnd().endsWith('Answer as a critical reviewer.\n</reply-style>'));
     assert.equal(styled.split('Answer as a critical reviewer.').length, 2);
 
+    current.replyStyleId = 'style-tool';
+    assert.equal(await addon.chatManager.buildSystemContent({ session: current, chatMode: 'normal' }), plain, 'a tool-only prompt adds nothing');
     current.replyStyleId = 'style-empty';
     assert.equal(await addon.chatManager.buildSystemContent({ session: current, chatMode: 'normal' }), plain, 'a prompt without text adds nothing');
     current.replyStyleId = 'style-deleted';
@@ -109,11 +112,17 @@ describe('reply style', function () {
     assert.isTrue(addon.chatManager.activateConversation(current, saved.id));
     assert.equal(current.replyStyleId, 'style-reviewer', 'a saved conversation keeps its own reply style');
 
+    addon.chatManager.setReplyStyle(current, 'style-tool');
+    assert.equal(current.replyStyleId, '', 'a tool-only prompt cannot be selected as reply style');
     addon.chatManager.setReplyStyle(current, '');
     assert.equal(current.replyStyleId, '');
     assert.isUndefined(addon.chatManager.historyStore.get(saved.id)?.replyStyle, 'the change is saved with the conversation');
     addon.chatManager.setReplyStyle(current, 'style-plain');
     assert.equal(addon.chatManager.historyStore.get(saved.id)?.replyStyle, 'style-plain');
+
+    setPref('chat.defaultReplyStyle', 'style-tool');
+    assert.isTrue(addon.chatManager.startNewConversation(current));
+    assert.equal(current.replyStyleId, '', 'a tool-only default prompt falls back to none');
 
     setPref('chat.defaultReplyStyle', 'style-deleted');
     assert.isTrue(addon.chatManager.startNewConversation(current));
@@ -144,7 +153,7 @@ describe('reply style', function () {
       assert.deepEqual(
         labels,
         [getString('reply-style-none'), 'Reviewer', 'Plain language', getString('reply-style-manage')],
-        'prompts without text are left out'
+        'prompts without text or marked tool-only are left out'
       );
       assert.equal(popup.querySelector('.is-selected')?.textContent?.trim(), getString('reply-style-none'));
       const reviewer = Array.from(popup.querySelectorAll<HTMLButtonElement>('button')).find((item) => item.textContent?.trim() === 'Reviewer')!;

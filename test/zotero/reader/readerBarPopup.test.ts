@@ -112,6 +112,35 @@ describe('readerBarPopup', function () {
       assert.isTrue(host.querySelector('textarea')!.disabled);
     });
 
+    it('includes general and tool custom prompts in the expand menu while excluding style prompts and drafts', function () {
+      Zotero.Prefs.set(`${config.prefsPrefix}.translate.enableAuto`, false, true);
+      const originalPrompts = addon.data.userPrompts;
+      try {
+        addon.data.userPrompts = [
+          { id: 'legacy-general', name: 'Legacy General', description: '', prompt: 'Use legacy general' },
+          { id: 'explicit-general', name: 'Explicit General', description: '', prompt: 'Use general', type: 'general' },
+          { id: 'tool-only', name: 'Tool Only', description: '', prompt: 'Use tool', type: 'tool' },
+          { id: 'style-only', name: 'Style Only', description: '', prompt: 'Use style', type: 'style' },
+          { id: 'tool-draft', name: 'Tool Draft', description: '', prompt: '   ', type: 'tool' },
+        ];
+        render();
+        const win = host.ownerDocument.defaultView!;
+        const bar = host.querySelector<HTMLElement>('.ai-bar-container')!;
+        const expand = bar.querySelector<HTMLButtonElement>('.expand-trigger-btn')!;
+        expand.dispatchEvent(new win.MouseEvent('mouseenter'));
+        const labels = Array.from(bar.querySelectorAll<HTMLElement>('.expand-container .model-dropdown-item')).map((item) =>
+          item.textContent?.trim()
+        );
+        assert.include(labels, 'Legacy General');
+        assert.include(labels, 'Explicit General');
+        assert.include(labels, 'Tool Only');
+        assert.notInclude(labels, 'Style Only');
+        assert.notInclude(labels, 'Tool Draft');
+      } finally {
+        addon.data.userPrompts = originalPrompts;
+      }
+    });
+
     it('translates a live selection once across repeated popup renders', async function () {
       render();
       render();

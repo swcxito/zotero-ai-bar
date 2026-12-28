@@ -11,6 +11,7 @@
       <thead>
         <tr>
           <th scope="col" class="name-col">{$data.nameLabel}</th>
+          <th scope="col" class="type-col">{$data.typeLabel}</th>
           <th scope="col">{$data.descriptionLabel}</th>
         </tr>
       </thead>
@@ -18,6 +19,7 @@
         {#each $data.items as item, index (item.id || index)}
           <tr data-prompt-id={item.id}>
             <td class="name-cell">{item.name}</td>
+            <td class="type-cell">{item.type}</td>
             <td class="desc-cell">{item.description}</td>
           </tr>
         {/each}
@@ -58,7 +60,10 @@
     border-bottom: var(--material-border-quarternary, 1px solid var(--color-border));
   }
   .name-col {
-    width: 34%;
+    width: 30%;
+  }
+  .type-col {
+    width: 16%;
   }
   tbody td {
     padding: 5px 8px;
@@ -70,6 +75,10 @@
   }
   .name-cell {
     color: var(--fill-primary);
+  }
+  .type-cell {
+    color: var(--fill-secondary);
+    white-space: nowrap;
   }
   .desc-cell {
     color: var(--fill-secondary);

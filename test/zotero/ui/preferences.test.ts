@@ -93,19 +93,25 @@ describe('Svelte preferences custom widgets in isolated Zotero', function () {
 
       addon.data.userPrompts = [
         { id: 'p1', name: '摘要提炼', description: '提炼核心结论', prompt: 'Summarize' },
-        { id: 'p2', name: '术语解释', description: '解释专业名词', prompt: 'Explain' },
+        { id: 'p2', name: '术语解释', description: '解释专业名词', prompt: 'Explain', type: 'style' },
+        { id: 'p3', name: '划词工具', description: '仅用于工具栏', prompt: 'Tool only', type: 'tool' },
       ];
       prefWin!.dispatchEvent(new prefWin!.Event('focus'));
-      await wait(() => promptBox.querySelectorAll('tbody tr').length === 2, 'PromptPreview did not update on focus');
+      await wait(() => promptBox.querySelectorAll('tbody tr').length === 3, 'PromptPreview did not update on focus');
       const rows = Array.from(promptBox.querySelectorAll('tbody tr'));
       assert.include(rows[0].textContent || '', '摘要提炼');
+      assert.include(rows[0].textContent || '', getString('pref-prompteditor-type-general'));
       assert.include(rows[0].textContent || '', '提炼核心结论');
       assert.include(rows[1].textContent || '', '术语解释');
+      assert.include(rows[1].textContent || '', getString('pref-prompteditor-type-style'));
+      assert.include(rows[2].textContent || '', '划词工具');
+      assert.include(rows[2].textContent || '', getString('pref-prompteditor-type-tool'));
 
       const defaultStyle = doc.querySelector<HTMLSelectElement>('#zaibar-default-reply-style')!;
       assert.deepEqual(
         Array.from(defaultStyle.options, (option) => option.value),
-        ['', 'p1', 'p2']
+        ['', 'p1', 'p2'],
+        'tool-only prompts stay out of the default style menu'
       );
       defaultStyle.value = 'p1';
       defaultStyle.dispatchEvent(new prefWin!.Event('change'));
@@ -115,8 +121,19 @@ describe('Svelte preferences custom widgets in isolated Zotero', function () {
       assert.deepEqual(
         Array.from(defaultStyle.options, (option) => option.value),
         ['', 'p1'],
-        'drafts stay out of the default style menu'
+        'drafts and tool-only prompts stay out of the default style menu'
       );
+      assert.equal(defaultStyle.value, 'p1');
+      addon.data.userPrompts[0].type = 'tool';
+      prefWin!.dispatchEvent(new prefWin!.Event('focus'));
+      assert.deepEqual(
+        Array.from(defaultStyle.options, (option) => option.value),
+        [''],
+        'changing the default prompt to tool-only removes it from the default style menu'
+      );
+      assert.equal(defaultStyle.value, '');
+      addon.data.userPrompts[0].type = 'general';
+      prefWin!.dispatchEvent(new prefWin!.Event('focus'));
       assert.equal(defaultStyle.value, 'p1');
 
       // WebDavSync uses localized labels (including Fluent .label attributes) and native Zotero styles
@@ -168,7 +185,7 @@ describe('Svelte preferences custom widgets in isolated Zotero', function () {
         () => prefWin!.document.querySelectorAll('#zaibar-chat-skin .zaibar-skin-choice').length === CHAT_SKINS.length,
         'reopened preferences did not remount'
       );
-      assert.equal(prefWin!.document.querySelectorAll('#zaibar-prompt-table-container tbody tr').length, 2);
+      assert.equal(prefWin!.document.querySelectorAll('#zaibar-prompt-table-container tbody tr').length, 3);
       assert.equal(prefWin!.document.querySelector<HTMLSelectElement>('#zaibar-default-reply-style')!.value, 'p1');
     } finally {
       if (prefWin && !prefWin.closed) prefWin.close();
