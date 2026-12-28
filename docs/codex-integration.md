@@ -30,10 +30,11 @@
 ## 验证
 
 ```sh
-pnpm test:codex
-pnpm test:codex-runtime -- /absolute/path/to/codex
-pnpm test:codex-zotero
-pnpm test:codex-zotero --all
+pnpm test:ai:codex
+pnpm test:ai:codex:runtime -- /absolute/path/to/codex
+pnpm test:zotero:runtime
+pnpm test:zotero:local-runtime
+pnpm test:zotero
 pnpm build
 ```
 
@@ -41,6 +42,6 @@ pnpm build
 
 已在 macOS 的当前安装版本验证原生进程、协议和设置界面；Windows 发现适配器有模拟测试，但仍需 Windows 实机验收。不应将离线模拟测试视为已经完成真实账号和联网调用验证。
 
-更新验证：macOS 已通过复用已有登录及系统代理的真实 `gpt-5.6-luna` 聊天测试，实际界面收到回复并结束加载。此前一直加载的原因是子进程未继承系统代理。新浏览器登录、Windows 实机和文献工具完整联网验收仍待验证。显式运行 `node scripts/test-codex-zotero.mjs --live` 可执行极短的真实订阅测试（会使用少量订阅额度，不发送文献）；常规测试不调用真实模型。
+更新验证：macOS 已通过复用已有登录及系统代理的真实 `gpt-5.6-luna` 聊天测试，实际界面收到回复并结束加载。此前一直加载的原因是子进程未继承系统代理。新浏览器登录、Windows 实机和文献工具完整联网验收仍待验证。显式运行 `pnpm test:zotero:live` 可执行极短的真实订阅测试（会使用少量订阅额度，不发送文献）；常规测试不调用真实模型。
 
 协议依据：[官方 App Server 文档](https://learn.chatgpt.com/docs/app-server)。动态工具为实验性接口。

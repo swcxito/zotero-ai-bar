@@ -49,7 +49,7 @@ import { getItemFullTextByPage } from '../../../utils/zoteroItemAccess';
 import { normalizePartOfSpeech, type TranslationResult } from '../../../utils/translation';
 import type { AskUserPayload } from '../../../utils/agentSchemas';
 
-Zotero.debug('[zaibar-chatUI] module loaded');
+if (typeof Zotero !== 'undefined') Zotero.debug?.('[zaibar-chatUI] module loaded');
 
 let transcriptRenderSequence = 0;
 

@@ -5,7 +5,7 @@ import { createStreamRenderer } from '../../src/utils/streamRenderer';
 import { attachMarkdownHandlers } from '../../src/ui/hosts/chat/chatUI';
 import { CHAT_SKINS } from '../../src/utils/chatSkin';
 
-/** Opt in with: pnpm test:codex-zotero --perf. No network or paid API calls. */
+/** Opt in with: pnpm test:zotero:perf. No network or paid API calls. */
 describe('API streaming performance in isolated Gecko', function () {
   it('compares full replacement with cached DOM reuse, and measures receive-to-display latency', async function () {
     this.timeout(180000);

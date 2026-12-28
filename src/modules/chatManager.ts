@@ -75,7 +75,7 @@ import { calculateContextBudget, createCheckpointMessage, type ContextCheckpoint
 import { buildDocumentSnapshot, createDocumentFingerprint } from '../utils/documentSnapshot';
 import { waitForSelectionContext } from '../utils/selectionContext';
 
-Zotero.debug('[zaibar-chatManager] module loaded');
+if (typeof Zotero !== 'undefined') Zotero.debug?.('[zaibar-chatManager] module loaded');
 
 export type ChatHostMode = 'sidebar' | 'window';
 

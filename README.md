@@ -54,9 +54,9 @@ pnpm install --frozen-lockfile
 pnpm build          # Bundle into .scaffold/build and run tsc --noEmit
 pnpm start          # Start zotero-plugin dev server
 pnpm lint:check     # Run Prettier and ESLint checks
-pnpm test           # Run the Zotero integration test suite
-pnpm test:codex     # Run Node-based Codex, WebDAV, and chat history tests
-pnpm test:claude-code # Run Node-based Claude Code adapter and MCP tests
+pnpm test           # Run all offline Zotero integration tests
+pnpm test:unit      # Run all offline pure-Node unit tests (domains + AI backends)
+pnpm test:changed   # Run only offline tests impacted by current git changes
 ```
 
 Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) ([中文](docs/CONTRIBUTING_zh-CN.md)) for guidelines.

@@ -32,9 +32,9 @@
 ## 复现和回归
 
 ```sh
-pnpm test:codex
-pnpm test:codex-zotero --all
-pnpm test:codex-zotero --perf
+pnpm test:unit
+pnpm test:zotero
+pnpm test:zotero:perf
 pnpm build
 ```
 

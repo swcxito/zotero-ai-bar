@@ -27,7 +27,7 @@ From this repository, with Node.js 22.18+ (Node 24 recommended) and pnpm:
 
 ```powershell
 pnpm install --frozen-lockfile
-pnpm test:claude-code
+pnpm test:ai:claude-code
 pnpm build
 ```
 
@@ -118,7 +118,7 @@ Agent mode gives the model AI Bar's own Zotero tools (`ask_user`, `grep`,
 
 ## Validation and remaining checks
 
-`pnpm test:claude-code` uses Node's built-in test runner and TypeScript stripping;
+`pnpm test:ai:claude-code` uses Node's built-in test runner and TypeScript stripping;
 it does not require package installation. It covers protocol chunk boundaries,
 Unicode, image/history input, auth detection, cancellation/cleanup, error paths,
 backend rendering, translation and Agent-mode tool calls (MCP handshake, tool

@@ -4,8 +4,23 @@
 
 - Use the pnpm version in `package.json`. Run `pnpm install --frozen-lockfile` after pulling dependency changes.
 - Run `pnpm build` to package the XPI in `.scaffold/build` and type-check the source. The build does not require Zotero to be running.
-- Run `pnpm lint:check` for formatting and lint checks, and `pnpm test` for the Zotero test suite in `test/`. Configure the Zotero binary using `.env.example` for local testing.
-- Run `pnpm test:codex` for Node-based Codex and chat history tests. When Zotero is already open, use `pnpm test:codex-zotero --all` to run the Zotero suites in a separate test profile without stopping the open instance. The `--live` suite is opt-in.
+- Run `pnpm lint:check` for formatting and lint checks.
+- Test suites are split by runtime, feature domain, and AI backend so small edits do not trigger full Zotero runs:
+  - Pure-Node offline unit tests (`test/unit/` + `scripts/check-skin-contrast.mjs`): run all via `pnpm test:unit`, or target a domain/backend directly:
+    - Feature domains: `pnpm test:unit:chat`, `pnpm test:unit:reader`, `pnpm test:unit:ui` (includes skin contrast), `pnpm test:unit:translation`
+    - AI backends: `pnpm test:ai:llm`, `pnpm test:ai:codex`, `pnpm test:ai:claude-code`, `pnpm test:ai:agy`
+    - Fine-grained filtering: `pnpm test:unit --suite <names>`, `pnpm test:unit --file <name>`, `pnpm test:unit --grep <pattern>`
+  - Isolated offline Zotero integration tests (`test/zotero/`, using `.scaffold/test`, loopback HTTP only, without stopping an open Zotero instance): configure the Zotero binary using `.env.example` for local testing. Run all via `pnpm test` / `pnpm test:zotero`, or target a subset:
+    - Feature domains: `pnpm test:zotero:smoke`, `pnpm test:zotero:chat`, `pnpm test:zotero:ui`, `pnpm test:zotero:reader`, `pnpm test:zotero:translation`, `pnpm test:zotero:runtime`
+    - Multi-domain or single-file/case: `pnpm test:zotero --suite <a,b>`, `pnpm test:zotero --file <name>`, `--grep <pattern>`, `--watch` (keep Zotero warm across edits), `--skip-build` (reuse an existing test-mode build when only test files changed)
+  - Incremental changed-file runs: use `pnpm test:changed` (or `--unit-only`, `--zotero-only`, `--base main`, `--dry-run`) to run only offline unit and Zotero tests impacted by current git changes.
+- Default runs (`pnpm test:unit`, `pnpm test`, `pnpm test:zotero`, `pnpm test:changed`) and CI (`.github/workflows/ci.yml`, where `lint`, `build`, `unit-test`, and `test` run in parallel) execute **only offline tests** that require neither external network access nor a locally installed Codex desktop app.
+- Opt-in suites (never run by default or in CI):
+  - `pnpm test:ai:codex:runtime`: offline Node integration probe against a local Codex binary (`scripts/verify-codex-runtime.mjs`).
+  - `pnpm test:zotero:local-runtime`: offline Zotero tests in `scripts/zotero-local/` requiring a locally installed ChatGPT/Codex desktop runtime.
+  - `pnpm test:zotero:perf`: streaming performance benchmark in `scripts/zotero-perf/`.
+  - `pnpm test:zotero:live`: live subscription test in `scripts/zotero-live/` requiring network access and login.
+- When adding a new test, place pure logic or mockable tests under `test/unit/<domain-or-backend>/` (`chat`, `reader`, `ui`, `translation`, `llm`, `codex`, `claude-code`, `agy`) and place Gecko/Zotero runtime tests under `test/zotero/<domain>/`. Keep every Zotero test file self-contained so it passes when run standalone via `--file`.
 - After integrating remote changes, run the relevant checks on the resulting commit before pushing. Keep test fixtures free of real credentials and leave unrelated untracked files untouched.
 
 ## Code layout and runtime

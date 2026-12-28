@@ -28,9 +28,9 @@
 ## 验证
 
 ```powershell
-npm run test:codex
-npm run test:claude-code
-npm run build
+pnpm test:ai:codex
+pnpm test:ai:claude-code
+pnpm build
 ```
 
 自动化测试覆盖应用选择隔离、分页、实际可调用性检查、Agent 模式范围、表单类型和拒绝、取消、过期回合、工具结果和凭据脱敏，以及目录被拦截时改用运行时推送目录、只读取一次和账号切换。它们不能替代使用真实账号的 Notion 写入验收。验收时建议指定测试页面，执行一次追加操作，随后重新读取页面核对内容。

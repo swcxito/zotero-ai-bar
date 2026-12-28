@@ -70,7 +70,7 @@ const STRUCTURED_OUTPUT_UNSUPPORTED_MODELS = new Set<string>();
 let streamTextFn: typeof import('ai').streamText | undefined;
 let preloadLLMRuntimePromise: Promise<void> | undefined;
 
-Zotero.debug('[zaibar-llm] module loaded');
+if (typeof Zotero !== 'undefined') Zotero.debug?.('[zaibar-llm] module loaded');
 
 export async function preloadLLMRuntime() {
   Zotero.debug('[zaibar-llm] preloadLLMRuntime called');

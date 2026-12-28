@@ -54,9 +54,9 @@ pnpm install --frozen-lockfile
 pnpm build            # 打包 XPI 至 .scaffold/build 并执行 tsc --noEmit 类型检查
 pnpm start            # 启动 zotero-plugin 开发调试服务
 pnpm lint:check       # 运行 Prettier 与 ESLint 代码检查
-pnpm test             # 运行 Zotero 集成测试套件
-pnpm test:codex       # 运行基于 Node 的 Codex、WebDAV 与对话历史测试
-pnpm test:claude-code # 运行基于 Node 的 Claude Code 适配器与 MCP 协议测试
+pnpm test             # 运行全部离线 Zotero 集成测试套件
+pnpm test:unit        # 运行全部离线纯 Node 单元测试（按测试域与 AI 后端划分）
+pnpm test:changed     # 仅运行受当前 git 改动影响的离线测试
 ```
 
 欢迎提交 PR 或参与改进，开发规范详见 [CONTRIBUTING](../CONTRIBUTING.md)（[中文贡献指南](CONTRIBUTING_zh-CN.md)）。
