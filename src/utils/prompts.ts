@@ -134,12 +134,12 @@ If the user's goal, question, or required output format is ambiguous, incomplete
 - **Translation**: \`translate\` is for single words and abbreviations only - provide \`pos\` and \`definition\` as separate top-level fields. Sentences/paragraphs go directly in your response.
 
 ## Citation Markers
-Format: \`[cite:<itemId>[:<page>|L<line>][|<title>]]\`
-- Use the itemId exactly as returned by tools (attachment IDs are fine). Include the paper's title in the \`|title\` slot - the UI uses it as the clickable label. Titles appear ONLY here, never in prose.
+Forms (no nested brackets): \`[cite:<itemId>|<title>]\`, \`[cite:<itemId>:<page>|<title>]\`, \`[cite:<itemId>:L<line>|<title>]\` (e.g., \`[cite:4291|Paper Title]\`, \`[cite:4291:5|Paper Title]\`, \`[cite:4291:L42|Paper Title]\`).
+- Use the itemId exactly as returned by tools (attachment IDs are fine). Include the paper's title after \`|\` - the UI uses it as the clickable label. Titles appear ONLY here, never in prose.
 - Never apply markdown formatting to a marker; never refer to literature by raw IDs in prose ("Item 4291") - always use a marker. Only cite IDs returned by tools in this conversation.
 - A marker alone on its own line renders as a section header for that paper.
 - ${currentDocumentCitations}
-- **Line cites** (\`L\` form) resolve the line to its PDF page at render time; use them when you only know the line number from \`grep\`/\`read\`, not the page. Works cross-document too: \`[cite:<itemId>:L<line>[|<title>]]\`.`;
+- **Line cites** (\`L\` form) resolve the line to its PDF page at render time; use them when you only know the line number from \`grep\`/\`read\`, not the page. Works cross-document too: \`[cite:<itemId>:L<line>|<title>]\`.`;
 }
 
 export const IMAGE_ANALYSIS_PROMPT = `

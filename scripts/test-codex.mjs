@@ -15,8 +15,10 @@ await build({
     'scripts/tests/history-persistence.test.ts',
     'test/chatHistoryStore.test.ts',
     'test/streamRenderer.test.ts',
+    'test/markdown.test.ts',
     'test/markdownRenderCache.test.ts',
     'test/attachmentAccess.test.ts',
+    'test/citationAction.test.ts',
     'test/sharedInfrastructure.test.ts',
     'test/modelDialogLifecycle.test.ts',
     'test/nativeWebSearch.test.ts',
@@ -46,8 +48,10 @@ mocha.addFile(join(directory, 'scripts/tests/history-persistence.test.js'));
 mocha.addFile(join(directory, 'scripts/tests/apps.test.js'));
 mocha.addFile(join(directory, 'test/chatHistoryStore.test.js'));
 mocha.addFile(join(directory, 'test/streamRenderer.test.js'));
+mocha.addFile(join(directory, 'test/markdown.test.js'));
 mocha.addFile(join(directory, 'test/markdownRenderCache.test.js'));
 mocha.addFile(join(directory, 'test/attachmentAccess.test.js'));
+mocha.addFile(join(directory, 'test/citationAction.test.js'));
 mocha.addFile(join(directory, 'test/sharedInfrastructure.test.js'));
 mocha.addFile(join(directory, 'test/modelDialogLifecycle.test.js'));
 mocha.addFile(join(directory, 'test/nativeWebSearch.test.js'));

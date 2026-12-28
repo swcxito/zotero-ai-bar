@@ -16,6 +16,8 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
+import { openAttachment } from './citationAction';
+
 /** Where a quoted passage sits in its PDF, in the position format Zotero uses for annotations. */
 export interface ReferenceLocation {
   /** Item key and group id stay valid on other devices, unlike local item ids. */
@@ -75,7 +77,9 @@ export async function openReference(location: ReferenceLocation): Promise<void> 
   try {
     const attachmentId = getAttachmentId(location);
     if (!attachmentId) return;
-    await Zotero.Reader.open(attachmentId, { position: location.position } as any, { allowDuplicate: false });
+    const attachment = Zotero.Items.get(attachmentId);
+    if (!attachment) return;
+    await openAttachment(attachment, { position: location.position });
   } catch (error) {
     ztoolkit.log('[reference] could not open the passage:', error);
   }

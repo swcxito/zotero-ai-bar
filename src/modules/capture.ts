@@ -16,6 +16,7 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
+import { ensureAttachmentFile } from './citationAction';
 import { getChatUI } from '../runtime/chatRuntime';
 import { windowServices } from '../runtime/windowServices';
 import { resolveAttachment } from '../utils/attachments';
@@ -432,10 +433,24 @@ async function openPDFReaderInBackground(itemId: number): Promise<_ZoteroTypes.R
     return null;
   }
 
+  let alreadyOpen = findOpenPDFReader(attachmentId);
+  if (alreadyOpen) {
+    return alreadyOpen;
+  }
+
+  try {
+    if (!(await ensureAttachmentFile(attachment))) {
+      return null;
+    }
+  } catch (e) {
+    ztoolkit.log('[capture] ensuring attachment file failed:', e);
+    return null;
+  }
+
   // A reader may have appeared (e.g. user opened the tab) while we awaited
   // above — everything below this point runs without further awaits until
   // Zotero.Reader.open(), so this check closes the race.
-  const alreadyOpen = findOpenPDFReader(attachmentId);
+  alreadyOpen = findOpenPDFReader(attachmentId);
   if (alreadyOpen) {
     return alreadyOpen;
   }

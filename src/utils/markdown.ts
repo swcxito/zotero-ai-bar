@@ -40,20 +40,27 @@ const ALLOWED_RAW_HTML_TAGS = ['sub'] as const;
 /**
  * Cite marker body alternatives (the part after `[cite:` and before `]`):
  *  - `<itemId>[:<page>|L<line>[-<end>]][|<title>]`  item cite (cross-doc;
- *    line form resolves line->page at render time)
+ *    line form resolves line->page at render time; also tolerates literal
+ *    BNF optional brackets such as `[cite:8[|Title]]` or `[cite:8[:5][|Title]]`,
+ *    optional `p` prefix and page ranges)
  *  - `p<page>[-<end>]`              page cite (current doc only; an optional
- *    `|<title>` suffix is accepted for compatibility)
+ *    `|<title>` or `[|<title>]` suffix is accepted for compatibility)
  *  - `L<line>[-<end>]`              line cite (current doc only; resolves
  *    line->page at render time, renders like a page cite; an optional
- *    `|<title>` suffix is accepted for compatibility; a repeated `L` before
- *    the range end is also accepted)
+ *    `|<title>` or `[|<title>]` suffix is accepted for compatibility; a
+ *    repeated `L` before the range end is also accepted)
  *
  * The dash in ranges accepts `-`, `\u2013` (en-dash), `\u2014` (em-dash), or `~`.
  * Kept as a raw string so it can be embedded in larger regexes (e.g. the
  * wrapper-stripping patterns and the main marker regex).
  */
-const CITE_BODY = String.raw`(?:\d+(?::(?:\d+|L\d+(?:(?:-|\u2013|\u2014|~)\s*L?\d+)?)?)?(?:\|[^\]]*)?|p\d+(?:(?:-|\u2013|\u2014|~)\s*\d+)?(?:\|[^\]]*)?|L\d+(?:(?:-|\u2013|\u2014|~)\s*L?\d+)?(?:\|[^\]]*)?)`;
-const CITE_MARKER_RE = new RegExp(`\\[cite:(${CITE_BODY})\\]`, 'g');
+const RANGE_DASH = String.raw`(?:-|\u2013|\u2014|~)`;
+const PAGE_RANGE = String.raw`p?\d+(?:\s*${RANGE_DASH}\s*p?\d+)?`;
+const LINE_RANGE = String.raw`L\d+(?:\s*${RANGE_DASH}\s*L?\d+)?`;
+const ITEM_SLOT = String.raw`(?::(?:${PAGE_RANGE}|${LINE_RANGE})|\[:(?:${PAGE_RANGE}|${LINE_RANGE})\])`;
+const CITE_TITLE = String.raw`(?:\s*\[\|[^\]]*\]?|\s*\|[^\]]*)`;
+const CITE_BODY = String.raw`(?:\d+${ITEM_SLOT}?${CITE_TITLE}?|p\d+(?:\s*${RANGE_DASH}\s*p?\d+)?${CITE_TITLE}?|${LINE_RANGE}${CITE_TITLE}?)`;
+const CITE_MARKER_RE = new RegExp(`\\[cite:(\\s*${CITE_BODY})\\]`, 'g');
 /** Placeholder prefix used by `extractCiteMarkers` / `restoreCiteMarkers`. */
 const CITE_PLACEHOLDER_PREFIX = 'ZAIBARCITE';
 
@@ -313,14 +320,27 @@ function truncateTitle(title: string): string {
   return trimmed.slice(0, CITE_TITLE_MAX - 1).trimEnd() + '…';
 }
 
-function buildCitationLabel(itemId: number, page?: number, truncate = true): string {
+function buildCitationLabel(itemId: number, page?: number, truncate = true, pageRange?: string): string {
   const item = resolveCitationItem(itemId);
   if (!item) return `#${itemId}`;
   const meta = metadataItem(item);
   const title = (meta.getField?.('title') as string | undefined)?.trim();
   let label = title ? (truncate ? truncateTitle(title) : title) : `#${itemId}`;
-  if (page && page > 0) label += ` · p.${page}`;
+  if (pageRange) label += ` · p.${pageRange}`;
+  else if (page && page > 0) label += ` · p.${page}`;
   return label;
+}
+
+/**
+ * Normalize a captured cite body for parsing: strip any optional title suffix
+ * (`|title` or literal BNF `[|title]`) and unwrap a literal BNF slot wrapper
+ * (`8[:5]` -> `8:5`, `8[:L42]` -> `8:L42`).
+ */
+function normalizeCiteBody(rawBody: string): string {
+  let body = rawBody.trim();
+  const titleMatch = body.match(/\s*\[?\|/);
+  if (titleMatch?.index !== undefined) body = body.slice(0, titleMatch.index).trimEnd();
+  return body.replace(/^(\d+)\[:([^\]]+)\]$/, '$1:$2');
 }
 
 /**
@@ -364,20 +384,19 @@ function renderCiteBody(
   asHeader: boolean,
   linePageMap?: Map<string, number | undefined>
 ): string | null {
-  // A few model responses attach a title to a current-document shorthand,
-  // e.g. `[cite:L49-L51|Paper title]`. The title is not needed here because
-  // currentItemId supplies the document context, but accepting and ignoring
-  // it keeps the citation clickable instead of exposing the raw marker.
-  const titleSeparator = body.indexOf('|');
-  const bodyWithoutTitle = titleSeparator >= 0 ? body.slice(0, titleSeparator) : body;
+  // Strip optional title suffixes (`|title` or literal BNF `[|title]`) and
+  // unwrap literal BNF slot brackets (`8[:5]` -> `8:5`) so malformed model
+  // markers still render as clickable citations instead of raw text.
+  const bodyWithoutTitle = normalizeCiteBody(body);
 
   // Item cite: <itemId>[:<page>|L<line>[-<end>]][|<title>]
-  const itemMatch = bodyWithoutTitle.match(/^(\d+)(?::([^|]+))?$/);
+  const itemMatch = bodyWithoutTitle.match(/^(\d+)(?::(.+))?$/);
   if (itemMatch) {
     const itemId = parseInt(itemMatch[1], 10);
-    const slot = itemMatch[2]; // "5", "L42", "L42-58", or undefined
+    const slot = itemMatch[2]; // "5", "p5", "5-7", "L42", "L42-58", or undefined
 
     let page: number | undefined;
+    let pageRange: string | undefined;
     let line: number | undefined;
     let lineRange: string | undefined;
 
@@ -394,19 +413,30 @@ function renderCiteBody(
         page = linePageMap?.get(`${itemId}:${line}`);
       }
     } else if (slot) {
-      page = parseInt(slot, 10);
-      if (!Number.isFinite(page)) page = undefined;
+      const pageMatch = slot.match(/^p?(\d+)\s*(?:(?:-|\u2013|\u2014|~)\s*p?(\d+))?$/);
+      if (pageMatch) {
+        const start = parseInt(pageMatch[1], 10);
+        if (Number.isFinite(start)) {
+          page = start;
+          const endStr = pageMatch[2];
+          if (endStr) {
+            const end = parseInt(endStr, 10);
+            if (Number.isFinite(end) && end >= start) pageRange = `${start}-${end}`;
+          }
+        }
+      }
     }
 
     // When page is resolved, emit data-page (click/tooltip use it directly).
     // When only line is known (resolution failed), emit data-line as fallback.
     const pageAttr = page !== undefined ? ` data-page="${page}"` : '';
+    const pageRangeAttr = pageRange ? ` data-page-range="${pageRange}"` : '';
     const lineAttr = line !== undefined && page === undefined ? ` data-line="${line}"` : '';
     const lineRangeAttr = lineRange && page === undefined ? ` data-line-range="${lineRange}"` : '';
 
     if (asHeader) {
-      const label = buildCitationLabel(itemId, page, false);
-      return `<div class="zaibar-cite zaibar-cite-header" data-item-id="${itemId}"${pageAttr}${lineAttr}${lineRangeAttr}>${escapeHtml(label)}</div>`;
+      const label = buildCitationLabel(itemId, page, false, pageRange);
+      return `<div class="zaibar-cite zaibar-cite-header" data-item-id="${itemId}"${pageAttr}${pageRangeAttr}${lineAttr}${lineRangeAttr}>${escapeHtml(label)}</div>`;
     }
     const current = currentItemId ? resolveCitationItem(currentItemId) : undefined;
     const cited = resolveCitationItem(itemId);
@@ -416,16 +446,16 @@ function renderCiteBody(
       itemId === currentItemId || (!!current && !!cited && (metadataItem(current).id === itemId || metadataItem(cited).id === currentItemId));
     const label = isCurrent
       ? page !== undefined
-        ? `p.${page}`
+        ? `p.${pageRange || page}`
         : line !== undefined
           ? `L.${lineRange || line}`
           : getString('citation-current-document')
-      : buildCitationLabel(itemId, page);
-    return `<span class="zaibar-cite" data-item-id="${itemId}"${pageAttr}${lineAttr}${lineRangeAttr}>${escapeHtml(label)}</span>`;
+      : buildCitationLabel(itemId, page, true, pageRange);
+    return `<span class="zaibar-cite" data-item-id="${itemId}"${pageAttr}${pageRangeAttr}${lineAttr}${lineRangeAttr}>${escapeHtml(label)}</span>`;
   }
 
   // Page cite: p<page>[-<end>]  (current document only)
-  const pageMatch = bodyWithoutTitle.match(/^p(\d+)\s*(?:(?:-|\u2013|\u2014|~)\s*(\d+))?$/);
+  const pageMatch = bodyWithoutTitle.match(/^p(\d+)\s*(?:(?:-|\u2013|\u2014|~)\s*p?(\d+))?$/);
   if (pageMatch) {
     const start = parseInt(pageMatch[1], 10);
     const endStr = pageMatch[2];
@@ -489,16 +519,17 @@ async function resolveLineCites(
   // Collect unique (itemId, line) pairs from line cite bodies.
   const itemLines = new Map<number, Set<number>>();
   for (const body of citeTokens) {
+    const normalized = normalizeCiteBody(body);
     let itemId: number | undefined;
     let line: number | undefined;
     // Cross-document: <itemId>:L<line>
-    const cross = body.match(/^(\d+):L(\d+)/);
+    const cross = normalized.match(/^(\d+):L(\d+)/);
     if (cross) {
       itemId = parseInt(cross[1], 10);
       line = parseInt(cross[2], 10);
     } else {
       // Current document: L<line> (needs currentItemId)
-      const cur = body.match(/^L(\d+)/);
+      const cur = normalized.match(/^L(\d+)/);
       if (cur && Number.isFinite(currentItemId)) {
         itemId = currentItemId;
         line = parseInt(cur[1], 10);
