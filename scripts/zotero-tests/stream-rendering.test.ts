@@ -20,7 +20,6 @@ import {
   clearTranslationPreviewV2,
 } from '../../src/ui/hosts/chat/chatUI';
 import { contextTokenInfo } from '../../src/utils/tokenUsage';
-import { TOOL_FINAL_ANSWER_MARKER } from '../../src/utils/toolAnswer';
 import { getString } from '../../src/utils/locale';
 import { renderMarkdown, type MarkdownRenderContext } from '../../src/utils/markdown';
 import { updateMarkdownContent } from '../../src/utils/markdownContent';
@@ -392,11 +391,11 @@ describe('API text streaming in isolated Zotero', function () {
     );
     assert.equal(pop.dataset.markdown, '相同内容。');
     const activity = segments[0].closest('.chat-tool-activity')!;
-    assert.isFalse(activity.hasAttribute('data-open'), 'unmarked replies fold at the end of the stream');
+    assert.isFalse(activity.hasAttribute('data-open'), 'replies fold at the end of the stream');
     assert.isNull(segments[1].closest('.chat-tool-activity'));
   });
 
-  it('keeps unmarked tool progress expanded and folds when the marked final answer first renders', async function () {
+  it('keeps progress expanded until the last tool-free reply finishes streaming', async function () {
     const call = { toolCallId: 'read-progress', toolName: 'read' };
     async function waitForText(text: string) {
       const segment = () => pop.querySelector('.chat-message > .chat-message-content')?.textContent?.trim();
@@ -413,6 +412,7 @@ describe('API text streaming in isolated Zotero', function () {
         assert.isTrue(details.classList.contains('max-h-0'));
         header.click();
         yield { type: 'tool-result', ...call, output: { text: '实验条件' } };
+        yield { type: 'finish-step', finishReason: 'tool-calls' };
         assert.isFalse(details.classList.contains('max-h-0'));
         yield { type: 'text-delta', text: '再查看样本数量。' };
         await waitForText('再查看样本数量。');
@@ -420,16 +420,16 @@ describe('API text streaming in isolated Zotero', function () {
         yield { type: 'tool-call', toolCallId: 'second-read', toolName: 'read', input: { pageNumber: 3 } };
         assert.isTrue(pop.querySelector('.chat-tool-activity')!.hasAttribute('data-open'));
         yield { type: 'tool-result', toolCallId: 'second-read', toolName: 'read', output: { text: '两个样本' } };
-        yield { type: 'text-delta', text: TOOL_FINAL_ANSWER_MARKER.slice(0, 10) };
-        await Zotero.Promise.delay(80);
-        assert.notInclude(pop.textContent!, 'zaiba');
-        assert.isTrue(pop.querySelector('.chat-tool-activity')!.hasAttribute('data-open'));
-        yield { type: 'text-delta', text: TOOL_FINAL_ANSWER_MARKER.slice(10) + '\n实验使用了两个样本。' };
+        yield { type: 'finish-step', finishReason: 'tool-calls' };
+        yield { type: 'text-delta', text: '实验使用了' };
+        await waitForText('实验使用了');
+        yield { type: 'text-delta', text: '两个样本。' };
         await waitForText('实验使用了两个样本。');
-        assert.isFalse(pop.querySelector('.chat-tool-activity')!.hasAttribute('data-open'), 'the stream has not ended');
+        assert.isTrue(pop.querySelector('.chat-tool-activity')!.hasAttribute('data-open'), 'the stream has not ended');
+        yield { type: 'finish-step', finishReason: 'stop' };
       })(),
       response: Promise.resolve({
-        messages: [{ role: 'assistant', content: [{ type: 'text', text: TOOL_FINAL_ANSWER_MARKER + '\n实验使用了两个样本。' }] }],
+        messages: [{ role: 'assistant', content: [{ type: 'text', text: '实验使用了两个样本。' }] }],
       }),
       usage: Promise.resolve({}),
     });
@@ -443,7 +443,7 @@ describe('API text streaming in isolated Zotero', function () {
     assert.equal(pop.querySelector('.chat-message > .chat-message-content')!.textContent!.trim(), '实验使用了两个样本。');
     assert.equal(pop.dataset.markdown, '实验使用了两个样本。');
     assert.equal(pop.dataset.chatPreviewText, '实验使用了两个样本。');
-    assert.notInclude(JSON.stringify(session.conversationHistory), TOOL_FINAL_ANSWER_MARKER);
+    assert.deepEqual(session.conversationHistory.at(-1)?.content, [{ type: 'text', text: '实验使用了两个样本。' }]);
 
     activity.querySelector<HTMLButtonElement>('.chat-tool-activity-toggle')!.click();
     assert.isTrue(activity.hasAttribute('data-open'));
@@ -458,7 +458,44 @@ describe('API text streaming in isolated Zotero', function () {
     assert.include(details.textContent!, '实验条件');
   });
 
-  it('keeps explicitly labeled commentary visible until the answer and respects a manual reopen during streaming', async function () {
+  it('keeps text from the same step as a tool call out of the next reply', async function () {
+    const call = { toolCallId: 'read-tail', toolName: 'read' };
+    await consume([
+      { type: 'tool-call', ...call, input: {} },
+      { type: 'text-delta', text: '正在读取。' },
+      { type: 'tool-result', ...call, output: { text: '数据' } },
+      { type: 'finish-step', finishReason: 'tool-calls' },
+      { type: 'text-delta', text: '最终结果。' },
+      { type: 'finish-step', finishReason: 'stop' },
+    ]);
+    assert.include(pop.querySelector('.chat-tool-activity')!.textContent!, '正在读取。');
+    assert.equal(pop.dataset.markdown, '最终结果。');
+  });
+
+  it('does not promote progress if the stream ends with a tool call', async function () {
+    const call = { toolCallId: 'last-call', toolName: 'read' };
+    await consume([
+      { type: 'text-delta', text: '正在读取。' },
+      { type: 'tool-call', ...call, input: {} },
+      { type: 'tool-result', ...call, output: { text: '数据' } },
+      { type: 'finish-step', finishReason: 'tool-calls' },
+    ]);
+    assert.equal(pop.dataset.markdown, '');
+    assert.include(pop.querySelector('.chat-tool-activity')!.textContent!, '正在读取。');
+  });
+
+  it('keeps the reply returned after a provider-hosted search in the same step', async function () {
+    const call = { toolCallId: 'search', toolName: 'web_search', providerExecuted: true };
+    await consume([
+      { type: 'tool-call', ...call, input: {} },
+      { type: 'tool-result', ...call, output: { text: '数据' } },
+      { type: 'text-delta', text: '检索结果。' },
+      { type: 'finish-step', finishReason: 'stop' },
+    ]);
+    assert.equal(pop.dataset.markdown, '检索结果。');
+  });
+
+  it('folds at the native Codex final phase and respects a manual reopen during streaming', async function () {
     onToolCallStartV2(session, { toolCallId: 'progress', toolName: 'read', input: {} });
     const activity = pop.querySelector('.chat-tool-activity')!;
     const commentary = '正在核对结果。';

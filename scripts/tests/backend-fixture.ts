@@ -5,11 +5,11 @@ export const state: any = { errors: [], ends: [], updates: [], calls: [], output
 export function onLLMStreamStartV2(session: any) {
   session._text = '';
 }
-export async function onLLMStreamUpdateV2({ session, fullText, segmentText, isCurrent }: any) {
+export async function onLLMStreamUpdateV2({ session, fullText, segmentText, isCurrent, isToolCommentary, isFinalAnswer }: any) {
   if (isCurrent && !isCurrent()) return;
   session._text = fullText;
   state.updates.push(fullText);
-  state.events.push({ type: 'text', text: segmentText });
+  state.events.push({ type: 'text', text: segmentText, isToolCommentary, isFinalAnswer });
 }
 export function onTokenUsageUpdateV2(session: any, usage: any) {
   session.lastUsage = usage;
@@ -130,6 +130,7 @@ export class FakeServer {
       return;
     }
     if (this.prefixReply) {
+      this.emit('item/started', { threadId, turnId, item: { id: 'preface', type: 'agentMessage', phase: 'commentary' } });
       for (const delta of this.prefixReply) this.emit('item/agentMessage/delta', { threadId, turnId, itemId: 'preface', delta });
       this.emit('item/completed', { threadId, turnId, item: { id: 'preface', type: 'agentMessage', text: this.prefixReply } });
     }
@@ -183,7 +184,7 @@ export class FakeServer {
       await reply;
     }
     if (!this.finalOnly) this.emit('item/agentMessage/delta', { threadId, turnId, itemId: 'answer', delta: this.reply });
-    this.emit('item/completed', { threadId, turnId, item: { id: 'answer', type: 'agentMessage', text: this.reply } });
+    this.emit('item/completed', { threadId, turnId, item: { id: 'answer', type: 'agentMessage', text: this.reply, phase: 'final_answer' } });
     for (const tokenUsage of this.tokenUsageUpdates) this.emit('thread/tokenUsage/updated', { threadId, turnId, tokenUsage });
     this.emit('turn/completed', {
       threadId,

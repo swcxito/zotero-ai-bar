@@ -16,7 +16,6 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
-import type { ModelMessage } from 'ai';
 import { sessionElement, setChatTranslationPreview } from '../../../utils/chatSessionDOM';
 import { metadataItem, creatorNames } from '../../../utils/attachments';
 import { windowServices } from '../../../runtime/windowServices';
@@ -49,7 +48,6 @@ import { openCitation } from '../../../modules/citationAction';
 import { getItemFullTextByPage } from '../../../utils/zoteroItemAccess';
 import { normalizePartOfSpeech, type TranslationResult } from '../../../utils/translation';
 import type { AskUserPayload } from '../../../utils/agentSchemas';
-import { readToolAnswer, stripToolAnswerMarker } from '../../../utils/toolAnswer';
 
 Zotero.debug('[zaibar-chatUI] module loaded');
 
@@ -305,8 +303,7 @@ export async function onLLMStreamUpdateV2(data: {
   const view = getChatMessageView(pop);
   if (!pop || !view) return;
 
-  const { text: renderedText, isFinal } = readToolAnswer(data.segmentText ?? data.fullText);
-  if (!renderedText && (data.segmentText ?? data.fullText)) return;
+  const renderedText = data.segmentText ?? data.fullText;
 
   let chatMessage = data.session.pending.currentTextSegment as HTMLElement | null;
   let createdTextSegment = false;
@@ -333,10 +330,10 @@ export async function onLLMStreamUpdateV2(data: {
   updateMarkdownContent(chatMessage, html, attachMarkdownHandlers);
   view.updateTextSegment(chatMessage, {
     commentary: !!data.isToolCommentary,
-    isFinal: !data.isToolCommentary && (isFinal || !!data.isFinalAnswer),
+    isFinal: !data.isToolCommentary && !!data.isFinalAnswer,
     text: renderedText,
   });
-  (pop as HTMLElement).dataset.markdown = stripToolAnswerMarker(data.fullText);
+  (pop as HTMLElement).dataset.markdown = data.fullText;
   data.session.pending.lastRenderedLength = newLen;
   // Keep the active segment reference in sync; the updater preserves its root.
   data.session.pending.currentTextSegment = chatMessage as HTMLElement;
@@ -610,15 +607,6 @@ function cleanupRequestData(session: Session) {
   reasoningRenders.get(session.pending.reasoningBox as HTMLElement)?.dispose();
   session.pending = {};
   addon.chatManager.notifyHistoryStateChanged();
-}
-
-function withoutToolAnswerMarkers(message: ModelMessage): ModelMessage {
-  if (message.role !== 'assistant') return message;
-  const content =
-    typeof message.content === 'string'
-      ? stripToolAnswerMarker(message.content)
-      : message.content.map((part) => (part.type === 'text' ? { ...part, text: stripToolAnswerMarker(part.text) } : part));
-  return { ...message, content };
 }
 
 function getMessageContainer(session: Session): HTMLElement | null {
@@ -931,6 +919,7 @@ export async function consumeAgentStream(
   let firstText = true;
 
   let textBuffer = '';
+  let stepCalledTool = false;
   let aborted = false;
   let streamFailure: unknown;
   let contextOverflowBeforeOutput = false;
@@ -940,14 +929,13 @@ export async function consumeAgentStream(
   function createTextRenderer() {
     return createStreamRenderer(async (text, isCurrent) => {
       if (!isCurrent() || session.pending !== streamPending || !pop!.isConnected) return;
-      const answer = readToolAnswer(text);
-      if (!answer.text) return;
+      if (!text) return;
       const seg = ensureTextSegment();
       const pending = session.pending;
-      const html = await renderMarkdown(answer.text, session.itemId, renderContext);
+      const html = await renderMarkdown(text, session.itemId, renderContext);
       if (!isCurrent() || session.pending !== pending || !seg.isConnected || pending.currentTextSegment !== seg) return;
       updateMarkdownContent(seg, html, attachMarkdownHandlers);
-      view!.updateTextSegment(seg, { isFinal: answer.isFinal, text: answer.text });
+      view!.updateTextSegment(seg, { text });
       maybeAutoScroll(session);
     });
   }
@@ -1038,6 +1026,8 @@ export async function consumeAgentStream(
         case 'tool-call':
           await flushTextBuffer();
           startNewTextSegment();
+          // A provider-hosted search can return its answer in the same step.
+          if (!part.providerExecuted) stepCalledTool = true;
           enterToolPhase();
           // ask_user and translate render their own cards.
           if (part.toolName === 'translate') {
@@ -1045,6 +1035,16 @@ export async function consumeAgentStream(
           } else if (part.toolName !== 'ask_user') {
             onToolCallStartV2(session, part);
           }
+          break;
+        case 'finish-step':
+          // Some models emit more text after requesting a tool. Keep that
+          // text with the call and start the next model reply separately.
+          if (stepCalledTool && textBuffer) {
+            await flushTextBuffer();
+            if (currentTextSegment) view.updateTextSegment(currentTextSegment, { commentary: true, text: textBuffer });
+            startNewTextSegment();
+          }
+          stepCalledTool = false;
           break;
         case 'tool-result':
           enterToolPhase();
@@ -1131,7 +1131,7 @@ export async function consumeAgentStream(
   }
 
   // Collect raw markdown for copy/regenerate
-  (pop as HTMLElement).dataset.markdown = stripToolAnswerMarker(fullMarkdownBuffer).trim();
+  (pop as HTMLElement).dataset.markdown = fullMarkdownBuffer.trim();
 
   let agentUsage: any;
   aborted ||= !!session.pending.abortController?.signal.aborted;
@@ -1143,9 +1143,9 @@ export async function consumeAgentStream(
           session.conversationHistory.push(session.pending.userMessage);
         }
         if (session.pending.agentResumeMessages?.length) {
-          session.conversationHistory.push(...session.pending.agentResumeMessages.map(withoutToolAnswerMarkers));
+          session.conversationHistory.push(...session.pending.agentResumeMessages);
         }
-        session.conversationHistory.push(...response.messages.map(withoutToolAnswerMarkers));
+        session.conversationHistory.push(...response.messages);
       }
       agentUsage = (response as any)?.usage;
       if (!agentUsage) {

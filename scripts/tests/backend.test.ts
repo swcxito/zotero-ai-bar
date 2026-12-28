@@ -153,7 +153,10 @@ describe('Codex chat backend', function () {
       ['text', 'reasoning', 'tool', 'tool', 'text']
     );
     assert.equal(state.events[0].text, prefix);
+    assert.isTrue(state.events[0].isToolCommentary);
+    assert.isFalse(state.events[0].isFinalAnswer);
     assert.equal(state.events.at(-1).text, 'Hello');
+    assert.isTrue(state.events.at(-1).isFinalAnswer);
     assert.equal(session.conversationHistory.at(-1).content, `${prefix}\n\nHello`);
     assert.isBelow(state.updates.length, 10, 'a burst must not enqueue a render for every delta');
   });

@@ -383,6 +383,8 @@
   export function foldActivity(): string | undefined {
     let markdown: string | undefined;
     flushSync(() => {
+      // At stream end, only the reply after the last tool remains outside
+      // activity. Codex can identify that reply earlier via its native phase.
       const hasGroup = collectActivity();
       if (hasGroup && activityAwaitingAnswer) {
         activityExpanded = false;

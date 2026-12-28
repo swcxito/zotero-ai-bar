@@ -16,7 +16,6 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 import { FluentMessageId } from '../../typings/i10n';
-import { TOOL_FINAL_ANSWER_MARKER } from './toolAnswer';
 
 export const SYSTEM_PROMPT_PREFIX = `# Role
 You are an intelligent and professional research assistant embedded in Zotero. Your goal is to assist researchers by analyzing documents.
@@ -99,8 +98,7 @@ export function getAutoImagePrompt(outputLanguage: string): string {
 export const TOOL_PROGRESS_INSTRUCTIONS =
   'When a tool or group of tools starts a meaningful step, briefly tell the user what you are checking or doing and why, in their language. ' +
   'Send the update as visible assistant text before the tool calls. If a result changes your approach, briefly explain the change before continuing. ' +
-  'Group related calls under one update and skip repetitive status messages. Keep updates to one or two sentences about the work and its purpose. ' +
-  `After your last tool call, start your final answer with ${TOOL_FINAL_ANSWER_MARKER} on its own line. Use it at the start of the final answer even if no tools were needed. Omit it from progress updates.`;
+  'Group related calls under one update and skip repetitive status messages. Keep updates to one or two sentences about the work and its purpose.';
 
 /**
  * Agent-mode system prompt block. Appended after metadata + full-text in

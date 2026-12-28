@@ -8,7 +8,6 @@ import { getPref } from '../../utils/prefs';
 import { replyStyleFingerprint } from '../../utils/replyStyle';
 import { normalizeTokenCounts } from '../../utils/tokenUsage';
 import { TOOL_PROGRESS_INSTRUCTIONS } from '../../utils/prompts';
-import { stripToolAnswerMarker } from '../../utils/toolAnswer';
 import { translationWireSchema, normalizeTranslationResultCandidate, type TranslationRequestMeta } from '../../utils/translation';
 import {
   onLLMStreamStartV2,
@@ -700,14 +699,13 @@ export async function streamCodex(
       onTranslationResultV2(session, normalized);
     } else {
       await textRender.flush();
-      const assistantText = stripToolAnswerMarker(fullText);
-      if (session.pending.messagePop) (session.pending.messagePop as HTMLElement).dataset.markdown = assistantText;
+      if (session.pending.messagePop) (session.pending.messagePop as HTMLElement).dataset.markdown = fullText;
       binding.context =
         toolContext +
         contextFingerprint([
           ...session.conversationHistory,
           ...(session.pending.userMessage ? [session.pending.userMessage] : []),
-          ...(assistantText ? [{ role: 'assistant', content: assistantText }] : []),
+          { role: 'assistant', content: fullText },
         ]);
       session.codex = binding;
     }
