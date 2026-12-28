@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { untrack, onMount } from 'svelte';
+  import { untrack, onMount, tick } from 'svelte';
   import PromptInput from './PromptInput.svelte';
   import ContextRing from './ContextRing.svelte';
   import type { ContextTokenInfo } from '../../utils/tokenCount';
+  import FigurePicker from './FigurePicker.svelte';
   import ImageStrip from './ImageStrip.svelte';
   import ModelSelector from './ModelSelector.svelte';
   import ReplyStyle from './ReplyStyle.svelte';
@@ -29,6 +30,7 @@
     send,
     stop,
     capture,
+    scanFigures,
     addImage,
   }: ComposerProps & { onGrowth?: (growth: number) => void } = $props();
   function observeGrowth(body: HTMLElement) {
@@ -80,6 +82,20 @@
       default:
         return key;
     }
+  }
+  let figureButton = $state<HTMLButtonElement>()!;
+  let picker = $state<ReturnType<typeof FigurePicker>>();
+  let figuresOpen = $state(false);
+  async function insertFigure(image?: string, caption?: string) {
+    if (image) addImage(image);
+    if (caption) {
+      draft = draft ? draft + '\n\n' + caption : caption;
+      saveDraft(draft);
+    }
+    await tick();
+    const field = root?.querySelector('textarea');
+    field?.focus();
+    if (field && caption) field.setSelectionRange(draft.length, draft.length);
   }
   let streaming = $state(false);
   let draft = $state(untrack(() => initialDraft));
@@ -140,6 +156,7 @@
     showHint = !!text;
   }
   export function setContext(next: ComposerContext) {
+    if (next.figureSource !== context.figureSource || next.sessionId !== sessionId || !next.captureVisible) figuresOpen = false;
     modeMenu.close();
     effortMenu.close();
     if (next.sessionId !== undefined) sessionId = next.sessionId;
@@ -159,6 +176,11 @@
   data-selection-hint-visible={String(showHint)}
   data-model-dropdown-container="true"
 >
+  {#if captureVisible && context.figureSource}
+    {#key context.figureSource + ':' + sessionId}
+      <FigurePicker bind:this={picker} bind:open={figuresOpen} {t} {scanFigures} anchor={figureButton} full={imagesFull} insert={insertFigure} />
+    {/key}
+  {/if}
   <!-- Keep the hint bar inside `.input-area` so one outer border, radius and
        shadow wrap both; counter its height with negative margin-top so opening
        the hint grows upward without shifting the message viewport. -->
@@ -194,6 +216,20 @@
         >
           <Icon name="Screenshot" />
         </button>
+        {#if captureVisible && context.figureSource}
+          <button
+            type="button"
+            bind:this={figureButton}
+            onclick={() => picker?.toggle()}
+            aria-expanded={figuresOpen}
+            aria-haspopup="dialog"
+            title={t('input-figures')}
+            aria-label={t('input-figures')}
+            class="input-figures-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-skin-sm text-skin-muted hover:bg-skin-soft hover:text-skin-accent-soft-ink"
+          >
+            <Icon name="Figures" />
+          </button>
+        {/if}
         <PromptInput
           value={draft}
           change={(value) => {

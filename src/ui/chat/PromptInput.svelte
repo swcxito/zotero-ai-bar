@@ -51,7 +51,7 @@
     };
   });
   $effect(() => {
-    if (!value) resize();
+    if (!value || animated) resize();
   });
   function keydown(event: KeyboardEvent) {
     if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
@@ -72,7 +72,7 @@
   aria-label={placeholder}
   oninput={() => {
     change(field.value);
-    resize();
+    if (!animated) resize();
   }}
   onkeydown={keydown}
 ></textarea>

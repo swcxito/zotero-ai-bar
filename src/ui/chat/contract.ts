@@ -214,11 +214,29 @@ export interface MessageProps extends WindowServices {
   copy: (markdown: boolean) => boolean;
 }
 
+export interface PdfFigure {
+  filtered?: boolean;
+  page: number;
+  caption?: string;
+  thumbnail: string;
+  render: () => Promise<string>;
+}
+
+export interface FigureProgress {
+  moreBelow: boolean;
+  origin: number;
+  scanned: number;
+  total: number;
+  failed: number;
+  figures: PdfFigure[];
+}
+
 export interface ComposerProps extends WindowServices {
   initialSessionId: string;
   initialDraft: string;
   saveDraft: (text: string) => void;
   capture: () => void;
+  scanFigures: (publish: (progress: FigureProgress) => void, cancelled: () => boolean, cache: Map<number, PdfFigure[]>) => Promise<void>;
   send: (text: string) => void;
   stop: () => void;
   addImage: (source: string) => void;
@@ -248,6 +266,7 @@ export interface ComposerContext {
   adjustable: boolean;
   captureVisible: boolean;
   captureAvailable: boolean;
+  figureSource?: string;
   allowSelection: boolean;
   selectionTab?: string;
   effort?: string;

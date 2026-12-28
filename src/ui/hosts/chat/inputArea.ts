@@ -28,6 +28,7 @@ import { agyEfforts } from '../../../modules/agy/settings';
 import { AGY_PROVIDER_ID, agyEffort } from '../../../modules/agy/protocol';
 import type { ChatSessionKind } from '../../../modules/chatWorkspace';
 
+import { scanPdfFigures } from '../../../modules/pdfFigures';
 import { startCaptureMode } from '../../../modules/capture';
 import { getReaderByTabId } from '../../../modules/tabObserver';
 import { getChatUI } from '../../../runtime/chatRuntime';
@@ -46,7 +47,7 @@ export interface InputAreaContext {
   sessionId: string;
   sessionKind: ChatSessionKind;
   sourceTabId?: string;
-  /** Reader used only by the manual screenshot action. */
+  /** Reader used for screenshots and PDF figures. */
   captureSourceTabId?: string;
   sourceLabel?: string;
   chatModeAdjustable?: boolean;
@@ -210,6 +211,7 @@ export function createInputAreaSession(
       efforts,
       captureVisible: allowScreenshot,
       captureAvailable: !!captureSourceTabId,
+      figureSource: captureSourceTabId && getReaderByTabId(captureSourceTabId)?._type === 'pdf' ? captureSourceTabId : undefined,
       allowSelection: allowSelectionHint,
       selectionTab: sourceTabId,
     });
@@ -326,6 +328,17 @@ export function createInputAreaSession(
     send: handleSend,
     stop: () => addon.chatManager.sessionsMap.get(activeSectionId)?.pending.abortController?.abort(),
     capture,
+    async scanFigures(publish, cancelled, cache) {
+      const tabId = captureSourceTabId;
+      const reader = tabId && getReaderByTabId(tabId);
+      if (!reader || reader._type !== 'pdf') throw new Error('PDF reader unavailable');
+      await scanPdfFigures(
+        reader as _ZoteroTypes.ReaderInstance<'pdf'>,
+        publish,
+        () => disposed || tabId !== captureSourceTabId || cancelled(),
+        cache
+      );
+    },
     addImage: preview.addImage,
     model: modelSelector,
     usageLine: (usage) => getString('token-usage-used', { args: { usage } }),

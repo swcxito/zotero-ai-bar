@@ -324,11 +324,21 @@ async function renderPageOffscreen(
  * (`PDFViewerApplication.pdfDocument`). Resolves the window hosting pdf.js,
  * or null on timeout.
  */
-function waitForPdfJsDocument(reader: _ZoteroTypes.ReaderInstance<'pdf'>, iframeWindow: any, pdfWindow: any, timeoutMs: number): Promise<any | null> {
+export function waitForPdfJsDocument(
+  reader: _ZoteroTypes.ReaderInstance<'pdf'>,
+  iframeWindow: any,
+  pdfWindow: any,
+  timeoutMs: number
+): Promise<any | null> {
   return new Promise((resolve) => {
     const start = Date.now();
     const check = () => {
-      const candidates = [pdfWindow, iframeWindow, (reader as any)?._primaryView?._iframeWindow];
+      const candidates = [
+        pdfWindow,
+        iframeWindow,
+        (reader as any)?._internalReader?._primaryView?._iframeWindow,
+        (reader as any)?._primaryView?._iframeWindow,
+      ];
       for (const win of candidates) {
         try {
           if (win?.PDFViewerApplication?.pdfDocument) {
