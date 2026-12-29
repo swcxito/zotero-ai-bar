@@ -35,6 +35,16 @@
   let entrance: Animation | undefined;
   const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  function reserveHintSpace(height: number) {
+    // One compact row fits in the transcript's existing bottom padding.
+    const margin = Math.max(0, height - 24) + 'px';
+    if (deck.style.marginBottom === margin) return;
+    const messages = pageInstances.get(active)?.elements().messageContainer;
+    const pinned = messages && messages.scrollHeight - messages.clientHeight - messages.scrollTop <= 1;
+    deck.style.marginBottom = margin;
+    if (messages && pinned) messages.scrollTop = messages.scrollHeight;
+  }
+
   export function hosts() {
     return { header, deck, historyHost, inputHost: inputHost! };
   }
@@ -233,7 +243,12 @@
     stylesheets={composerStylesheets ?? stylesheets}
     {skin}
   >
-    <Composer bind:this={composerInstance} {...composerProps} onGrowth={(height) => deck.style.setProperty('--chat-input-growth', height + 'px')} />
+    <Composer
+      bind:this={composerInstance}
+      {...composerProps}
+      onHintHeight={reserveHintSpace}
+      onGrowth={(height) => deck.style.setProperty('--chat-input-growth', height + 'px')}
+    />
   </ShadowHost>
 {:else}
   <div

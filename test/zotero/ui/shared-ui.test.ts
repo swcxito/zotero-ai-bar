@@ -351,6 +351,56 @@ describe('shared UI behavior in isolated Zotero', function () {
     }
   });
 
+  it('confirms the focused attachment when keyboard focus moves without a click', async function () {
+    try {
+      const choice = openChatSelectDialog(doc, { title: 'Choose', message: 'Attachment', options: ['A.pdf', 'B.pdf'] });
+      const option = doc.querySelector<HTMLButtonElement>('.zaibar-modal-option[data-index="1"]')!;
+      option.focus();
+      assert.strictEqual(doc.activeElement, option);
+      option.dispatchEvent(new doc.defaultView!.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      assert.equal(await choice, 1);
+    } finally {
+      closeChatDialogsForShutdown();
+    }
+  });
+
+  it('routes keys only to the top dialog and restores focus after dismissal or background abort', async function () {
+    const choose = (signal?: AbortSignal) => openChatSelectDialog(doc, { title: 'Pick', message: 'File', options: ['A', 'B'] }, signal);
+    const key = (key: string, shiftKey = false) =>
+      doc.activeElement!.dispatchEvent(new doc.defaultView!.KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }));
+    const start = doc.createElement('button');
+    shell.append(start);
+    start.focus();
+    try {
+      const controller = new doc.defaultView!.AbortController();
+      const first = choose(controller.signal);
+      const originalOption = doc.activeElement;
+      const second = choose();
+      const topOption = doc.activeElement;
+      key('Tab', true);
+      assert.equal(doc.activeElement?.getAttribute('data-action'), 'confirm');
+      key('Tab');
+      assert.strictEqual(doc.activeElement, topOption);
+      key('ArrowDown');
+      key('Escape');
+      assert.isUndefined(await second);
+      assert.lengthOf(doc.querySelectorAll('.zaibar-modal-dialog'), 1);
+      assert.strictEqual(doc.activeElement, originalOption);
+      assert.equal(originalOption!.getAttribute('aria-selected'), 'true');
+      const third = choose();
+      const foreground = doc.activeElement;
+      controller.abort();
+      assert.isUndefined(await first);
+      assert.strictEqual(doc.activeElement, foreground);
+      key('ArrowDown');
+      key('Enter');
+      assert.equal(await third, 1);
+      assert.strictEqual(doc.activeElement, start);
+    } finally {
+      closeChatDialogsForShutdown();
+    }
+  });
+
   it('recognizes clicks within a Shadow DOM menu and closes on outside clicks', function () {
     const shadow = shell.attachShadow({ mode: 'open' });
     const target = doc.createElement('div');

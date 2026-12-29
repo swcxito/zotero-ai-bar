@@ -4,7 +4,15 @@
   import Icon from '../shared/Icon.svelte';
   import type { ComposerProps, ReferenceHint } from './contract';
 
-  const { hints, t, changeReference }: Pick<ComposerProps, 't' | 'changeReference'> & { hints: ReferenceHint[] } = $props();
+  const {
+    hints,
+    t,
+    changeReference,
+    onHeight,
+  }: Pick<ComposerProps, 't' | 'changeReference'> & {
+    hints: ReferenceHint[];
+    onHeight?: (height: number) => void;
+  } = $props();
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   let editing = $state<string>();
   let draft = $state('');
@@ -55,6 +63,7 @@
           // Mirror the animated height before paint. A second transition would
           // lag behind the rows and move the input while they collapse.
           parent.style.setProperty('--hint-height', entry.contentRect.height + 'px');
+          onHeight?.(entry.contentRect.height);
         } else {
           const row = entry.target as HTMLElement;
           const bottom = row.offsetTop + row.offsetHeight;

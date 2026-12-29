@@ -1,3 +1,11 @@
+<script module lang="ts">
+  interface DialogEntry {
+    element: HTMLElement;
+    previous: HTMLElement | null;
+  }
+  const stacks = new WeakMap<Document, DialogEntry[]>();
+</script>
+
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import type { ModalDialogProps } from '../chat/contract';
@@ -24,6 +32,16 @@
   }
 
   function handleKeydown(event: KeyboardEvent) {
+    if (event.isComposing) return;
+    if (event.key === 'Tab') {
+      const buttons = dialogEl.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
+      const active = dialogEl.ownerDocument.activeElement;
+      if (!buttons.length || !dialogEl.contains(active) || active === buttons[event.shiftKey ? 0 : buttons.length - 1]) {
+        event.preventDefault();
+        (buttons[event.shiftKey ? buttons.length - 1 : 0] ?? dialogEl).focus();
+      }
+      return;
+    }
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -31,17 +49,18 @@
       return;
     }
     if (props.mode !== 'select' || !props.options.length) return;
+    const active = dialogEl.ownerDocument.activeElement as HTMLElement | null;
+    const focused = active && dialogEl.contains(active) && active.matches('.zaibar-modal-option') ? Number(active.dataset.index) : selected;
     let next: number | undefined;
-    if (event.key === 'ArrowDown') next = Math.min(props.options.length - 1, selected + 1);
-    else if (event.key === 'ArrowUp') next = Math.max(0, selected - 1);
+    if (event.key === 'ArrowDown') next = Math.min(props.options.length - 1, focused + 1);
+    else if (event.key === 'ArrowUp') next = Math.max(0, focused - 1);
     else if (event.key === 'Home') next = 0;
     else if (event.key === 'End') next = props.options.length - 1;
     else if (event.key === 'Enter') {
-      const active = dialogEl.ownerDocument.activeElement as HTMLElement | null;
       if (active?.dataset.action === 'cancel') return;
       event.preventDefault();
       event.stopPropagation();
-      finish(selected);
+      finish(focused);
       return;
     }
     if (next !== undefined) {
@@ -54,18 +73,39 @@
 
   onMount(() => {
     const doc = dialogEl.ownerDocument;
-    const previous = doc.activeElement as HTMLElement | null;
+    const stack = stacks.get(doc) ?? [];
+    const entry: DialogEntry = {
+      element: dialogEl,
+      previous: (doc.activeElement?.shadowRoot?.activeElement ?? doc.activeElement) as HTMLElement | null,
+    };
+    const background = stack.at(-1);
+    if (background) background.element.inert = true;
+    stack.push(entry);
+    stacks.set(doc, stack);
     const focusTarget =
       props.mode === 'select'
         ? (dialogEl.querySelector<HTMLElement>(`.zaibar-modal-option[data-index="${selected}"]`) ??
           dialogEl.querySelector<HTMLElement>('[data-action="confirm"]'))
         : (dialogEl.querySelector<HTMLElement>('[data-variant="primary"]') ?? dialogEl.querySelector<HTMLElement>('button'));
     (focusTarget ?? dialogEl).focus();
-    const onDocKey = (event: KeyboardEvent) => handleKeydown(event);
+    const onDocKey = (event: KeyboardEvent) => {
+      if (stack.at(-1) === entry) handleKeydown(event);
+    };
     doc.addEventListener('keydown', onDocKey, true);
     return () => {
       doc.removeEventListener('keydown', onDocKey, true);
-      if (previous?.isConnected && typeof previous.focus === 'function') previous.focus();
+      const index = stack.indexOf(entry);
+      stack.splice(index, 1);
+      if (stack[index]) {
+        // An aborted background request must not take focus from the foreground.
+        stack[index].previous = entry.previous;
+        return;
+      }
+      const next = stack.at(-1);
+      if (next) next.element.inert = false;
+      else stacks.delete(doc);
+      if (entry.previous?.isConnected) entry.previous.focus?.();
+      else next?.element.focus();
     };
   });
 </script>
@@ -98,6 +138,7 @@
             class="zaibar-modal-option"
             aria-selected={selected === index}
             data-index={index}
+            onfocus={() => (selected = index)}
             onclick={() => (selected = index)}
             ondblclick={() => finish(index)}
           >

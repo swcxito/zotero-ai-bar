@@ -1,6 +1,7 @@
 import { assert } from 'chai';
 import { config } from '../../../package.json';
 import { closeChatFind, findChatText, installChatFindShortcut } from '../../../src/ui/hosts/chat/chatFind';
+import { appendChatMessage, getChatMessageView, removeChatMessage } from '../../../src/ui/hosts/chat/messages';
 
 describe('chat find', function () {
   const scope = globalThis as any;
@@ -77,6 +78,29 @@ describe('chat find', function () {
     // Zotero's sanitizer drops this attribute from innerHTML.
     container.querySelector('.folded')!.setAttribute('inert', '');
     assert.lengthOf(findChatText(container, 'focal'), 1);
+  });
+
+  it('tracks visible reasoning when the card folds and reopens with find active', async function () {
+    const box = appendChatMessage(container, { response: 'streaming' });
+    try {
+      const view = getChatMessageView(box)!;
+      const reasoning = view.addReasoning('Thinking');
+      view.updateTool(reasoning.id, 'Done', { kind: 'reasoning', text: 'innerneedle' }, false);
+      view.finish();
+      const toggle = box.querySelector<HTMLButtonElement>('.tool-call-header')!;
+      assert.isEmpty(texts('innerneedle'));
+      press(container, 'f', { ctrlKey: true });
+      type('innerneedle');
+      toggle.click();
+      await Zotero.Promise.delay(400);
+      assert.equal(count(), '1/1');
+      toggle.click();
+      await Zotero.Promise.delay(400);
+      assert.notInclude(count()!, '/');
+      assert.isEmpty(texts('innerneedle'));
+    } finally {
+      removeChatMessage(box);
+    }
   });
 
   it('opens only for a shortcut pressed inside the chat', function () {

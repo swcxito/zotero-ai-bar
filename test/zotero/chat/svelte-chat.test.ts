@@ -4,7 +4,17 @@ import { mountChatHeader, refreshChatHeader, disposeChatHeader } from '../../../
 import { assert } from 'chai';
 import { config } from '../../../package.json';
 import { getChatUI, chatContentUrl } from '../../../src/runtime/chatRuntime';
-import { appendUserMessageBubble, clearChatMessages, disposeChatMessage, registerChatMessageList } from '../../../src/ui/hosts/chat/messages';
+import {
+  appendChatMessage,
+  appendUserMessageBubble,
+  clearChatMessages,
+  disposeChatMessage,
+  registerChatMessageList,
+  removeChatMessage,
+} from '../../../src/ui/hosts/chat/messages';
+import { getPref, setPref } from '../../../src/utils/prefs';
+import { refreshChatFontSize } from '../../../src/utils/chatFontSize';
+import type { ChatBackend } from '../../../src/modules/chatBackend';
 import { mountInputArea, type InputAreaHandle } from '../../../src/ui/hosts/chat/inputArea';
 import { mountChatHistoryPanel } from '../../../src/ui/hosts/chat/chatHistoryPanel';
 import { Session } from '../../../src/modules/chatManager';
@@ -159,6 +169,115 @@ describe('Svelte chat views in isolated Zotero', function () {
       disposeChatHeader(tabs);
       addon.chatManager.sessionsMap.delete(id);
       header.remove();
+    }
+  });
+
+  it('unblocks the host switch only after the last request settles', async function () {
+    const manager = addon.chatManager;
+    const backend = manager as unknown as ChatBackend;
+    const original = backend.stream;
+    const button = Zotero.getMainWindow().document.getElementById('zaibar-sidepane-host-switch-button') as HTMLButtonElement;
+    const ids = ['switch-request-a', 'switch-request-b'];
+    let finishLast!: () => void;
+    const last = new Promise<void>((resolve) => (finishLast = resolve));
+    const pending: Promise<void>[] = [];
+    try {
+      assert.isFalse(button.disabled);
+      backend.stream = async (messages, session) => {
+        await messages;
+        if (session.id === ids[1]) await last;
+        onLLMStreamEndV2(session, undefined, true);
+      };
+      for (const sessionId of ids) {
+        pending.push(
+          manager.sendChatRequest({
+            sessionId,
+            sessionKind: 'global-agent',
+            messagesOverride: { userMessage: { role: 'user', content: 'Test' }, systemMessage: { role: 'system', content: 'Test' } },
+          })
+        );
+      }
+      await pending[0];
+      assert.isTrue(button.disabled);
+      finishLast();
+      await pending[1];
+      assert.isFalse(button.disabled);
+    } finally {
+      finishLast();
+      await Promise.allSettled(pending);
+      backend.stream = original;
+      for (const id of ids) manager.sessionsMap.delete(id);
+      manager.notifyHistoryStateChanged();
+    }
+  });
+
+  function activeSidebarMessages() {
+    const doc = Zotero.getMainWindow().document;
+    return doc
+      .querySelector('#zaibar-sidepane-deck > [data-active="true"] #ai-bar-chat-root')!
+      .shadowRoot!.querySelector<HTMLElement>('.message-container')!;
+  }
+
+  it('resizes existing and newly inserted references together when the chat font changes', function () {
+    const win = Zotero.getMainWindow();
+    const messages = activeSidebarMessages();
+    const original = getPref('chat.fontSize');
+    const boxes: HTMLElement[] = [];
+    const size = (box: HTMLElement) => parseFloat(win.getComputedStyle(box.querySelector('.chat-reference-card')!).fontSize);
+    try {
+      setPref('chat.fontSize', 0);
+      refreshChatFontSize();
+      boxes.push(appendUserMessageBubble(messages, 'First', [], () => {}, 'Quote'));
+      const small = size(boxes[0]);
+      setPref('chat.fontSize', 4);
+      refreshChatFontSize();
+      boxes.push(appendChatMessage(messages, { isUser: true, references: [{ text: 'Another quote', comment: 'Comment' }] }));
+      assert.isAbove(size(boxes[1]), small);
+      assert.equal(size(boxes[0]), size(boxes[1]));
+    } finally {
+      for (const box of boxes) removeChatMessage(box);
+      setPref('chat.fontSize', original);
+      refreshChatFontSize();
+    }
+  });
+
+  it('keeps the last reply and its actions above multiple pinned quotes without moving a reader higher up', async function () {
+    const doc = Zotero.getMainWindow().document;
+    const root = doc.getElementById('zaibar-sidepane-shared-input')!.shadowRoot!;
+    const area = root.querySelector<HTMLElement>('.input-area')!;
+    const input = root.querySelector<HTMLElement>('.input-area-wrapper')!;
+    const handle = addon.data.inputAreaControllers.get(input) as InputAreaHandle;
+    const messages = activeSidebarMessages();
+    const id = 'article:hint-overlap';
+    const session = addon.chatManager.getOrCreateSession({ sessionId: id, kind: 'article', sourceTabId: 'hint-overlap' });
+    const box = appendChatMessage(messages, { response: 'saved' });
+    try {
+      box.querySelector<HTMLElement>('.chat-message-content')!.style.height = '1800px';
+      handle.setContext({ sessionId: id, sessionKind: 'article', sourceTabId: 'hint-overlap' });
+      await wait(300);
+      messages.scrollTop = messages.scrollHeight;
+      const bottom = area.getBoundingClientRect().bottom;
+      const pins = Array.from({ length: 8 }, (_, i) => ({ key: String(i), text: 'Quote ' + i }));
+      session.draftReferences = pins;
+      handle.updateSelectionHint();
+      await wait(350);
+      assert.lengthOf(root.querySelectorAll('.selection-hint-bar'), pins.length);
+      assert.closeTo(area.getBoundingClientRect().bottom, bottom, 1);
+      assert.isAtMost(box.querySelector('.chat-actions')!.getBoundingClientRect().bottom, area.getBoundingClientRect().top);
+      messages.scrollTop = 80;
+      session.draftReferences = [];
+      handle.updateSelectionHint();
+      await wait(350);
+      assert.closeTo(messages.scrollTop, 80, 1);
+      session.draftReferences = pins;
+      handle.updateSelectionHint();
+      await wait(350);
+      assert.closeTo(messages.scrollTop, 80, 1);
+    } finally {
+      removeChatMessage(box);
+      addon.chatManager.sessionsMap.delete(id);
+      addon.chatManager.notifyHistoryStateChanged();
+      await wait(300);
     }
   });
 

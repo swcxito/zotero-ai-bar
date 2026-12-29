@@ -165,7 +165,7 @@ export function openChatFind(container: HTMLElement): void {
   };
 
   shell.parentNode?.insertBefore(bar, shell);
-  observer.observe(container, { childList: true, characterData: true, subtree: true });
+  observer.observe(container, { childList: true, characterData: true, subtree: true, attributeFilter: ['inert'] });
 
   const focus = () => {
     input.focus();

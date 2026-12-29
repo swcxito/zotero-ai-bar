@@ -19,7 +19,6 @@
 import type { ChatImage } from '../../../utils/chatImages';
 import { getChatUI, releaseChatTree, releaseChatDescendants, ownChatView } from '../../../runtime/chatRuntime';
 import { windowServices } from '../../../runtime/windowServices';
-import { applyChatAuxiliaryFontSize } from '../../../utils/chatFontSize';
 import { getString } from '../../../utils/locale';
 import type { MessageProps, MessageView, ReplyUsage, SessionPageView } from '../../chat/contract';
 import { renderedElementToPlainText } from '../../../utils/chatSelectionCopy';
@@ -189,9 +188,8 @@ export function insertChatMessages(container: HTMLElement, batch: ChatMessageOpt
     position
   );
   return created.map(({ element, id, view }, index) => {
-    const { ref, props } = prepared[index];
+    const { ref } = prepared[index];
     ref.element = element;
-    if (props.reference || props.references?.length) applyChatAuxiliaryFontSize(element);
     messages.set(element, view);
     removers.set(element, () => page.removeMessage(id));
     return element;
@@ -229,7 +227,6 @@ export function ChatBox({ doc, ...options }: ChatBoxProps): HTMLElement {
   const { props, ref } = prepareMessage(options, windowServices.t);
   ref.element = box;
   const view = getChatUI(doc).mountMessage(box, props);
-  if (props.reference || props.references?.length) applyChatAuxiliaryFontSize(box);
   messages.set(box, view);
   return box;
 }

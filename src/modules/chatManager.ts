@@ -1381,6 +1381,8 @@ export class ChatManager {
     } finally {
       if (session.activeRequestPromise === requestPromise) {
         session.activeRequestPromise = undefined;
+        // Stream cleanup ran while this promise still blocked the host switch.
+        this.notifyHistoryChanged();
       }
     }
   }

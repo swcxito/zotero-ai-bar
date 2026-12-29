@@ -19,6 +19,7 @@
 <script lang="ts">
   import type { ToolDetails } from './contract';
   import Icon from '../shared/Icon.svelte';
+  import { syncInert } from '../shared/syncInert';
   import { flushSync } from 'svelte';
   let {
     name,
@@ -82,6 +83,7 @@
     >
   </button>
   <div
+    use:syncInert={!expanded}
     class={[
       'tool-call-details transition-all duration-300',
       expanded ? 'max-h-[32rem] overflow-y-auto overflow-x-hidden' : 'max-h-0 overflow-hidden',

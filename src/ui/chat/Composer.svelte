@@ -17,6 +17,7 @@
     t,
     initialSessionId,
     onGrowth,
+    onHintHeight,
     replyStyle,
     selectMode,
     selectEffort,
@@ -35,7 +36,7 @@
     capture,
     scanFigures,
     addImage,
-  }: ComposerProps & { onGrowth?: (growth: number) => void } = $props();
+  }: ComposerProps & { onGrowth?: (growth: number) => void; onHintHeight?: (height: number) => void } = $props();
   function observeGrowth(body: HTMLElement) {
     if (!onGrowth) return;
     const report = onGrowth;
@@ -181,14 +182,12 @@
       <FigurePicker bind:this={picker} bind:open={figuresOpen} {t} {scanFigures} anchor={figureButton} full={imagesFull} insert={insertFigure} />
     {/key}
   {/if}
-  <!-- Keep the hint bar inside `.input-area` so one outer border, radius and
-       shadow wrap both; counter its height with negative margin-top so opening
-       the hint grows upward without shifting the message viewport. -->
+  <!-- Grow upward from the same input baseline. The workspace reserves room for multi-row hints. -->
   <div
     data-hint-open={String(showHint)}
     class="input-area flex w-full flex-col overflow-hidden rounded-skin border border-skin-control bg-skin-raised focus-within:border-skin-accent"
   >
-    <ReferenceHints {hints} {t} {changeReference} />
+    <ReferenceHints {hints} {t} {changeReference} onHeight={onHintHeight} />
     <div use:observeGrowth class="flex flex-col px-1.5 py-1.5">
       <ImageStrip {images} {t} {...preview} />
       <div class="flex items-end gap-1">
