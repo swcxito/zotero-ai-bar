@@ -61,7 +61,8 @@
     text-overflow: ellipsis;
   }
   .chat-image-thumbnail:hover,
-  .chat-image-thumbnail:focus-visible {
+  .chat-image-thumbnail:focus-visible,
+  :global(.draft-image:hover) > .chat-image-thumbnail {
     box-shadow: 0 0 0 2px var(--za-accent);
   }
 </style>

@@ -255,6 +255,15 @@ describe('Svelte chat views in isolated Zotero', function () {
       assert.closeTo(first.width, first.height, 1, 'crop a portrait to a square');
       assert.equal(win.getComputedStyle(images[0]).objectFit, 'cover');
       assert.closeTo(second.width / second.height, 1.04, 0.02, 'keep a slightly wider figure intact');
+      const draft = strip.querySelector('.draft-image')!;
+      const thumb = draft.querySelector('.chat-image-thumbnail')!;
+      const { InspectorUtils } = doc.defaultView!;
+      InspectorUtils.addPseudoClassLock(draft, ':hover');
+      try {
+        assert.notEqual(win.getComputedStyle(thumb).boxShadow, 'none', 'hovering the remove button keeps the thumbnail border highlight');
+      } finally {
+        InspectorUtils.removePseudoClassLock(draft, ':hover');
+      }
     } finally {
       input.dispose();
       host.remove();
