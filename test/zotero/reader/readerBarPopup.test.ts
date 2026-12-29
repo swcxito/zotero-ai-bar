@@ -1,4 +1,5 @@
 import { assert } from 'chai';
+import { mountInputArea } from '../../../src/ui/hosts/chat/inputArea';
 import { config } from '../../../package.json';
 import { formatPopupActionLabel, registerReaderInitializer, unregisterReaderInitializer } from '../../../src/ui/hosts/chat/readerBarPopup';
 
@@ -18,7 +19,7 @@ describe('readerBarPopup', function () {
     let reader: any;
     let position: any;
     let requests: any[];
-    const prefs = ['translate.enableAuto', 'extend-selection-context', 'translate.extendContext'];
+    const prefs = ['translate.enableAuto', 'extend-selection-context', 'translate.extendContext', 'reader.enterAction'];
     let originalPrefs: unknown[];
 
     before(function () {
@@ -110,6 +111,314 @@ describe('readerBarPopup', function () {
       assert.lengthOf(requests, 1);
       assert.equal(requests[0].selectedText, 'Replacement');
       assert.isTrue(host.querySelector('textarea')!.disabled);
+    });
+
+    it('glows on send hover and transfers emphasis when the pointer moves to comment', async function () {
+      Zotero.Prefs.set(`${config.prefsPrefix}.translate.enableAuto`, false, true);
+      Zotero.Prefs.set(`${config.prefsPrefix}.reader.enterAction`, 'send', true);
+      render();
+      const win = host.ownerDocument.defaultView!;
+      const { InspectorUtils } = win;
+      const send = host.querySelector('.ai-send-btn')!;
+      const comment = host.querySelector('.ai-comment-btn')!;
+      const rotor = host.querySelector('.rotor')!;
+      const opacity = (node: Element) => Number(win.getComputedStyle(node).opacity);
+      await Zotero.Promise.delay(230);
+      assert.isAbove(opacity(send), opacity(comment));
+      InspectorUtils.addPseudoClassLock(rotor, ':hover');
+      try {
+        InspectorUtils.addPseudoClassLock(send, ':hover');
+        await Zotero.Promise.delay(230);
+        assert.include(win.getComputedStyle(send.querySelector('.action-icon')!).filter, 'drop-shadow');
+        assert.equal(win.getComputedStyle(send).filter, 'none');
+        assert.equal(win.getComputedStyle(send).boxShadow, 'none');
+        assert.equal(win.getComputedStyle(send).backgroundColor, 'rgba(0, 0, 0, 0)');
+        InspectorUtils.removePseudoClassLock(send, ':hover');
+        InspectorUtils.addPseudoClassLock(comment, ':hover');
+        await Zotero.Promise.delay(230);
+        assert.isAbove(opacity(comment), opacity(send));
+        assert.include(win.getComputedStyle(comment.querySelector('.action-icon')!).filter, 'drop-shadow');
+        assert.equal(win.getComputedStyle(comment).filter, 'none');
+      } finally {
+        for (const node of [send, comment, rotor]) InspectorUtils.removePseudoClassLock(node, ':hover');
+      }
+    });
+
+    it('animates the first Command swap even before the popup has painted', async function () {
+      Zotero.Prefs.set(`${config.prefsPrefix}.translate.enableAuto`, false, true);
+      const win = host.ownerDocument.defaultView!;
+      if (win.matchMedia('(prefers-reduced-motion: reduce)').matches) return this.skip();
+      for (const action of ['send', 'comment']) {
+        Zotero.Prefs.set(`${config.prefsPrefix}.reader.enterAction`, action, true);
+        render();
+        // No layout reads between attaching the popup and pressing Command.
+        const field = host.querySelector('textarea')!;
+        field.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Meta', metaKey: true, bubbles: true }));
+        await Zotero.Promise.delay(0);
+        const send = host.querySelector('.ai-send-btn')!;
+        const comment = host.querySelector('.ai-comment-btn')!;
+        const center = (el: Element) => {
+          const rect = el.getBoundingClientRect();
+          return rect.left + rect.width / 2;
+        };
+        const distance = () => (center(send) - center(comment)) * (action === 'send' ? 1 : -1);
+        const transitions = host
+          .querySelector('.rotor')!
+          .getAnimations({ subtree: true })
+          .filter((a) => (a as CSSTransition).transitionProperty === 'transform');
+        assert.lengthOf(transitions, 2, action);
+        const seek = (progress: number) => {
+          for (const transition of transitions) {
+            transition.pause();
+            transition.currentTime = Number(transition.effect!.getTiming().duration) * progress;
+          }
+          return distance();
+        };
+        const start = seek(0);
+        assert.isAbove(start, 0);
+        assert.isBelow(Math.abs(seek(0.25)), start * 0.85);
+        assert.closeTo(seek(1), -start, 0.5);
+      }
+    });
+
+    it('continues a completed swap on release and reverses an unfinished swap', async function () {
+      Zotero.Prefs.set(`${config.prefsPrefix}.translate.enableAuto`, false, true);
+      const win = host.ownerDocument.defaultView!;
+      if (win.matchMedia('(prefers-reduced-motion: reduce)').matches) return this.skip();
+      for (const action of ['send', 'comment']) {
+        Zotero.Prefs.set(`${config.prefsPrefix}.reader.enterAction`, action, true);
+        render();
+        const button = host.querySelector('.ai-comment-btn')!;
+        const field = host.querySelector('textarea')!;
+        const move = async (down: boolean) => {
+          field.dispatchEvent(new win.KeyboardEvent(down ? 'keydown' : 'keyup', { key: 'Meta', metaKey: down, bubbles: true }));
+          await Zotero.Promise.delay(0);
+          const motion = button.getAnimations().find((a) => (a as CSSTransition).transitionProperty === 'transform')!;
+          assert.exists(motion, action);
+          motion.pause();
+          motion.currentTime = Number(motion.effect!.getTiming().duration) * 0.4;
+          return motion;
+        };
+        // At the same horizontal position the near and far arcs have
+        // opposite depths. A full turn must visit both arcs.
+        const depth = () => new win.DOMMatrixReadOnly(win.getComputedStyle(button).transform).m43;
+        const complete = async (motion: Animation) => {
+          motion.finish();
+          await new Promise((resolve) => win.requestAnimationFrame(resolve));
+          await new Promise((resolve) => win.requestAnimationFrame(resolve));
+        };
+        const down = await move(true);
+        const front = depth();
+        assert.isAbove(Math.abs(front), 1);
+        await complete(down);
+        const up = await move(false);
+        assert.isBelow(front * depth(), 0, 'continue along the opposite arc');
+        await complete(up);
+        await move(true);
+        assert.isAbove(front * depth(), 0, 'start the next turn in the original direction');
+        const interrupted = await move(false);
+        assert.isAbove(front * depth(), 0, 'retrace the same arc when released early');
+        await complete(interrupted);
+        assert.closeTo(depth(), 0, 0.01);
+      }
+    });
+
+    it('swaps the primary action on Ctrl or Meta and restores it on release or blur', async function () {
+      Zotero.Prefs.set(`${config.prefsPrefix}.translate.enableAuto`, false, true);
+      const win = host.ownerDocument.defaultView!;
+      const original = addon.chatManager.sendChatRequest;
+      const sent: any[] = [];
+      addon.chatManager.sendChatRequest = async (request) => {
+        sent.push(request);
+      };
+      try {
+        for (const action of ['send', 'comment']) {
+          Zotero.Prefs.set(`${config.prefsPrefix}.reader.enterAction`, action, true);
+          render();
+          const input = host.querySelector('textarea')!;
+          const primary = () => host.querySelector<HTMLElement>('.actions')!.dataset.primary;
+          const key = (type: string, key: string, props: KeyboardEventInit = {}) =>
+            input.dispatchEvent(new win.KeyboardEvent(type, { key, ...props, bubbles: true }));
+          assert.equal(primary(), action);
+          key('keydown', 'Control', { ctrlKey: true });
+          await flush();
+          assert.notEqual(primary(), action);
+          key('keyup', 'Control');
+          await flush();
+          assert.equal(primary(), action);
+          key('keydown', 'Meta', { metaKey: true });
+          await flush();
+          assert.notEqual(primary(), action);
+          win.dispatchEvent(new win.Event('blur'));
+          await flush();
+          assert.equal(primary(), action);
+          input.value = 'Question';
+          input.dispatchEvent(new win.Event('input', { bubbles: true }));
+          key('keydown', 'Enter', { isComposing: true });
+          assert.isFalse(input.disabled);
+          key('keydown', 'Enter', { metaKey: action === 'comment' });
+          await flush();
+          assert.isTrue(input.disabled);
+        }
+        assert.deepEqual(
+          sent.map((request) => request.userPrompt),
+          ['Question', 'Question']
+        );
+      } finally {
+        addon.chatManager.sendChatRequest = original;
+      }
+    });
+
+    it('adds a quote on unfocused Enter only when comment is primary and the selection is live', async function () {
+      Zotero.Prefs.set(`${config.prefsPrefix}.translate.enableAuto`, false, true);
+      const win = host.ownerDocument.defaultView!;
+      const id = 'article:' + reader.tabID;
+      const show = addon.chatManager.showArticleChat;
+      const opened: string[] = [];
+      addon.chatManager.showArticleChat = async (tab) => {
+        opened.push(tab);
+      };
+      const enter = (options: KeyboardEventInit = {}, target: Element = host) =>
+        target.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...options }));
+      try {
+        for (const [action, options, value] of [
+          ['comment', {}, ''],
+          ['comment', {}, 'typed before leaving'],
+          ['send', { ctrlKey: true }, ''],
+          ['send', { metaKey: true }, 'comment with command'],
+        ] as const) {
+          Zotero.Prefs.set(`${config.prefsPrefix}.reader.enterAction`, action, true);
+          const quote = 'Passage ' + opened.length;
+          render(quote);
+          const field = host.querySelector('textarea')!;
+          if (value) {
+            field.focus();
+            field.value = value;
+            field.dispatchEvent(new win.Event('input', { bubbles: true }));
+            field.blur();
+          }
+          assert.notEqual(host.ownerDocument.activeElement, field);
+          // The macOS host itself cancels Ctrl+Return, even during composition.
+          // Check that none of these keys adds a reference.
+          const count = opened.length;
+          enter({ ...options, shiftKey: true });
+          enter({ ...options, isComposing: true });
+          enter({ ...options, repeat: true });
+          assert.lengthOf(opened, count);
+          assert.isFalse(field.disabled);
+          assert.isFalse(enter(options), 'consume the reader shortcut for ' + quote);
+          await flush();
+          const last = addon.chatManager.sessionsMap.get(id)!.draftReferences.at(-1)!;
+          assert.equal(last.text, quote);
+          assert.equal(last.comment, value || undefined);
+          enter(options);
+        }
+        assert.lengthOf(opened, 4);
+        Zotero.Prefs.set(`${config.prefsPrefix}.reader.enterAction`, 'send', true);
+        render('Send should require focus');
+        assert.isTrue(enter(), 'default send');
+        Zotero.Prefs.set(`${config.prefsPrefix}.reader.enterAction`, 'comment', true);
+        render('Ignore other controls');
+        const search = host.ownerDocument.createElementNS('http://www.w3.org/1999/xhtml', 'input');
+        host.append(search);
+        assert.isTrue(enter({}, search), 'other control');
+        position = null;
+        assert.isTrue(enter(), 'stale selection');
+        assert.lengthOf(opened, 4);
+      } finally {
+        addon.chatManager.showArticleChat = show;
+        addon.chatManager.sessionsMap.delete(id);
+      }
+    });
+
+    it('collects passages without sending, edits comments, removes one and sends the rest after deselection', async function () {
+      Zotero.Prefs.set(`${config.prefsPrefix}.translate.enableAuto`, false, true);
+      Zotero.Prefs.set(`${config.prefsPrefix}.reader.enterAction`, 'comment', true);
+      const doc = host.ownerDocument;
+      const win = doc.defaultView!;
+      const id = 'article:' + reader.tabID;
+      const container = doc.createElement('div');
+      const messages = doc.createElement('div');
+      doc.documentElement.append(container, messages);
+      const api = mountInputArea(container, id, { sourceTabId: reader.tabID, resolveMessageContainer: () => messages });
+      const original = addon.chatManager.sendChatRequest;
+      const show = addon.chatManager.showArticleChat;
+      const sent: any[] = [];
+      addon.chatManager.showArticleChat = async () => {};
+      addon.chatManager.sendChatRequest = async (request) => {
+        sent.push(request);
+      };
+      const click = (selector: string) => api.element.querySelector<HTMLButtonElement>(selector)!.click();
+      const enter = (field: HTMLTextAreaElement, value: string, key = 'Enter', metaKey = false) => {
+        field.value = value;
+        field.dispatchEvent(new win.Event('input', { bubbles: true }));
+        field.dispatchEvent(new win.KeyboardEvent('keydown', { key, metaKey, bubbles: true }));
+      };
+      try {
+        render('First quote');
+        enter(host.querySelector('textarea')!, 'Initial comment');
+        await flush();
+        assert.equal(api.element.querySelector('.comment')!.textContent, 'Initial comment');
+        render('Second quote');
+        host.querySelector<HTMLButtonElement>('.ai-comment-btn')!.click();
+        await flush();
+        const passages = () => addon.chatManager.sessionsMap.get(id)!.draftReferences.map((entry) => entry.text);
+        assert.deepEqual(passages(), ['First quote', 'Second quote']);
+        Zotero.Prefs.set(`${config.prefsPrefix}.reader.enterAction`, 'send', true);
+        render('Third quote');
+        assert.equal(host.querySelector<HTMLElement>('.actions')!.dataset.primary, 'send');
+        enter(host.querySelector('textarea')!, '   ', 'Enter', true);
+        await flush();
+        assert.deepEqual(passages(), ['First quote', 'Second quote', 'Third quote']);
+        position = null;
+        render('');
+        await Zotero.Promise.delay(300);
+        assert.isEmpty(sent);
+        assert.lengthOf(api.element.querySelectorAll('.selection-hint-bar'), 3);
+        assert.lengthOf(api.element.querySelectorAll('.comment'), 1);
+        const editor = () => api.element.querySelector<HTMLTextAreaElement>('.editor textarea')!;
+        click('.summary');
+        await flush();
+        assert.equal(editor().value, 'Initial comment');
+        enter(editor(), 'Discard', 'Escape');
+        await flush();
+        assert.equal(api.element.querySelector('.comment')!.textContent, 'Initial comment');
+        click('.summary');
+        await flush();
+        enter(editor(), 'Edited');
+        await flush();
+        assert.equal(api.element.querySelector('.comment')!.textContent, 'Edited');
+        click('.summary');
+        await flush();
+        editor().value = 'Saved';
+        editor().dispatchEvent(new win.Event('input', { bubbles: true }));
+        click('.confirm');
+        await flush();
+        assert.equal(api.element.querySelector('.comment')!.textContent, 'Saved');
+        api.element.querySelectorAll<HTMLButtonElement>('.remove')[1].click();
+        await Zotero.Promise.delay(300);
+        assert.lengthOf(api.element.querySelectorAll('.selection-hint-bar'), 2);
+        click('.input-send-btn');
+        await flush();
+        assert.lengthOf(sent, 1);
+        assert.deepEqual(
+          sent[0].references.map((entry: any) => [entry.text, entry.comment]),
+          [
+            ['First quote', 'Saved'],
+            ['Third quote', undefined],
+          ]
+        );
+        assert.equal(messages.querySelector('.chat-reference-comment')!.textContent, 'Saved');
+        assert.lengthOf(messages.querySelectorAll('.chat-reference-card'), 2);
+        assert.equal(api.element.dataset.selectionHintVisible, 'false');
+      } finally {
+        addon.chatManager.showArticleChat = show;
+        addon.chatManager.sendChatRequest = original;
+        api.dispose();
+        container.remove();
+        messages.remove();
+        addon.chatManager.sessionsMap.delete(id);
+      }
     });
 
     it('includes general and tool custom prompts in the expand menu while excluding style prompts and drafts', function () {

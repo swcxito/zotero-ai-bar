@@ -29,6 +29,8 @@ declare namespace _ZoteroTypes {
       "llm.modelId": string;
       "chat.formulaOptimization": boolean;
       "chat.contextRounds": number;
+      "reader.keepContext": boolean;
+      "reader.enterAction": string;
       "chat.defaultMode": string;
       "chat.defaultReplyStyle": string;
       "chat.fontSize": number;

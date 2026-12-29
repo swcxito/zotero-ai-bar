@@ -81,6 +81,8 @@ const SYNCABLE_PREF_KEYS = [
   'extend-selection-size',
   'chat.formulaOptimization',
   'chat.contextRounds',
+  'reader.keepContext',
+  'reader.enterAction',
   'chat.defaultMode',
   'chat.fontSize',
   'chat.skin',

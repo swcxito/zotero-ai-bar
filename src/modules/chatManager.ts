@@ -17,6 +17,7 @@
  */
 
 import { imageMessageParts, type ChatImage } from '../utils/chatImages';
+import { displayReferences, formatReference, type ChatReference, type DraftReference } from './chatReferences';
 import { getCurrentSelectionSnapshot } from '../ui/hosts/chat/selectionHint';
 import type { ReferenceLocation } from './referenceLocation';
 import { sessionMessageContainer } from '../utils/chatSessionDOM';
@@ -92,6 +93,7 @@ export class Session {
   conversationCreatedAt?: number;
   conversationLastMessageAt?: number;
   persistedTurns: PersistedTurn[] = [];
+  draftReferences: DraftReference[] = [];
   persistedContextMessages: ModelMessage[] = [];
   contextCheckpoint?: ContextCheckpoint;
   codex?: CodexBinding;
@@ -157,6 +159,7 @@ export class Session {
     displayUserText?: string;
     displayReferenceText?: string;
     displayReferenceLocation?: ReferenceLocation;
+    displayReferences?: ChatReference[];
     displaySourceLabel?: string;
     /** Popup turns create their own user bubble when the target host is ready. */
     shouldRenderUserBubble?: boolean;
@@ -189,6 +192,7 @@ export class Session {
     displayUserText?: string;
     displayReferenceText?: string;
     displayReferenceLocation?: ReferenceLocation;
+    displayReferences?: ChatReference[];
     displaySourceLabel?: string;
     persistedTurnId?: string;
     codexBefore?: CodexBinding;
@@ -279,6 +283,8 @@ type ChatRequestParams = (
   doesCopyResponse?: boolean;
   isFromPopup?: boolean;
   contextPromise?: Promise<string[] | undefined>;
+  /** Explicitly collected quotes, in their composer order. */
+  references?: DraftReference[];
   /** Immutable selection captured by the caller before any async UI work. */
   selectionSnapshot?: {
     text?: string;
@@ -297,10 +303,12 @@ type ChatRequestParams = (
   displayUserText?: string;
   displayReferenceText?: string;
   displayReferenceLocation?: ReferenceLocation;
+  displayReferences?: ChatReference[];
   displaySourceLabel?: string;
 };
 
 export type TranslationRequestParams = {
+  manual?: boolean;
   targetLanguage: string;
   selectedText?: string;
   sourceLabel?: string;
@@ -323,7 +331,10 @@ export class ChatManager {
 
   public sessionsMap: Map<string, Session> = new Map();
 
-  constructor(currentTabID: string) {
+  constructor(
+    currentTabID: string,
+    private readonly stream: typeof streamChatBackend = streamChatBackend
+  ) {
     if (!currentTabID.trim()) {
       throw new Error('currentTabID must be a non-empty string.');
     }
@@ -602,6 +613,7 @@ export class ChatManager {
       createdAt: now,
       userText: session.pending.displayUserText?.trim() || undefined,
       referenceText: session.pending.displayReferenceText?.trim() ? session.pending.displayReferenceText : undefined,
+      ...(session.pending.displayReferences && { references: session.pending.displayReferences }),
       ...(session.pending.displayReferenceLocation && { referenceLocation: session.pending.displayReferenceLocation }),
       assistantMarkdown,
       sourceLabel: session.pending.displaySourceLabel,
@@ -621,7 +633,11 @@ export class ChatManager {
         session.conversationCreatedAt !== undefined ? Math.min(session.conversationCreatedAt, existingInStore.createdAt) : existingInStore.createdAt;
     }
     session.persistedTurns.push(turn);
-    session.conversationTitle ??= makeConversationTitle(turn.userText, assistantMarkdown, getString('history-default-title' as any));
+    session.conversationTitle ??= makeConversationTitle(
+      turn.userText || turn.references?.[0]?.comment || turn.references?.[0]?.text,
+      assistantMarkdown,
+      getString('history-default-title' as any)
+    );
     session.conversationCreatedAt ??= now;
     session.conversationLastMessageAt = Math.max(now, existingInStore?.lastMessageAt ?? 0);
 
@@ -864,6 +880,7 @@ export class ChatManager {
       displayUserText: snap.displayUserText,
       displayReferenceText: snap.displayReferenceText,
       displayReferenceLocation: snap.displayReferenceLocation,
+      displayReferences: snap.displayReferences,
       displaySourceLabel: snap.displaySourceLabel,
     });
   }
@@ -889,6 +906,8 @@ export class ChatManager {
       sessionKind,
       userPrompt: buildStructuredTranslationPrompt(params.targetLanguage, selectedText, params.sourceLabel),
       translationRequest: {
+        includeHistory: !!params.manual && getPref('reader.keepContext') !== false,
+        manual: params.manual,
         selectedText,
         targetLanguage: params.targetLanguage,
         modelKey: getTranslationModelKey({
@@ -899,6 +918,22 @@ export class ChatManager {
         }),
       },
     });
+  }
+
+  async showArticleChat(tabId: string) {
+    selectWorkspaceKind('article', tabId);
+    await this.showChatHost();
+  }
+
+  private async showChatHost() {
+    if (this.getCurrentHostMode() === 'window') {
+      await ensureChatWindowReady();
+      focusChatWindow();
+    } else {
+      // Sidebar mode: reveal the independent side pane (mirrors focusing the
+      // chat window) so popup actions land in a visible panel.
+      openSidePane();
+    }
   }
 
   getCurrentHostMode(): ChatHostMode {
@@ -1092,15 +1127,17 @@ export class ChatManager {
       sourceLabel: params.sourceLabel,
     });
 
-    const route = this.getCurrentHostMode();
+    // Automatic translation can fire on every selection. Only an explicit
+    // toolbar action may start a new conversation and reset backend bindings.
+    if (params.isFromPopup && (!params.translationRequest || params.translationRequest.manual) && getPref('reader.keepContext') === false) {
+      if (session.kind === 'article') this.startNewConversation(session);
+    }
     const metadata = itemId !== undefined && getPref('chat.autoAttachItemData') ? getItemMetadata(itemId) : undefined;
 
     session.pending.isNewSource = !!params.sourceLabel && session.sourceLabel !== params.sourceLabel;
 
-    // Reader popup shortcuts append to the current article conversation.
-    // Only an actual source change resets model context; starting a new
-    // conversation remains an explicit action in the chat header.
-    if (session.pending.isNewSource) {
+    // A source change also invalidates the previous selection cache.
+    if (session.pending.isNewSource && session.sourceLabel) {
       session.conversationHistory = [];
       session.persistedContextMessages = [];
       session.contextCheckpoint = undefined;
@@ -1136,9 +1173,10 @@ export class ChatManager {
           displayUserText: params.displayUserText,
           displayReferenceText: params.displayReferenceText,
           displayReferenceLocation: params.displayReferenceLocation,
+          displayReferences: params.displayReferences,
           displaySourceLabel: params.displaySourceLabel,
         };
-        if (params.translationRequest) return [systemMsg, userMsg];
+        if (params.translationRequest && !params.translationRequest.includeHistory) return [systemMsg, userMsg];
         return session.conversationHistory.length > 0 ? [systemMsg, ...session.conversationHistory, userMsg] : [systemMsg, userMsg];
       }
       // get selection context
@@ -1200,15 +1238,18 @@ export class ChatManager {
       //    <no-selection> only (no <context>), so the model knows the user
       //    cleared the selection and doesn't carry the prior context forward
       //  - no selection now and none was sent last turn → emit nothing
-      if (selectedText) {
-        // Every translation is a standalone request, so the selected text
-        // must be included even when it is identical to the prior turn.
+      if (params.references?.length) {
+        // Explicitly added passages always travel with their own comments,
+        // including repeated quotations with a new comment.
+        const contexts = await Promise.all(
+          params.references.map((entry) => waitForSelectionContext(entry.contextPromise, { signal: abortController.signal }))
+        );
+        selectionBlock = params.references.map((entry, i) => formatReference(entry, contexts[i])).join('');
+        session.lastSentSelectionText = params.references.at(-1)?.text;
+        session.lastSentSelectionContext = undefined;
+      } else if (selectedText) {
         if (params.translationRequest || session.lastSentSelectionText !== selectedText || session.lastSentSelectionContext !== contextKey) {
-          const parts: string[] = [];
-          if (contextLeft) parts.push(`<context>${contextLeft}</context>`);
-          parts.push(`<selection>\n${selectedText}\n</selection>`);
-          if (contextRight) parts.push(`<context>${contextRight}</context>`);
-          selectionBlock = parts.join('\n') + '\n\n';
+          selectionBlock = formatReference({ text: selectedText }, selectionContext);
         }
         session.lastSentSelectionText = selectedText;
         session.lastSentSelectionContext = contextKey;
@@ -1257,6 +1298,7 @@ export class ChatManager {
         displayUserText: params.translationRequest ? undefined : (params.displayUserText ?? params.userPrompt),
         displayReferenceText: selectedText,
         displayReferenceLocation: referenceLocation,
+        displayReferences: session.pending.displayReferences,
         displaySourceLabel: session.pending.isNewSource ? params.sourceLabel : undefined,
       };
 
@@ -1269,7 +1311,7 @@ export class ChatManager {
       }
 
       // Build history slice for sidebar multi-turn
-      if (!params.translationRequest && session.conversationHistory.length > 0) {
+      if ((!params.translationRequest || params.translationRequest.includeHistory) && session.conversationHistory.length > 0) {
         return [systemMsg, ...session.conversationHistory, userMsg];
       }
       return [systemMsg, userMsg];
@@ -1287,6 +1329,11 @@ export class ChatManager {
         ? undefined
         : (params.displayUserText ?? params.userPrompt);
     session.pending.displayReferenceText = params.messagesOverride ? params.displayReferenceText : selectedText;
+    session.pending.displayReferences = params.messagesOverride
+      ? params.displayReferences
+      : params.references?.length
+        ? displayReferences(params.references)
+        : undefined;
     session.pending.displayReferenceLocation = params.messagesOverride ? params.displayReferenceLocation : referenceLocation;
     session.pending.displaySourceLabel = params.messagesOverride
       ? params.displaySourceLabel
@@ -1301,14 +1348,7 @@ export class ChatManager {
       selectWorkspaceKind('article', sourceTabId);
     }
 
-    if (route === 'window') {
-      await ensureChatWindowReady();
-      focusChatWindow();
-    } else {
-      // Sidebar mode: reveal the independent side pane (mirrors focusing the
-      // chat window) so popup actions land in a visible panel.
-      openSidePane();
-    }
+    await this.showChatHost();
 
     // Popup actions have no InputArea sender to create their user bubble.
     // Render it as soon as the destination host exists; onLLMStreamStartV2
@@ -1334,7 +1374,7 @@ export class ChatManager {
     ztoolkit.log('[chat] sendChatRequest:stream-start', {
       sectionId: sessionId,
     });
-    const requestPromise = streamChatBackend(messagesPromise, session, params.translationRequest);
+    const requestPromise = this.stream(messagesPromise, session, params.translationRequest);
     session.activeRequestPromise = requestPromise;
     try {
       await requestPromise;

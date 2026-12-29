@@ -7,17 +7,85 @@
   import ModelSelector from './ModelSelector.svelte';
   import Icon from '../shared/Icon.svelte';
 
-  const { container, t, model, commands, expandIcon, sendIcon, menuId, menuItems, send }: ReaderToolbarProps = $props();
+  const {
+    container,
+    t,
+    model,
+    commands,
+    expandIcon,
+    sendIcon,
+    menuId,
+    menuItems,
+    send,
+    comment,
+    commentDefault,
+    hasLiveSelection,
+  }: ReaderToolbarProps = $props();
   let disabled = $state(false);
   let text = $state('');
+  let swapping = $state(false);
+  const commentPrimary = $derived(commentDefault !== swapping);
+  let fullTurns = $state(0);
+  let swapFinished = false;
+  const angle = $derived(fullTurns * 360 + (commentPrimary ? 180 : 0));
+  const commentLabel = $derived(t(text.trim() ? 'reader-bar-comment' : 'reader-bar-quote'));
+  function fromReader(event: KeyboardEvent) {
+    // The selected PDF lives in a child frame of the toolbar document. Leave
+    // Enter to the sidebar, search fields, annotation editors and menu items.
+    const target = event.target as Node;
+    const owner = target.nodeType === 9 ? (target as Document) : (target.ownerDocument ?? event.view?.document);
+    if (owner !== doc && owner?.defaultView?.parent !== doc.defaultView) return false;
+    if (target.nodeType !== 1) return true;
+    return !(target as Element).closest(
+      'input, textarea, select, button, a[href], [contenteditable="true"], [role="textbox"], [role="menu"], [role="button"]'
+    );
+  }
+  function modifiers(event: KeyboardEvent) {
+    if (disabled || !container.isConnected) return;
+    const modifier = event.key === 'Control' || event.key === 'Meta';
+    const held = (modifier && event.type === 'keydown') || event.ctrlKey || event.metaKey;
+    // An early key can beat the popup's deferred layout. Give Gecko the
+    // initial button transforms before Svelte applies the swapped state.
+    if (held && !positioned) adjustPopupPosition();
+    if (held) swapping = true;
+    else if (modifier) resetModifiers();
+
+    if (event.type !== 'keydown' || event.key !== 'Enter' || event.shiftKey || event.isComposing || event.defaultPrevented) return;
+    const field = container.querySelector('textarea');
+    if (!field) return;
+    if (event.target !== field) {
+      if (!commentPrimary || event.altKey || !fromReader(event) || !container.getClientRects().length || !hasLiveSelection()) return;
+    } else if (!event.ctrlKey) {
+      // PromptInput handles ordinary Enter. Zotero intercepts Ctrl+Return on
+      // macOS before it reaches the field, so handle that combination here.
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    submit(field.value.trim(), event);
+  }
+  function resetModifiers() {
+    // Keep the original target for an interrupted swap so CSS reverses
+    // from the current frame. A settled swap continues to the next turn.
+    if (swapFinished) fullTurns += commentDefault ? -1 : 1;
+    swapFinished = false;
+    swapping = false;
+  }
+  function submit(value: string, event: KeyboardEvent) {
+    if (disabled || event.repeat) return;
+    if (commentPrimary) comment(value);
+    else send(value);
+  }
   let shield: HTMLElement | undefined;
   let timer: number | undefined;
 
   const doc = $derived(container.ownerDocument);
   let menu: ReturnType<typeof MenuTrigger>;
+  let positioned = false;
   function adjustPopupPosition() {
-    if (!container.isConnected) return;
+    if (positioned || !container.isConnected) return;
     const rect = container.getBoundingClientRect();
+    positioned = true;
     const docWidth = doc.documentElement.clientWidth;
     const margin = 10;
 
@@ -40,7 +108,15 @@
   }
   onMount(() => {
     const positionTimer = doc.defaultView?.setTimeout(adjustPopupPosition, 0);
+    // The chrome window receives keys from the PDF and toolbar subframes.
+    const win = (doc.defaultView as Window & { browsingContext?: { topChromeWindow?: Window } }).browsingContext?.topChromeWindow ?? doc.defaultView!;
+    win.addEventListener('keydown', modifiers, true);
+    win.addEventListener('keyup', modifiers, true);
+    win.addEventListener('blur', resetModifiers);
     return () => {
+      win.removeEventListener('keydown', modifiers, true);
+      win.removeEventListener('keyup', modifiers, true);
+      win.removeEventListener('blur', resetModifiers);
       doc.defaultView?.clearTimeout(positionTimer);
     };
   });
@@ -64,6 +140,7 @@
   }
   export function disable() {
     disabled = true;
+    container.classList.add('is-dismissed');
     timer = doc.defaultView!.setTimeout(() => (container.style.display = 'none'), 500);
   }
   onDestroy(() => {
@@ -107,16 +184,43 @@
   <PromptInput
     value={text}
     {change}
-    submit={send}
+    {submit}
+    animated
     maxHeight={100}
     {disabled}
-    placeholder={t('reader-bar-ask-placeholder')}
+    placeholder={t(commentPrimary ? 'reader-bar-comment-placeholder' : 'reader-bar-ask-placeholder')}
     onfocus={focus}
     onblur={blur}
   />
-  <button type="button" class="ai-send-btn" {disabled} aria-label={t('reader-bar-ask-placeholder')} onclick={() => send(text.trim())}
-    ><Icon markup={sendIcon} size={0.875} /></button
-  >
+  <div class="actions" data-primary={commentPrimary ? 'comment' : 'send'}>
+    <div class="rotor" style:--angle={angle + 'deg'}>
+      <button
+        type="button"
+        class="ai-comment-btn"
+        class:primary={commentPrimary}
+        ontransitionend={(event) => {
+          if (event.target === event.currentTarget && event.propertyName === 'transform') swapFinished = swapping;
+        }}
+        {disabled}
+        aria-label={commentLabel}
+        title={commentLabel + (commentPrimary ? ' (Enter)' : ' (Ctrl/⌘ + Enter)')}
+        onclick={() => comment(text.trim())}
+      >
+        <Icon class="action-icon" name="MessageSquare" size={0.875} />
+      </button>
+      <button
+        type="button"
+        class="ai-send-btn"
+        class:primary={!commentPrimary}
+        {disabled}
+        aria-label={t('input-send-tooltip')}
+        title={t('input-send-tooltip') + (commentPrimary ? ' (Ctrl/⌘ + Enter)' : ' (Enter)')}
+        onclick={() => send(text.trim())}
+      >
+        <Icon class="action-icon" markup={sendIcon} size={0.875} />
+      </button>
+    </div>
+  </div>
 </div>
 
 <style>
@@ -235,7 +339,9 @@
     width: 70px;
     outline: none;
     padding: 4px 4px;
-    transition: width 0.3s ease;
+    transition:
+      width 0.3s ease,
+      height 180ms ease;
     resize: none;
     overflow-y: auto;
     scrollbar-width: thin;
@@ -262,28 +368,100 @@
     pointer-events: none;
   }
 
-  .ai-send-btn {
-    color: var(--za-accent-soft-ink, #e11d48);
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    padding: 4px;
-    opacity: 0.8;
-    transition: opacity 0.2s;
-    margin-bottom: 2px;
-    background: none;
-    border: none;
+  @keyframes revealToolbar {
+    from {
+      opacity: 0;
+      translate: 0 -4px;
+    }
   }
 
-  .ai-send-btn:hover {
-    opacity: 1;
-    cursor: pointer;
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.ai-bar-container:not(.is-dismissed)) {
+      animation: revealToolbar 170ms ease-out;
+    }
   }
 
-  .ai-send-btn:disabled {
-    opacity: 0.6;
-    cursor: default;
+  :global(.ai-bar-container.is-dismissed) {
+    opacity: 0;
     pointer-events: none;
+    translate: 0 -4px;
+  }
+
+  .actions {
+    margin-bottom: 1px;
+  }
+
+  .rotor {
+    --size: 24px;
+    display: grid;
+    place-items: center;
+    width: calc(2 * var(--size));
+    perspective: 94px;
+    transform-style: preserve-3d;
+  }
+
+  /* Keep each orbit and its counter-rotation on one composited transform. */
+  .rotor button {
+    --radius: calc(var(--size) / 2);
+    grid-area: 1 / 1;
+    display: grid;
+    place-items: center;
+    width: var(--size);
+    height: var(--size);
+    padding: 0;
+    border: 0;
+    border-radius: var(--za-small-radius, 4px);
+    color: var(--za-accent-soft-ink, #e11d48);
+    background: transparent;
+    cursor: pointer;
+    opacity: 0.46;
+    will-change: transform;
+    transform: rotateY(var(--angle)) translateX(var(--radius)) rotateY(calc(-1 * var(--angle)));
+    transition:
+      transform 320ms cubic-bezier(0.3, 0.32, 0.45, 1),
+      opacity 160ms ease;
+  }
+
+  .rotor .ai-comment-btn {
+    --radius: calc(var(--size) / -2);
+  }
+
+  .rotor button.primary {
+    opacity: 1;
+  }
+
+  .rotor:hover button:not(:hover) {
+    opacity: 0.38;
+  }
+
+  .rotor button:is(:hover, :focus-visible):not(:disabled) {
+    opacity: 1;
+  }
+
+  .rotor :global(.action-icon) {
+    pointer-events: none;
+    transition:
+      filter 160ms ease,
+      scale 160ms ease;
+  }
+
+  .rotor button:is(:hover, :focus-visible):not(:disabled) :global(.action-icon) {
+    scale: 1.1;
+    filter: drop-shadow(0 0 1.5px currentColor) drop-shadow(0 0 4px currentColor);
+  }
+
+  .rotor button:active:not(:disabled) :global(.action-icon) {
+    scale: 0.92;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :global(.ai-bar-container),
+    .rotor button,
+    .rotor :global(.action-icon),
+    .input-group,
+    .input-group :global(textarea) {
+      transition: none;
+    }
   }
 
   .expand-container {

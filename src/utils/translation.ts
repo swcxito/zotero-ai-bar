@@ -116,6 +116,8 @@ function normalizeSinglePartOfSpeech(value: string): string | undefined {
 }
 
 export interface TranslationRequestMeta {
+  manual?: boolean;
+  includeHistory?: boolean;
   selectedText: string;
   targetLanguage: string;
   /** Optional providerId::modelId used only for this translation request. */

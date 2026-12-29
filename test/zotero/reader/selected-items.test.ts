@@ -2,7 +2,7 @@ import { startCaptureMode, cancelCaptureMode } from '../../../src/modules/captur
 import { assert } from 'chai';
 import { closeChatDialogsForShutdown } from '../../../src/runtime/chatDialog';
 import { getSharedToolDefinitions } from '../../../src/modules/agentTools';
-import { Session } from '../../../src/modules/chatManager';
+import { ChatManager, Session } from '../../../src/modules/chatManager';
 import { carryGlobalReaderContext, globalReaderContextPrefix, snapshotGlobalReaderContext } from '../../../src/utils/globalReaderContext';
 import { getPref, setPref } from '../../../src/utils/prefs';
 import type { UserModelMessage } from 'ai';
@@ -235,6 +235,9 @@ describe('Selected library papers in real Zotero', function () {
   it('mounts the selection toolbar inside the PDF reader without exposing its runtime to the page', async function () {
     const auto = getPref('translate.enableAuto');
     const extend = getPref('extend-selection-context');
+    const enterAction = getPref('reader.enterAction');
+    setPref('reader.enterAction', 'send');
+    const show = addon.chatManager.showArticleChat;
     const original = addon.data.selection;
     const send = addon.chatManager.sendChatRequest;
     const opened = await Zotero.Reader.open(attachment.id);
@@ -303,6 +306,42 @@ describe('Selected library papers in real Zotero', function () {
         const bridgeBar = bridgeTarget.querySelector<HTMLElement>('.ai-bar-container');
         assert.exists(bridgeBar, 'Real reader customEvent bridge must mount the selection popup');
         assert.isNotNull(bridgeBar!.querySelector('.ai-send-btn'));
+        const bridgeInput = bridgeBar!.querySelector('textarea')!;
+        const pdf = opened._iframeWindow[0] as Window & typeof globalThis;
+        const viewer = pdf.document.getElementById('viewerContainer')!;
+        viewer.focus();
+        assert.notEqual(doc.activeElement, bridgeInput);
+        const button = bridgeBar!.querySelector<HTMLButtonElement>('.ai-comment-btn')!;
+        const arrow = bridgeBar!.querySelector<HTMLButtonElement>('.ai-send-btn')!;
+        assert.isBelow(button.getBoundingClientRect().left, arrow.getBoundingClientRect().left);
+        viewer.dispatchEvent(new pdf.KeyboardEvent('keydown', { key: 'Control', ctrlKey: true, bubbles: true }));
+        await Zotero.Promise.delay(400);
+        assert.isAbove(button.getBoundingClientRect().left, arrow.getBoundingClientRect().left);
+        addon.chatManager.showArticleChat = async () => {};
+        viewer.dispatchEvent(new pdf.KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }));
+        await Zotero.Promise.delay(60);
+        const current = addon.chatManager.sessionsMap.get('article:' + opened.tabID)!;
+        assert.equal(current.draftReferences[0]?.text, 'Bridge selection');
+        assert.isUndefined(current.draftReferences[0]?.comment);
+        current.draftReferences = [];
+
+        // With Comment as the preference, plain Enter works in the PDF even
+        // after typing in the toolbar and moving focus back to the page.
+        setPref('reader.enterAction', 'comment');
+        bridgeTarget.replaceChildren();
+        win.dispatchEvent(new win.CustomEvent('customEvent', { detail }));
+        const note = bridgeTarget.querySelector('textarea')!;
+        note.focus();
+        note.value = 'Keep this passage';
+        note.dispatchEvent(new win.Event('input', { bubbles: true }));
+        note.blur();
+        pdf.focus();
+        viewer.focus();
+        assert.notEqual(doc.activeElement, note, 'Toolbar field lost focus');
+        viewer.dispatchEvent(new pdf.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        await Zotero.Promise.delay(60);
+        assert.equal(current.draftReferences[0]?.comment, 'Keep this passage');
+        current.draftReferences = [];
       } finally {
         if (internalReader) internalReader.getSelectionPosition = originalPosition;
         bridgeTarget.remove();
@@ -311,8 +350,59 @@ describe('Selected library papers in real Zotero', function () {
       addon.chatManager.sendChatRequest = send;
       addon.data.selection = original;
       setPref('translate.enableAuto', auto);
+      addon.chatManager.showArticleChat = show;
+      setPref('reader.enterAction', enterAction);
       setPref('extend-selection-context', extend);
       opened.close();
+    }
+  });
+
+  it('continues toolbar conversations by default and starts fresh when disabled', async function () {
+    const sourceTabId = 'popup-context-test';
+    const sessionId = 'article:' + sourceTabId;
+    const requests: unknown[][] = [];
+    const manager = new ChatManager(sourceTabId, async (messages, session) => {
+      requests.push((await messages).map((message) => message.content));
+      session.pending = {};
+    });
+    const current = manager.getOrCreateSession({ sessionId, kind: 'article', sourceTabId, itemId: attachment.id });
+    const original = getPref('reader.keepContext');
+    const before = current.conversationId;
+    current.conversationHistory = [
+      { role: 'user', content: 'Earlier question' },
+      { role: 'assistant', content: 'Earlier reply' },
+    ];
+    current.sourceLabel = 'Same paper';
+    const route = { sessionId, sourceTabId, sessionKind: 'article' as const, itemId: attachment.id, sourceLabel: 'Same paper' };
+    try {
+      for (const keep of [true, false]) {
+        setPref('reader.keepContext', keep);
+        await manager.sendChatRequest({
+          ...route,
+          userPrompt: 'Explain',
+          isFromPopup: true,
+          selectionSnapshot: { text: 'Quote' },
+        });
+        assert.equal(current.conversationId === before, keep);
+        assert.deepEqual(requests.at(-1)!.slice(1, -1), keep ? ['Earlier question', 'Earlier reply'] : []);
+        assert.include(requests.at(-1)!.at(-1) as string, '<selection>\nQuote\n</selection>');
+      }
+      await manager.sendChatRequest({
+        ...route,
+        userPrompt: 'Compare',
+        selectionSnapshot: {},
+        references: [
+          { key: 'one', text: 'Quote', comment: 'Why?', contextPromise: Promise.resolve(['A', 'Quote', 'B']) },
+          { key: 'two', text: 'Other' },
+        ],
+      });
+      assert.equal(
+        requests.at(-1)!.at(-1),
+        '<context>A</context>\n<selection>\nQuote\n</selection>\n<context>B</context>\nUser comment:\nWhy?\n\n<selection>\nOther\n</selection>\n\nCompare'
+      );
+      assert.equal(current.lastTurnSnapshot?.displayReferences?.[0].comment, 'Why?');
+    } finally {
+      setPref('reader.keepContext', original);
     }
   });
 

@@ -2,6 +2,7 @@ import type { ModelMessage } from 'ai';
 import { createCheckpointMessage, type ContextCheckpoint } from './contextCompaction';
 import { sanitizeCodexBinding, type CodexBinding } from './codex/policy';
 import type { TokenCounts } from './chatManager';
+import { formatReference, type ChatReference } from './chatReferences';
 import { sanitizeReferenceLocation, type ReferenceLocation } from './referenceLocation';
 import { persistedTokenCounts } from '../utils/tokenUsage';
 
@@ -12,6 +13,7 @@ export interface PersistedTurn {
   createdAt: number;
   userText?: string;
   referenceText?: string;
+  references?: ChatReference[];
   /** Where the quoted text sits in its PDF. Missing in chats saved before it was recorded. */
   referenceLocation?: ReferenceLocation;
   assistantMarkdown: string;
@@ -281,10 +283,24 @@ function sanitizeConversation(value: any): PersistedConversation | undefined {
   const updatedAt = typeof value.updatedAt === 'number' && Number.isFinite(value.updatedAt) ? Math.max(value.updatedAt, lastMessageAt) : undefined;
   const favorite = value.favorite === true;
   const turns = Array.isArray(value.turns)
-    ? value.turns.filter(isTurn).map(({ usage, referenceLocation, ...turn }: PersistedTurn) => {
+    ? value.turns.filter(isTurn).map(({ usage, referenceLocation, references, ...turn }: PersistedTurn) => {
         const counts = persistedTokenCounts(usage);
         const location = sanitizeReferenceLocation(referenceLocation);
-        return { ...turn, ...(location && { referenceLocation: location }), ...(counts && { usage: counts }) };
+        const passages = Array.isArray(references)
+          ? references
+              .filter((entry) => typeof entry?.text === 'string' && entry.text.trim())
+              .map((entry) => ({
+                text: entry.text,
+                comment: typeof entry.comment === 'string' ? entry.comment.trim() || undefined : undefined,
+                location: sanitizeReferenceLocation(entry.location),
+              }))
+          : [];
+        return {
+          ...turn,
+          ...(passages.length && { references: passages }),
+          ...(location && { referenceLocation: location }),
+          ...(counts && { usage: counts }),
+        };
       })
     : [];
   const itemKey = value.kind === 'article' && typeof value.itemKey === 'string' && value.itemKey.trim() ? value.itemKey.trim() : undefined;
@@ -326,7 +342,9 @@ export function turnsToContextMessages(turns: PersistedTurn[], checkpoint?: Cont
   }
   const messages: ModelMessage[] = [];
   for (const turn of turns.slice(startIndex)) {
-    const userContent = turn.userText?.trim() || turn.referenceText?.trim();
+    const userContent = turn.references?.length
+      ? turn.references.map((entry) => formatReference(entry)).join('') + (turn.userText || '')
+      : turn.userText?.trim() || turn.referenceText?.trim();
     if (userContent) {
       messages.push({ role: 'user', content: userContent });
     }

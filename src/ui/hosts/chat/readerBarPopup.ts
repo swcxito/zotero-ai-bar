@@ -28,7 +28,7 @@ import { isToolbarPrompt } from '../../../utils/userPrompts';
 import { getChatUI, ownChatView, releaseChatView } from '../../../runtime/chatRuntime';
 import { modelSelector, unregisterModelInfoAnchors } from './modelSelection';
 import type { DropdownMenuItem } from '../../shared/contract';
-import { refreshSelectionHints } from './selectionHint';
+import { changeReference, passageKey, refreshSelectionHints } from './selectionHint';
 import { getArticleSessionId } from '../../../modules/chatWorkspace';
 import { getSelectionLocation } from '../../../modules/referenceLocation';
 
@@ -65,6 +65,7 @@ function clearAutoTranslation(reader: object) {
 function clearReaderSelection(reader: object) {
   clearAutoTranslation(reader);
   if (addon.data.selection.currentReader !== reader) return;
+  addon.data.selection.dismissed = false;
   addon.data.selection.text = undefined;
   addon.data.selection.contextPromise = undefined;
   addon.data.selection.currentAnnotation = undefined;
@@ -149,6 +150,15 @@ export function registerReaderInitializer() {
       return;
     }
     // addon.hooks.onReaderPopupShow(event);
+    const previous = addon.data.selection;
+    if (
+      previous.dismissed &&
+      (previous.currentReader !== reader ||
+        previous.text !== params.annotation.text.trim() ||
+        JSON.stringify(previous.currentAnnotation?.position) !== JSON.stringify(params.annotation.position))
+    ) {
+      previous.dismissed = false;
+    }
     addon.data.selection.text = params.annotation.text?.trim();
     ztoolkit.log(addon.data.selection.text, 'selected');
     if (getPref('extend-selection-context')) {
@@ -312,13 +322,15 @@ function smartAutoTranslate(
 async function sendStructuredTranslation(
   reader: _ZoteroTypes.ReaderInstance<'pdf' | 'epub' | 'snapshot'>,
   contextPromise?: Promise<string[] | undefined>,
-  selectedTextSnapshot?: string
+  selectedTextSnapshot?: string,
+  manual = false
 ) {
   const selectedText = selectedTextSnapshot ?? addon.data.selection.text;
   if (!selectedText) return;
 
   await addon.chatManager.sendTranslationRequest({
     targetLanguage: getTargetLanguage(),
+    manual,
     selectedText,
     sourceLabel: getReaderSourceLabel(reader),
     isFromPopup: true,
@@ -335,20 +347,36 @@ function renderAIBar(
   const doc = unwaiveXrays(rawDoc);
   ensureHostStyleSheets(doc, ['scripts/ui.css', 'styles/skins.css']);
 
+  const annotation = addon.data.selection.currentAnnotation;
+  const text = addon.data.selection.text!;
+  const passage = {
+    key: passageKey(reader.tabID, text, annotation?.position),
+    text,
+    contextPromise: addon.data.selection.contextPromise,
+    location: getSelectionLocation(),
+  };
+  async function handleComment(comment: string) {
+    toolbar.disable();
+    const session = addon.chatManager.getOrCreateSession({
+      sessionId: getArticleSessionId(reader.tabID),
+      kind: 'article',
+      sourceTabId: reader.tabID,
+      itemId: reader.itemID,
+    });
+    changeReference(session, passage, comment);
+    await addon.chatManager.showArticleChat(reader.tabID);
+  }
+
   async function handleAction(input: string) {
     if (!input) return;
     ztoolkit.log('Action:', input);
     const command = aiBarCommands[input];
-    const selectedText = addon.data.selection.text;
-    const contextPromise = selectedText ? addon.data.selection.contextPromise : undefined;
-    const location = selectedText ? getSelectionLocation() : undefined;
-
-    if (!selectedText && command) return;
+    const { text: selectedText, contextPromise, location } = passage;
 
     toolbar.disable();
 
     if (input === 'translate') {
-      await sendStructuredTranslation(reader, contextPromise, selectedText);
+      await sendStructuredTranslation(reader, contextPromise, selectedText, true);
       return;
     }
 
@@ -392,13 +420,11 @@ function renderAIBar(
       iconMarkup: 'Sparkle',
       label: up.name,
       onClick: async () => {
-        const selectedText = addon.data.selection.text;
-        if (!selectedText) return;
         toolbar.disable();
         await addon.chatManager.sendChatRequest({
           userPrompt: up.prompt,
           displayUserText: formatPopupActionLabel(up.name),
-          selectionSnapshot: { text: selectedText, contextPromise: addon.data.selection.contextPromise, location: getSelectionLocation() },
+          selectionSnapshot: passage,
           sourceLabel: getReaderSourceLabel(reader),
           isFromPopup: true,
           itemId: reader.itemID!,
@@ -421,6 +447,9 @@ function renderAIBar(
     model: modelSelector,
     t: getString,
     send: handleAction,
+    comment: handleComment,
+    commentDefault: getPref('reader.enterAction') === 'comment',
+    hasLiveSelection: () => addon.data.selection.currentAnnotation === annotation && getReaderSelectionPosition(reader) !== null,
     sendIcon: 'Send',
     expandIcon: 'Chevron',
     menuId: 'expand-' + crypto.randomUUID(),

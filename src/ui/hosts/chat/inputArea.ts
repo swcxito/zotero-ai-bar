@@ -42,7 +42,8 @@ import { appendUserMessageBubble } from './messages';
 import { readChatTextDraft, writeChatTextDraft } from '../../../utils/chatDraft';
 import { applyChatInputFontSize } from '../../../utils/chatFontSize';
 import { isUsableNode } from '../../../utils/domLife';
-import { getCurrentSelectionSnapshot } from './selectionHint';
+import { displayReferences, type DraftReference } from '../../../modules/chatReferences';
+import { changeReference, liveReference, passageKey, refreshSelectionHints } from './selectionHint';
 import { snapshotGlobalReaderContext } from '../../../utils/globalReaderContext';
 
 export interface InputAreaContext {
@@ -214,13 +215,17 @@ export function createInputAreaSession(
       captureVisible: allowScreenshot,
       captureAvailable: !!captureSourceTabId,
       figureSource: captureSourceTabId && getReaderByTabId(captureSourceTabId)?._type === 'pdf' ? captureSourceTabId : undefined,
-      allowSelection: allowSelectionHint,
-      selectionTab: sourceTabId,
     });
   }
 
   function updateSelectionHint(text?: string, tab?: string) {
-    if (!disposed) composer?.setHint(text, tab);
+    if (disposed || !composer) return;
+    const hints = allowSelectionHint ? session.draftReferences.map(({ key, text, comment }) => ({ key, text, comment, pinned: true })) : [];
+    if (allowSelectionHint && tab && tab === sourceTabId && text?.trim()) {
+      const key = passageKey(tab, text, addon.data.selection.currentAnnotation?.position);
+      if (!hints.some((entry) => entry.key === key)) hints.push({ key, text, comment: undefined, pinned: false });
+    }
+    composer.setHint(hints);
   }
 
   function openBubbleImageViewer(images: ChatImage[], index: number) {
@@ -229,9 +234,13 @@ export function createInputAreaSession(
 
   async function handleSend(text: string) {
     const imageCount = preview.getCount();
-    if (!text && imageCount === 0) return;
-
-    const selectionSnapshot = sessionKind === 'global-agent' ? {} : getCurrentSelectionSnapshot(sourceTabId);
+    const sendingSession = session;
+    const pinned = allowSelectionHint ? [...session.draftReferences] : [];
+    if (!text && imageCount === 0 && !pinned.length) return;
+    const live = allowSelectionHint ? liveReference(sourceTabId) : undefined;
+    const references = pinned.length ? [...pinned] : undefined;
+    if (references && live && !references.some((entry) => entry.key === live.key)) references.push(live);
+    const selectionSnapshot: Partial<DraftReference> = references || !live ? {} : live;
 
     // Snapshot the route before any async rendering. A tab switch while the
     // Markdown bubble is being prepared must not redirect this turn.
@@ -269,7 +278,8 @@ export function createInputAreaSession(
       attachments,
       openBubbleImageViewer,
       selectionSnapshot.text,
-      selectionSnapshot.location
+      selectionSnapshot.location,
+      references && displayReferences(references)
     );
     if (opts?.onRenderUserBubble) {
       await opts.onRenderUserBubble(userBubble, text, requestContext.sessionId);
@@ -277,6 +287,11 @@ export function createInputAreaSession(
     }
     messageContainer.scrollTo({ top: messageContainer.scrollHeight, behavior: 'smooth' });
 
+    if (references) {
+      sendingSession.draftReferences = sendingSession.draftReferences.filter((entry) => !pinned.includes(entry));
+      if (live && liveReference(requestContext.sourceTabId)?.key === live.key) addon.data.selection.dismissed = true;
+      refreshSelectionHints();
+    }
     composer?.clearDraft();
 
     try {
@@ -290,6 +305,7 @@ export function createInputAreaSession(
         globalReaderContext: requestContext.globalReaderContext,
         images: attachments.length > 0 ? attachments : undefined,
         selectionSnapshot,
+        references,
       });
     } catch (e) {
       ztoolkit.log('sendChatRequest error:', e);
@@ -328,6 +344,11 @@ export function createInputAreaSession(
     initialDraft: readChatTextDraft(addon.data.inputDraftTexts, draftId),
     saveDraft: (text) => writeChatTextDraft(addon.data.inputDraftTexts, draftId, text),
     send: handleSend,
+    changeReference(key, comment) {
+      if (!allowSelectionHint) return;
+      const reference = session.draftReferences.find((entry) => entry.key === key) ?? liveReference(sourceTabId);
+      if (reference?.key === key) changeReference(session, reference, comment);
+    },
     stop: () => addon.chatManager.sessionsMap.get(activeSectionId)?.pending.abortController?.abort(),
     capture,
     async scanFigures(publish, cancelled, cache) {
@@ -405,7 +426,10 @@ export function createInputAreaSession(
           itemId: sourceTabId ? getReaderByTabId(sourceTabId)?.itemID : undefined,
         });
         syncContext();
-        updateSelectionHint(addon.data.selection.text, (addon.data.selection.currentReader as any)?.tabID);
+        updateSelectionHint(
+          addon.data.selection.dismissed ? undefined : addon.data.selection.text,
+          (addon.data.selection.currentReader as any)?.tabID
+        );
         syncContextRing();
         view.setStreaming(streamingBySession.get(activeSectionId) ?? !!session.pending.userMessage);
       },

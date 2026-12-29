@@ -1,6 +1,7 @@
 import { assert } from 'chai';
 import {
   ChatHistoryStore,
+  turnsToContextMessages,
   MAX_REGULAR_CONVERSATIONS,
   MAX_REGULAR_TURNS,
   makeConversationTitle,
@@ -49,6 +50,21 @@ function conversation(index: number, favorite = false, turnCount = 1): Persisted
 }
 
 describe('chatHistoryStore', function () {
+  it('preserves separately attributed comments, plain quotes and PDF positions through history and context reconstruction', function () {
+    const saved = conversation(1);
+    const location = { attachmentKey: 'TEST', position: { pageIndex: 0, rects: [[10, 20, 30, 40]] } };
+    saved.turns[0].references = [{ text: 'One', comment: 'Why?', location }, { text: 'Two' }, { text: '   ' }];
+    const file = sanitizeHistoryFile({ version: 2, activeByScope: {}, conversations: [saved] });
+    if (!file || file === 'unsupported') return assert.fail('history should load');
+    const turns = file.conversations[0].turns;
+    assert.deepEqual(turns[0].references?.[0].location, location);
+    assert.lengthOf(turns[0].references!, 2);
+    assert.equal(
+      turnsToContextMessages(turns)[0].content,
+      '<selection>\nOne\n</selection>\nUser comment:\nWhy?\n\n<selection>\nTwo\n</selection>\n\nQuestion 0'
+    );
+  });
+
   it('keeps favorites outside the regular conversation limit', function () {
     const favorite = conversation(999, true);
     const file: PersistedChatHistoryFile = {

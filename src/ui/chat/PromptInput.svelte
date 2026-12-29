@@ -13,7 +13,7 @@
     value: string;
     placeholder: string;
     change: (value: string) => void;
-    submit: (value: string) => void;
+    submit: (value: string, event: KeyboardEvent) => void;
     maxHeight: number;
     animated?: boolean;
   } = $props();
@@ -56,7 +56,7 @@
   function keydown(event: KeyboardEvent) {
     if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
     event.preventDefault();
-    submit(field.value.trim());
+    submit(field.value.trim(), event);
   }
 </script>
 

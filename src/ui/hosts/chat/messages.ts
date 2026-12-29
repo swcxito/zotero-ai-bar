@@ -23,10 +23,12 @@ import { applyChatAuxiliaryFontSize } from '../../../utils/chatFontSize';
 import { getString } from '../../../utils/locale';
 import type { MessageProps, MessageView, ReplyUsage, SessionPageView } from '../../chat/contract';
 import { renderedElementToPlainText } from '../../../utils/chatSelectionCopy';
+import type { ChatReference } from '../../../modules/chatReferences';
 import { highlightReference, openReference, type ReferenceLocation } from '../../../modules/referenceLocation';
 
 export interface ChatBoxProps {
   referenceLocation?: ReferenceLocation;
+  references?: ChatReference[];
   savedUsage?: ReplyUsage;
   doc: Document;
   isUser?: boolean;
@@ -138,16 +140,18 @@ export type ChatMessageOptions = Omit<ChatBoxProps, 'doc'>;
 
 function prepareMessage(options: ChatMessageOptions, t: MessageProps['t']) {
   const ref: { element?: HTMLElement } = {};
-  const location = options.referenceLocation;
-  const props: MessageProps = {
-    savedUsage: options.savedUsage,
-    locate: location
+  const locate = (location?: ReferenceLocation) =>
+    location
       ? {
           title: getString('chat-reference-locate', { args: { page: location.pageLabel || String(location.position.pageIndex + 1) } }),
           highlight: () => highlightReference(location),
           open: () => void openReference(location),
         }
-      : undefined,
+      : undefined;
+  const props: MessageProps = {
+    savedUsage: options.savedUsage,
+    locate: locate(options.referenceLocation),
+    references: options.references?.map(({ text, comment, location }) => ({ text, comment, locate: locate(location) })),
     t,
     ...options.message,
     user: options.isUser ?? false,
@@ -187,7 +191,7 @@ export function insertChatMessages(container: HTMLElement, batch: ChatMessageOpt
   return created.map(({ element, id, view }, index) => {
     const { ref, props } = prepared[index];
     ref.element = element;
-    if (props.reference) applyChatAuxiliaryFontSize(element);
+    if (props.reference || props.references?.length) applyChatAuxiliaryFontSize(element);
     messages.set(element, view);
     removers.set(element, () => page.removeMessage(id));
     return element;
@@ -204,11 +208,13 @@ export function appendUserMessageBubble(
   images: ChatImage[],
   openImageViewer: (images: ChatImage[], index: number) => void,
   referenceText?: string,
-  referenceLocation?: ReferenceLocation
+  referenceLocation?: ReferenceLocation,
+  references?: ChatReference[]
 ): HTMLElement {
   return appendChatMessage(container, {
     isUser: true,
     referenceLocation,
+    references,
     message: {
       text,
       images,
@@ -223,7 +229,7 @@ export function ChatBox({ doc, ...options }: ChatBoxProps): HTMLElement {
   const { props, ref } = prepareMessage(options, windowServices.t);
   ref.element = box;
   const view = getChatUI(doc).mountMessage(box, props);
-  if (props.reference) applyChatAuxiliaryFontSize(box);
+  if (props.reference || props.references?.length) applyChatAuxiliaryFontSize(box);
   messages.set(box, view);
   return box;
 }

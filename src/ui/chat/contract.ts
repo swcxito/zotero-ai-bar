@@ -209,6 +209,7 @@ export interface MessageProps extends WindowServices {
   text?: string;
   images?: ChatImage[];
   reference?: string;
+  references?: { text: string; comment?: string; locate?: MessageProps['locate'] }[];
   locate?: { title: string; highlight: () => () => void; open: () => void };
   savedUsage?: ReplyUsage;
   openImage?: (index: number) => void;
@@ -233,9 +234,17 @@ export interface FigureProgress {
   figures: PdfFigure[];
 }
 
+export interface ReferenceHint {
+  key: string;
+  text: string;
+  comment?: string;
+  pinned: boolean;
+}
+
 export interface ComposerProps extends WindowServices {
   initialSessionId: string;
   initialDraft: string;
+  changeReference: (key: string, comment?: string) => void;
   saveDraft: (text: string) => void;
   capture: () => void;
   scanFigures: (publish: (progress: FigureProgress) => void, cancelled: () => boolean, cache: Map<number, PdfFigure[]>) => Promise<void>;
@@ -269,14 +278,12 @@ export interface ComposerContext {
   captureVisible: boolean;
   captureAvailable: boolean;
   figureSource?: string;
-  allowSelection: boolean;
-  selectionTab?: string;
   effort?: string;
   efforts: string[];
 }
 export interface ComposerView {
   element: () => HTMLElement;
-  setHint: (text?: string, tab?: string) => void;
+  setHint: (hints: ReferenceHint[]) => void;
   setContext: (context: ComposerContext) => void;
   setImages: (images: ChatImage[]) => void;
   setTokens: (info: ContextTokenInfo, limit?: number) => void;
@@ -392,4 +399,7 @@ export interface ReaderToolbarProps extends Pick<WindowServices, 't'> {
   menuId: string;
   menuItems: DropdownMenuItem[];
   send: (input: string) => void;
+  comment: (text: string) => void;
+  commentDefault: boolean;
+  hasLiveSelection: () => boolean;
 }

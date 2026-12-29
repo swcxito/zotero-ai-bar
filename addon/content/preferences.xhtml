@@ -164,6 +164,17 @@
     <label>
       <html:h2 data-l10n-id="pref-prompt" />
     </label>
+    <checkbox preference="reader.keepContext" data-l10n-id="pref-reader-keep-context" />
+    <hbox align="center" style="margin: 8px 0; gap: 10px">
+      <vbox flex="1">
+        <html:label id="__addonRef__-reader-enter-label" data-l10n-id="pref-reader-enter" />
+        <html:small data-l10n-id="pref-reader-enter-desc" />
+      </vbox>
+      <radiogroup preference="reader.enterAction" aria-labelledby="__addonRef__-reader-enter-label" orient="horizontal" style="gap: 10px">
+        <radio value="send" data-l10n-id="pref-reader-enter-send" />
+        <radio value="comment" data-l10n-id="pref-reader-enter-comment" />
+      </radiogroup>
+    </hbox>
     <hbox style="align-items: center; gap: 10px; padding: 5px 0">
       <checkbox
         id="__addonRef__-extend-selection-context"

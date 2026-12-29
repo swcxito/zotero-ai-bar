@@ -1,11 +1,11 @@
 <script lang="ts">
   import { flushSync, untrack } from 'svelte';
   import ImageThumbnail from './ImageThumbnail.svelte';
+  import ReferenceCard from './ReferenceCard.svelte';
   import ChatBlock from './ChatBlock.svelte';
   import { formatTokenCount } from '../../utils/tokenCount';
   import type { Answer, MessageProps, Question, ReplyUsage, ToolDetails, TranslationData } from './contract';
   import MessageAction from './MessageAction.svelte';
-  import Icon from '../shared/Icon.svelte';
   import ToolActivity from './ToolActivity.svelte';
   import ToolCard from './ToolCard.svelte';
   import AskUser from './AskUser.svelte';
@@ -57,6 +57,7 @@
     text,
     images,
     reference,
+    references,
     locate,
     savedUsage,
     openImage,
@@ -69,7 +70,12 @@
       ? 'items-end min-w-[160px] justify-end self-end ' + (text !== undefined || images ? 'max-w-[95%] sm:max-w-[85%]' : 'w-full')
       : 'items-start w-full'
   );
-  const preview = $derived(user ? text?.trim() || (images?.length ? t('chat-turn-navigator-image-message') : reference?.trim() || '') : undefined);
+  const preview = $derived(
+    user
+      ? text?.trim() ||
+          (images?.length ? t('chat-turn-navigator-image-message') : reference?.trim() || references?.[0]?.comment || references?.[0]?.text || '')
+      : undefined
+  );
 
   let messageEl = $state<HTMLElement>();
   let complete = $state(untrack(() => response === 'saved'));
@@ -427,60 +433,6 @@
           .join(' · ')
       : ''
   );
-
-  function bindLocation(node: HTMLElement) {
-    if (!locate) return;
-    const target = locate;
-    node.setAttribute('role', 'link');
-    node.tabIndex = 0;
-    const win = node.ownerDocument.defaultView!;
-    let timer: number | undefined;
-    let clear: (() => void) | undefined;
-    const leave = () => {
-      win.clearInterval(timer);
-      timer = undefined;
-      clear?.();
-      clear = undefined;
-    };
-    const enter = () => {
-      leave();
-      clear = target.highlight();
-      // Zotero can detach or hide the entire host without a mouseleave event.
-      timer = win.setInterval(() => {
-        if (!node.isConnected || !node.getClientRects().length) leave();
-      }, 500);
-    };
-    const open = () => {
-      const root = node.getRootNode() as ShadowRoot & { getSelection?: () => Selection | null };
-      const selection = root.getSelection?.() ?? node.ownerDocument.getSelection();
-      if (!selection || selection.isCollapsed) target.open();
-    };
-    const keydown = (event: KeyboardEvent) => {
-      if (event.key === 'Enter') target.open();
-    };
-    node.addEventListener('mouseenter', enter);
-    node.addEventListener('mouseleave', leave);
-    node.addEventListener('click', open);
-    node.addEventListener('keydown', keydown);
-    return {
-      destroy() {
-        leave();
-        node.removeEventListener('mouseenter', enter);
-        node.removeEventListener('mouseleave', leave);
-        node.removeEventListener('click', open);
-        node.removeEventListener('keydown', keydown);
-      },
-    };
-  }
-  let expanded = $state(false);
-  let clipped = $state(false);
-  function measure(body: HTMLElement) {
-    const observer = new ResizeObserver(() => {
-      if (!expanded && body.clientHeight) clipped = body.scrollHeight > body.clientHeight + 1;
-    });
-    observer.observe(body);
-    return { destroy: () => observer.disconnect() };
-  }
 </script>
 
 {#snippet renderBlock(block: StreamBlock)}
@@ -508,33 +460,11 @@
 
 <ChatBlock target={root} bind:element classes={'flex min-w-0 flex-col ' + layout} role={user ? 'user' : 'assistant'} {preview}>
   {#if reference}
-    <div class="chat-reference-card w-full px-2.5 text-left text-skin-muted">
-      <div class="flex items-start gap-1.5">
-        <span class="mt-1 shrink-0 select-none opacity-70"><Icon name="Quote" /></span>
-        <div class="min-w-0 flex-1">
-          <div
-            class="chat-reference-text overflow-hidden whitespace-pre-wrap break-words leading-5"
-            style:max-height={expanded ? 'none' : '2.5rem'}
-            use:measure
-            use:bindLocation
-            title={locate?.title}
-            class:cursor-pointer={!!locate}
-          >
-            “{reference}”
-          </div>
-          <button
-            type="button"
-            class="chat-reference-toggle mt-1 select-none font-medium text-skin-faint hover:text-skin-accent-soft-ink"
-            style:display={clipped ? '' : 'none'}
-            aria-expanded={expanded}
-            onclick={() => flushSync(() => (expanded = !expanded))}
-          >
-            {t(expanded ? 'chat-reference-collapse' : 'chat-reference-expand')}
-          </button>
-        </div>
-      </div>
-    </div>
+    <ReferenceCard {reference} {locate} {t} />
   {/if}
+  {#each references ?? [] as entry}
+    <ReferenceCard reference={entry.text} comment={entry.comment} locate={entry.locate} {t} />
+  {/each}
   {#if images?.length}
     <div class={['message-images flex max-w-full flex-wrap justify-end pb-2 pr-1 pt-1', text ? 'mb-2' : 'mb-1 border-b-2 border-skin-accent']}>
       {#each images as image, index}

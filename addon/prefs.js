@@ -22,6 +22,8 @@ pref('llm.modelId', '');
 
 pref('chat.formulaOptimization', true);
 pref('chat.contextRounds', 8);
+pref('reader.keepContext', true);
+pref('reader.enterAction', 'send');
 pref('chat.defaultMode', 'normal');
 pref('chat.defaultReplyStyle', '');
 pref('chat.fontSize', 2);

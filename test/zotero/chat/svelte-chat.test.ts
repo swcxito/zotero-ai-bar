@@ -271,6 +271,154 @@ describe('Svelte chat views in isolated Zotero', function () {
     }
   });
 
+  it('clamps the comment below its quote and centers the hover-only removal button', async function () {
+    const win = Zotero.getMainWindow();
+    const doc = win.document;
+    const root = doc.getElementById('zaibar-sidepane-shared-input')!.shadowRoot!;
+    const host = doc.createElement('div');
+    host.style.cssText = 'position:fixed;left:0;top:200px;width:340px;visibility:hidden;';
+    root.appendChild(host);
+    const id = 'hint-comment-layout';
+    const input = mountInputArea(host, id, { sourceTabId: id });
+    try {
+      const current = addon.chatManager.sessionsMap.get(id)!;
+      current.draftReferences = [{ key: 'a', text: 'Selected text', comment: 'Line one\nLine two\nLine three' }];
+      input.updateSelectionHint();
+      await wait(330);
+      const bar = host.querySelector<HTMLElement>('.selection-hint-bar')!;
+      const quote = bar.querySelector('.selection-hint-text')!.getBoundingClientRect();
+      const comment = bar.querySelector('.comment')!.getBoundingClientRect();
+      const remove = bar.querySelector('.remove')!;
+      assert.closeTo(comment.left, quote.left, 1);
+      assert.isAtLeast(comment.top, quote.bottom);
+      assert.closeTo(comment.height, 33, 1);
+      assert.equal(win.getComputedStyle(remove).opacity, '0');
+      assert.equal(win.getComputedStyle(bar.querySelector('.summary')!).cursor, 'text');
+      const { InspectorUtils } = doc.defaultView!;
+      const restingBackground = win.getComputedStyle(bar).backgroundColor;
+      InspectorUtils.addPseudoClassLock(bar, ':hover');
+      try {
+        await wait(220);
+        const rect = bar.getBoundingClientRect();
+        const button = remove.getBoundingClientRect();
+        assert.notEqual(win.getComputedStyle(bar).backgroundColor, restingBackground);
+        assert.equal(win.getComputedStyle(remove).opacity, '1');
+        assert.closeTo(button.top + button.height / 2, rect.top + rect.height / 2, 1);
+      } finally {
+        InspectorUtils.removePseudoClassLock(bar, ':hover');
+      }
+    } finally {
+      input.dispose();
+      host.remove();
+      addon.chatManager.sessionsMap.delete(id);
+    }
+  });
+
+  it('animates existing comments when editing, cancelling and saving', async function () {
+    const win = Zotero.getMainWindow();
+    if (win.matchMedia('(prefers-reduced-motion: reduce)').matches) return this.skip();
+    const doc = win.document;
+    const root = doc.getElementById('zaibar-sidepane-shared-input')!.shadowRoot!;
+    const host = doc.createElement('div');
+    host.style.cssText = 'position:fixed;left:0;top:200px;width:340px;visibility:hidden;';
+    root.appendChild(host);
+    const id = 'hint-edit-motion';
+    const input = mountInputArea(host, id, { sourceTabId: id });
+    try {
+      const current = addon.chatManager.sessionsMap.get(id)!;
+      current.draftReferences = [{ key: 'a', text: 'Short quote', comment: 'First line\nSecond line' }];
+      input.updateSelectionHint();
+      await wait(300);
+      const bar = host.querySelector<HTMLElement>('.selection-hint-bar')!;
+      const height = () => bar.getBoundingClientRect().height;
+      const collapsed = height();
+      const checkMotion = async (opening: boolean, trigger: () => void) => {
+        const start = height();
+        trigger();
+        const frames: number[] = [];
+        const until = win.performance.now() + 290;
+        while (win.performance.now() < until) {
+          await new Promise((resolve) => win.requestAnimationFrame(resolve));
+          frames.push(height());
+        }
+        const end = height();
+        if (opening) assert.isAbove(end, start);
+        else assert.isBelow(end, start);
+        const progress = frames.map((h) => (h - start) / (end - start));
+        assert.isTrue(
+          progress.some((p) => p > 0.05 && p < 0.95),
+          opening ? 'no intermediate expansion frame' : 'no intermediate collapse frame'
+        );
+      };
+      for (const key of ['Escape', 'Enter']) {
+        await checkMotion(true, () => bar.querySelector<HTMLButtonElement>('.summary')!.click());
+        const field = bar.querySelector('textarea')!;
+        field.value = 'Updated';
+        field.dispatchEvent(new win.Event('input', { bubbles: true }));
+        await checkMotion(false, () => field.dispatchEvent(new win.KeyboardEvent('keydown', { key, bubbles: true })));
+        assert.isNull(bar.querySelector('.editor'));
+        if (key === 'Escape') assert.closeTo(height(), collapsed, 1);
+        else assert.equal(bar.querySelector('.comment')!.textContent, 'Updated');
+      }
+    } finally {
+      input.dispose();
+      host.remove();
+      addon.chatManager.sessionsMap.delete(id);
+    }
+  });
+
+  it('animates reference height together with removal, keeps the composer anchored and caps long lists', async function () {
+    const win = Zotero.getMainWindow();
+    const doc = win.document;
+    const root = doc.getElementById('zaibar-sidepane-shared-input')!.shadowRoot!;
+    const host = doc.createElement('div');
+    host.style.cssText = 'position:fixed;left:0;top:240px;width:340px;visibility:hidden;';
+    root.appendChild(host);
+    const id = 'hint-animated-layout';
+    const input = mountInputArea(host, id, { sourceTabId: id });
+    try {
+      const current = addon.chatManager.sessionsMap.get(id)!;
+      const list = host.querySelector<HTMLElement>('.hint-list')!;
+      const area = host.querySelector<HTMLElement>('.input-area')!;
+      const bottom = area.getBoundingClientRect().bottom;
+      const quotes = Array.from({ length: 12 }, (_, i) => ({ key: String(i), text: i ? 'Quote ' + i : 'Longer quotation '.repeat(20) }));
+      current.draftReferences = quotes;
+      input.updateSelectionHint();
+      await wait(300);
+      assert.isAtMost(list.clientHeight, 168);
+      assert.isAbove(list.scrollHeight, list.clientHeight);
+      assert.closeTo(list.scrollTop + list.clientHeight, list.scrollHeight, 2);
+      current.draftReferences = quotes.slice(0, 2);
+      input.updateSelectionHint();
+      await wait(300);
+      const row = list.querySelector<HTMLElement>('.selection-hint-bar')!;
+      row.querySelector<HTMLButtonElement>('.summary')!.click();
+      await wait(290);
+      assert.closeTo(row.querySelector('.selection-hint-text')!.getBoundingClientRect().height, 48, 1);
+      assert.isAbove(row.offsetHeight, 80);
+      assert.closeTo(area.getBoundingClientRect().bottom, bottom, 1);
+      row.querySelector<HTMLTextAreaElement>('textarea')!.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await wait(290);
+      assert.closeTo(row.offsetHeight, 24, 1);
+      row.querySelector<HTMLButtonElement>('.remove')!.click();
+      if (!win.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        await wait(60);
+        const frames = (row.getAnimations()[0]?.effect as KeyframeEffect)?.getKeyframes();
+        assert.isOk(
+          frames?.some((frame) => parseFloat(String(frame.height)) < 24 && Number(frame.opacity) < 1 && Number(frame.opacity) > 0),
+          'the row contracts while fading instead of waiting for the fade to finish'
+        );
+      }
+      await wait(270);
+      assert.closeTo(list.offsetHeight, 24, 1);
+      assert.closeTo(area.getBoundingClientRect().bottom, bottom, 1);
+    } finally {
+      input.dispose();
+      host.remove();
+      addon.chatManager.sessionsMap.delete(id);
+    }
+  });
+
   it('limits sent thumbnails to ratios from 1:1 to 3:1 without changing their source', async function () {
     const doc = Zotero.getMainWindow().document;
     const root = doc.getElementById('zaibar-sidepane-shared-input')!.shadowRoot!;
@@ -623,9 +771,9 @@ describe('Svelte chat views in isolated Zotero', function () {
           closedRadius,
           'Outer corner radius remains constant after the hint animation settles'
         );
-        assert.closeTo(hintSlot.getBoundingClientRect().height, 28, 1, 'Selection hint slot expands to its full 28px height');
+        assert.closeTo(hintSlot.getBoundingClientRect().height, 24, 1, 'Plain quotes use one compact row');
         assert.closeTo(openRect.bottom, closedRect.bottom, 1, 'Settled selection hint keeps the composer bottom anchored');
-        assert.closeTo(openRect.top, closedRect.top - 28, 1, 'Settled selection hint expands upward by 28px');
+        assert.closeTo(openRect.top, closedRect.top - 24, 1, 'Settled selection hint expands upward by 24px');
       }
       api!.setContext({ sessionId: id, sessionKind: 'translation' });
       assert.equal(input.dataset.selectionHintVisible, 'false');

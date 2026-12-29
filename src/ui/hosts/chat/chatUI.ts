@@ -78,14 +78,20 @@ export async function renderPersistedTranscript(session: Session, container: HTM
   for (const turn of turns) {
     if (!isCurrentRender()) return;
     const html = await renderMarkdown(turn.assistantMarkdown, itemId, context);
-    if (turn.userText) {
+    if (turn.userText || turn.references?.length) {
       batch.push({
         isUser: true,
         referenceLocation: turn.referenceLocation,
+        references: turn.references,
         message: { text: turn.userText, images: [], reference: turn.referenceText?.trim() ? turn.referenceText : undefined },
       });
     }
-    replies.push({ index: batch.length, html, markdown: turn.assistantMarkdown, translation: !turn.userText ? turn.referenceText : undefined });
+    replies.push({
+      index: batch.length,
+      html,
+      markdown: turn.assistantMarkdown,
+      translation: !turn.userText && !turn.references?.length ? turn.referenceText : undefined,
+    });
     batch.push({ source: turn.sourceLabel, response: 'saved', savedUsage: turn.usage });
   }
   if (!isCurrentRender()) return;

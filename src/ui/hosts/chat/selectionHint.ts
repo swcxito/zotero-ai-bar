@@ -16,6 +16,8 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
+import type { Session } from '../../../modules/chatManager';
+import type { DraftReference } from '../../../modules/chatReferences';
 import { broadcastSelectionHint } from './inputArea';
 import { getSelectionLocation, type ReferenceLocation } from '../../../modules/referenceLocation';
 
@@ -24,7 +26,7 @@ import { getSelectionLocation, type ReferenceLocation } from '../../../modules/r
  * Each composer decides whether the selection belongs to its active tab.
  */
 export function refreshSelectionHints() {
-  const text = addon.data.selection.text;
+  const text = addon.data.selection.dismissed ? undefined : addon.data.selection.text;
   const selectedTabId = (addon.data.selection.currentReader as any)?.tabID as string | undefined;
   broadcastSelectionHint(text, selectedTabId);
 }
@@ -52,5 +54,33 @@ export function getCurrentSelectionSnapshot(sourceTabId?: string): {
     refreshSelectionHints();
     return {};
   }
-  return selection.text?.trim() ? { text: selection.text, contextPromise: selection.contextPromise, location: getSelectionLocation() } : {};
+  return !selection.dismissed && selection.text?.trim()
+    ? { text: selection.text, contextPromise: selection.contextPromise, location: getSelectionLocation() }
+    : {};
+}
+
+// A reader popup may be rebuilt for the same passage while scrolling.
+export function passageKey(tab: string, text: string, position: unknown) {
+  return JSON.stringify([tab, text, position]);
+}
+
+export function liveReference(tab?: string): DraftReference | undefined {
+  const snapshot = getCurrentSelectionSnapshot(tab);
+  if (!tab || !snapshot.text) return;
+  return { ...snapshot, text: snapshot.text, key: passageKey(tab, snapshot.text, addon.data.selection.currentAnnotation?.position) };
+}
+
+export function changeReference(session: Session, reference: DraftReference, comment?: string) {
+  const index = session.draftReferences.findIndex((entry) => entry.key === reference.key);
+  if (comment === undefined) {
+    if (index >= 0) session.draftReferences.splice(index, 1);
+  } else {
+    const next = { ...reference, comment: comment.trim() || undefined };
+    if (index < 0) session.draftReferences.push(next);
+    else session.draftReferences[index] = next;
+  }
+  // Keep the PDF highlight and its toolbar usable, but don't auto-attach
+  // the selected passage a second time after it was pinned or dismissed.
+  if (liveReference(session.sourceTabId)?.key === reference.key) addon.data.selection.dismissed = true;
+  refreshSelectionHints();
 }

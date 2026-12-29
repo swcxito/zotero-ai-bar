@@ -255,7 +255,7 @@ html[data-zaibar-skin] body,
 }
 
 /* Reader floating toolbar */
-[data-zaibar-skin].ai-bar-container :is(.ai-send-btn, .model-info-container) {
+[data-zaibar-skin].ai-bar-container .model-info-container {
   border-radius: var(--za-small-radius);
 }
 
@@ -263,7 +263,7 @@ html[data-zaibar-skin] body,
   background: var(--za-control-bg);
 }
 
-[data-zaibar-skin].ai-bar-container :is(.ai-btn, .ai-send-btn, .model-info-container):hover:not(:disabled) {
+[data-zaibar-skin].ai-bar-container :is(.ai-btn, .model-info-container):hover:not(:disabled) {
   background: var(--za-soft);
   color: var(--za-accent-soft-ink);
 }
@@ -335,7 +335,6 @@ html[data-zaibar-skin] :is(input, textarea)::placeholder {
     .zaibar-sidepane-btn,
     .zaibar-image-viewer-button,
     .ai-btn,
-    .ai-send-btn,
     .nav-btn,
     .chat-selection-copy-button,
     .chat-actions button,
@@ -368,7 +367,6 @@ html[data-zaibar-skin] :is(input, textarea)::placeholder {
     .zaibar-sidepane-btn,
     .zaibar-image-viewer-button,
     .ai-btn,
-    .ai-send-btn,
     .nav-btn,
     .chat-selection-copy-button,
     .chat-actions button,
@@ -401,7 +399,6 @@ html[data-zaibar-skin] :is(input, textarea)::placeholder {
     .zaibar-sidepane-btn,
     .zaibar-image-viewer-button,
     .ai-btn,
-    .ai-send-btn,
     .nav-btn,
     .chat-selection-copy-button,
     .chat-actions button,

@@ -32,6 +32,7 @@ class Addon {
     };
     dialog?: DialogHelper;
     selection: {
+      dismissed?: boolean;
       text?: string;
       contextPromise?: Promise<Array<string> | undefined>;
       currentAnnotation?: _ZoteroTypes.Annotations.AnnotationJson;

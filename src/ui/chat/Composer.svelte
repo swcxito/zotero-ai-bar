@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack, onMount, tick } from 'svelte';
   import type { ChatImage } from '../../utils/chatImages';
+  import ReferenceHints from './ReferenceHints.svelte';
   import PromptInput from './PromptInput.svelte';
   import ContextRing from './ContextRing.svelte';
   import type { ContextTokenInfo } from '../../utils/tokenCount';
@@ -10,7 +11,7 @@
   import ReplyStyle from './ReplyStyle.svelte';
   import ChoiceSelector from './ChoiceSelector.svelte';
   import Icon from '../shared/Icon.svelte';
-  import type { ComposerContext, ChatMode, ComposerProps } from './contract';
+  import type { ComposerContext, ChatMode, ComposerProps, ReferenceHint } from './contract';
 
   const {
     t,
@@ -27,6 +28,7 @@
     userSelectNone = false,
     usageLine,
     initialDraft,
+    changeReference,
     saveDraft,
     send,
     stop,
@@ -53,8 +55,9 @@
   let sessionId = $state(untrack(() => initialSessionId));
   let modeMenu: ReturnType<typeof ChoiceSelector<ChatMode>>;
   let effortMenu: ReturnType<typeof ChoiceSelector<string>>;
-  let hint = $state('');
-  let showHint = $state(false);
+  let hints = $state.raw<ReferenceHint[]>([]);
+  const showHint = $derived(hints.length > 0);
+  const hasReferences = $derived(hints.some((entry) => entry.pinned));
   let images = $state.raw<ChatImage[]>([]);
   let context = $state.raw<ComposerContext>({
     mode: 'normal',
@@ -62,7 +65,6 @@
     captureVisible: false,
     captureAvailable: false,
     efforts: [],
-    allowSelection: false,
   });
   const imagesFull = $derived(images.length >= maxImages);
   const captureVisible = $derived(context.captureVisible);
@@ -94,13 +96,13 @@
       saveDraft(draft);
     }
     await tick();
-    const field = root?.querySelector('textarea');
+    const field = root?.querySelector<HTMLTextAreaElement>('textarea.composer-input');
     field?.focus();
     if (field && !image && caption) field.setSelectionRange(draft.length, draft.length);
   }
   let streaming = $state(false);
   let draft = $state(untrack(() => initialDraft));
-  const enabled = $derived(streaming || !!draft.trim() || images.length > 0);
+  const enabled = $derived(streaming || !!draft.trim() || images.length > 0 || hasReferences);
   const readers = new Set<FileReader>();
   function applySkin(node: HTMLElement) {
     skin?.(node);
@@ -150,11 +152,8 @@
     tokens = info;
     limit = contextLimit;
   }
-  export function setHint(selection?: string, tab?: string) {
-    const text = context.allowSelection && tab === context.selectionTab ? selection?.replace(/\s+/g, ' ').trim() || '' : '';
-    // Retain the previous text until the hint has slid under the input card.
-    if (text) hint = text;
-    showHint = !!text;
+  export function setHint(next: ReferenceHint[]) {
+    hints = next;
   }
   export function setContext(next: ComposerContext) {
     if (next.figureSource !== context.figureSource || next.sessionId !== sessionId || !next.captureVisible) figuresOpen = false;
@@ -189,16 +188,7 @@
     data-hint-open={String(showHint)}
     class="input-area flex w-full flex-col overflow-hidden rounded-skin border border-skin-control bg-skin-raised focus-within:border-skin-accent"
   >
-    <div class="selection-hint-slot" data-open={String(showHint)}>
-      <div
-        title={hint}
-        aria-hidden={!showHint}
-        class="selection-hint-bar flex w-full shrink-0 select-none items-center gap-1.5 bg-skin-soft px-2.5 text-xs text-skin-muted"
-      >
-        <span class="shrink-0 opacity-70"><Icon name="Quote" /></span>
-        <span class="selection-hint-text min-w-0 flex-1 truncate">“{hint}”</span>
-      </div>
-    </div>
+    <ReferenceHints {hints} {t} {changeReference} />
     <div use:observeGrowth class="flex flex-col px-1.5 py-1.5">
       <ImageStrip {images} {t} {...preview} />
       <div class="flex items-end gap-1">
@@ -238,13 +228,13 @@
             saveDraft(value);
           }}
           submit={(value) => {
-            if (!streaming && (value || images.length)) send(value);
+            if (!streaming && (value || images.length || hasReferences)) send(value);
           }}
           animated
           maxHeight={112}
           onpaste={paste}
           placeholder={t('reader-bar-ask-placeholder')}
-          class="max-h-28 min-w-0 flex-1 resize-none overflow-y-auto border-none bg-transparent px-1 py-1 text-sm leading-6 text-skin-base outline-none placeholder:text-skin-muted"
+          class="composer-input max-h-28 min-w-0 flex-1 resize-none overflow-y-auto border-none bg-transparent px-1 py-1 text-sm leading-6 text-skin-base outline-none placeholder:text-skin-muted"
         />
         <button
           type="button"
@@ -303,40 +293,10 @@
   .input-area {
     position: relative;
     z-index: 21;
-    margin-top: 0;
+    margin-top: calc(-1 * var(--hint-height, 0px));
     transition:
-      margin-top 220ms cubic-bezier(0.22, 1, 0.36, 1),
       border-color 200ms ease,
       background-color 200ms ease;
-  }
-
-  .input-area[data-hint-open='true'] {
-    margin-top: -28px;
-  }
-
-  .selection-hint-slot {
-    display: flex;
-    align-items: flex-start;
-    height: 0;
-    overflow: hidden;
-    visibility: hidden;
-    transition:
-      height 220ms cubic-bezier(0.22, 1, 0.36, 1),
-      visibility 0s linear 220ms;
-  }
-
-  .selection-hint-slot[data-open='true'] {
-    height: 28px;
-    visibility: visible;
-    transition:
-      height 220ms cubic-bezier(0.22, 1, 0.36, 1),
-      visibility 0s linear 0s;
-  }
-
-  .selection-hint-bar {
-    height: 28px;
-    min-height: 28px;
-    pointer-events: none;
   }
 
   .input-screenshot-btn {
@@ -358,9 +318,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .input-area,
-    .input-screenshot-btn,
-    .selection-hint-slot,
-    .selection-hint-slot[data-open='true'] {
+    .input-screenshot-btn {
       transition: none;
     }
   }
