@@ -189,8 +189,6 @@
   }
 
   :global(.model-dropdown-menu) {
-    position: absolute;
-    z-index: 10001;
     border-radius: var(--za-small-radius, 10px);
     overflow-y: auto;
     max-height: 300px;
@@ -278,10 +276,7 @@
   }
 
   :global(.model-dropdown-icon) {
-    width: 18px;
-    height: 18px;
     object-fit: contain;
-    flex-shrink: 0;
   }
 
   .model-dropdown-empty {
@@ -313,43 +308,5 @@
     justify-content: center;
     font-size: 14px;
     flex-shrink: 0;
-  }
-
-  @media (prefers-color-scheme: dark) {
-    :global(.model-dropdown-menu) {
-      background-color: var(--za-surface, rgba(45, 45, 48, 0.98));
-      border-color: var(--za-control-line, rgba(255, 255, 255, 0.08));
-      color: var(--za-text, #f3f4f6);
-      box-shadow: var(--za-shadow, 0 4px 12px rgba(0, 0, 0, 0.5));
-    }
-    :global(.model-dropdown-group-title) {
-      color: var(--za-muted, #cbd5e1);
-      background-color: var(--za-raised, rgba(0, 0, 0, 0.2));
-      border-top-color: var(--za-line, rgba(255, 255, 255, 0.08));
-      border-bottom-color: var(--za-line, rgba(255, 255, 255, 0.08));
-    }
-    :global(.model-dropdown-item) {
-      color: var(--za-text, #f3f4f6);
-    }
-    :global(.model-dropdown-item:hover) {
-      background-color: var(--za-soft, #374151);
-      color: var(--za-accent-soft-ink, #f87171);
-    }
-    :global(.model-dropdown-item.selected) {
-      background-color: var(--za-accent-soft, rgba(244, 63, 94, 0.15));
-      color: var(--za-accent-soft-ink, inherit);
-    }
-    :global(.model-dropdown-item.selected:hover) {
-      color: var(--za-accent-soft-ink, #f87171);
-    }
-    :global(.model-dropdown-item.selected::after) {
-      background-color: var(--za-accent, #f87171);
-    }
-    .model-dropdown-empty {
-      color: var(--za-muted, #9ca3af);
-    }
-    .model-dropdown-add-footer {
-      border-top-color: var(--za-line, rgba(255, 255, 255, 0.08));
-    }
   }
 </style>

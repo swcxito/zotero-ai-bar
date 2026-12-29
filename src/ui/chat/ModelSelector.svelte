@@ -88,8 +88,6 @@
   }
 
   :global(.model-info-icon) {
-    width: 100%;
-    height: 100%;
     object-fit: contain;
     pointer-events: none;
   }
@@ -97,6 +95,7 @@
   .model-info-version,
   .model-info-type {
     position: absolute;
+    color: rgba(255, 255, 255, 0.95);
     font-size: 11px;
     font-weight: 600;
     padding: 1px 3px;
@@ -106,10 +105,10 @@
     white-space: nowrap;
     pointer-events: none;
     text-shadow:
-      -1px -1px 0 rgba(0, 0, 0, 0.5),
-      1px -1px 0 rgba(0, 0, 0, 0.5),
-      -1px 1px 0 rgba(0, 0, 0, 0.5),
-      1px 1px 0 rgba(0, 0, 0, 0.5);
+      -1px -1px 0 rgba(0, 0, 0, 0.7),
+      1px -1px 0 rgba(0, 0, 0, 0.7),
+      -1px 1px 0 rgba(0, 0, 0, 0.7),
+      1px 1px 0 rgba(0, 0, 0, 0.7);
   }
 
   .model-info-version {
@@ -122,22 +121,9 @@
     right: -6px;
   }
 
-  @media (prefers-color-scheme: light) {
-    .model-info-version,
-    .model-info-type {
-      color: rgba(255, 255, 255, 0.95);
-      text-shadow:
-        -1px -1px 0 rgba(0, 0, 0, 0.7),
-        1px -1px 0 rgba(0, 0, 0, 0.7),
-        -1px 1px 0 rgba(0, 0, 0, 0.7),
-        1px 1px 0 rgba(0, 0, 0, 0.7);
-    }
-  }
-
   @media (prefers-color-scheme: dark) {
     .model-info-version,
     .model-info-type {
-      color: rgba(255, 255, 255, 0.95);
       text-shadow:
         -1px -1px 0 rgba(0, 0, 0, 0.8),
         1px -1px 0 rgba(0, 0, 0, 0.8),
@@ -172,11 +158,5 @@
 
   :global(.model-info-container:hover) {
     background-color: var(--za-soft, rgba(0, 0, 0, 0.08));
-  }
-
-  @media (prefers-color-scheme: dark) {
-    :global(.model-info-container:hover) {
-      background-color: var(--za-soft, rgba(255, 255, 255, 0.1));
-    }
   }
 </style>

@@ -6,7 +6,6 @@
     --za-radius: 18px;
     --za-small-radius: 10px;
     --za-user-radius: 26px;
-    --za-border-width: 1px;
     --za-shadow: 0 18px 48px #33415520;
     --za-card-shadow: 0 6px 20px #33415512;
 
@@ -46,8 +45,6 @@
     --za-connect-ok-ink: #9ae6ad;
 
     --za-poem-corner-radius: 10px;
-    --za-poem-inner-top: 0.08rem;
-    --za-poem-inner-left: 0.08rem;
     --za-poem-inner-size: 0.42rem;
     --za-poem-inner-stroke: 0;
     --za-poem-inner-fill: var(--za-accent);
@@ -73,10 +70,7 @@
       --za-accent-ink: #18181b;
       --za-accent-soft: #4c1827;
       --za-accent-soft-ink: #fda4af;
-      --za-user: #e11d48;
-      --za-user-ink: #fff;
       --za-code: #09090b;
-      --za-code-ink: #f4f4f5;
       --za-success: #86efac;
       --za-warning: #fbbf24;
       --za-danger: #fb7185;

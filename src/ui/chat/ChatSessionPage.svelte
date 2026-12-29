@@ -76,10 +76,7 @@
   <div
     bind:this={messageContainer}
     tabindex="-1"
-    class={[
-      'message-container flex min-h-0 min-w-0 flex-1 select-text flex-col overflow-y-auto pb-7 outline-none',
-      sidebar ? 'overflow-x-auto' : 'overflow-x-hidden px-1',
-    ]}
+    class={['message-container flex select-text flex-col overflow-y-auto pb-7 outline-none', sidebar ? 'overflow-x-auto' : 'overflow-x-hidden px-1']}
   >
     {#each items as item (item.id)}
       <Message

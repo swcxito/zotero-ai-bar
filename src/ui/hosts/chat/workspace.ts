@@ -19,8 +19,9 @@ import { installChatFindShortcut, closeChatFind } from './chatFind';
 import { createInputAreaSession } from './inputArea';
 import { registerChatMessageList } from './messages';
 
-const SIDEBAR_STYLESHEETS = ['styles/katex.min.css', 'styles/atom-one.css', 'app.css', 'scripts/ui.css', 'styles/skins.css'].map(
-  (path) => chatContentUrl + path
+const SIDEBAR_COMPOSER_STYLESHEETS = ['app.css', 'scripts/ui.css', 'styles/skins.css'].map((path) => chatContentUrl + path);
+const SIDEBAR_STYLESHEETS = ['styles/katex.min.css', 'styles/atom-one.css', ...SIDEBAR_COMPOSER_STYLESHEETS].map((path) =>
+  path.startsWith(chatContentUrl) ? path : chatContentUrl + path
 );
 
 export function mountChatWorkspace(root: HTMLElement, host: ChatWorkspaceHost, layout = () => {}) {
@@ -74,6 +75,7 @@ export function mountChatWorkspace(root: HTMLElement, host: ChatWorkspaceHost, l
   const workspace = ui.workspace(root, {
     sidebar,
     stylesheets: SIDEBAR_STYLESHEETS,
+    composerStylesheets: SIDEBAR_COMPOSER_STYLESHEETS,
     skin: registerChatSkinRoot,
     header: headerState.read(),
     composer: inputSession.composerProps,

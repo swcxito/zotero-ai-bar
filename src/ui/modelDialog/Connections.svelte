@@ -65,7 +65,7 @@
       aria-disabled={connected || card.busy}
       aria-busy={card.busy}
       aria-label={connected ? info.name + ' - ' + t('model-dialog-chatgpt-connected') : t(info.label)}
-      class="subscription-connect-btn relative z-10 rounded-full text-sm font-semibold shadow-skin-card"
+      class="subscription-connect-btn relative z-10 rounded-full text-sm font-semibold"
       onmouseenter={(e) => hover(key, e)}
       onfocus={() => (selected = key)}
       onclick={() => {

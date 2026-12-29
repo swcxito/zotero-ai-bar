@@ -30,7 +30,7 @@
     {@const abbr = data.textType === 'abbreviation'}
     <div class="text-2xl font-bold text-skin-base">{data.originalText ?? ''}</div>
     {#if abbr && data.fullForm}
-      <div class="inline-block rounded-skin-sm bg-skin-accent-soft px-1.5 py-0.5 font-mono text-base font-medium text-skin-accent-soft-ink">
+      <div class="self-start rounded-skin-sm bg-skin-accent-soft px-1.5 py-0.5 font-mono text-base font-medium text-skin-accent-soft-ink">
         {data.fullForm}
       </div>
     {:else if data.pronunciation}

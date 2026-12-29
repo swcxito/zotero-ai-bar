@@ -7,7 +7,15 @@
   import HistoryPanel from './HistoryPanel.svelte';
   import type { ComposerView, HeaderData, SessionPageProps, SessionPageView, WorkspaceHistoryEntry, WorkspaceMode, WorkspaceProps } from './contract';
 
-  const { sidebar, stylesheets = [], skin, header: initialHeader, composer: composerProps, createPage }: WorkspaceProps = $props();
+  const {
+    sidebar,
+    stylesheets = [],
+    composerStylesheets,
+    skin,
+    header: initialHeader,
+    composer: composerProps,
+    createPage,
+  }: WorkspaceProps = $props();
   let header: HTMLElement;
   let deck: HTMLElement;
   let historyHost: HTMLElement;
@@ -168,7 +176,7 @@
 <div
   bind:this={deck}
   id={sidebar ? 'zaibar-sidepane-deck' : undefined}
-  class={['zaibar-workspace-deck', !sidebar && 'zaibar-window-deck flex min-h-0 flex-1 flex-col']}
+  class={['zaibar-workspace-deck', !sidebar && 'zaibar-window-deck']}
   style:display={mode === 'history' ? 'none' : 'flex'}
   style:pointer-events={switching ? 'none' : undefined}
 >
@@ -176,7 +184,7 @@
     <div
       data-session-id={id}
       data-active={String(id === active)}
-      class={['zaibar-workspace-page', !sidebar && 'zaibar-window-session-page flex h-full min-h-0 flex-col gap-2']}
+      class={['zaibar-workspace-page', !sidebar && 'zaibar-window-session-page gap-2']}
       style:display={id === active ? 'flex' : 'none'}
     >
       {#if createPage}
@@ -222,7 +230,7 @@
     class={['zaibar-workspace-input', !sidebar && 'zaibar-window-shared-input']}
     display={mode === 'chat' ? 'block' : 'none'}
     pointerEvents={switching ? 'none' : undefined}
-    {stylesheets}
+    stylesheets={composerStylesheets ?? stylesheets}
     {skin}
   >
     <Composer bind:this={composerInstance} {...composerProps} onGrowth={(height) => deck.style.setProperty('--chat-input-growth', height + 'px')} />

@@ -58,7 +58,7 @@
   role="dialog"
   aria-modal="true"
   aria-label={placeholder}
-  class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 opacity-100 backdrop-blur-sm"
+  class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm"
 >
   <button type="button" class="absolute inset-0" aria-label={t('model-dialog-close-picker')} tabindex="-1" onclick={close}></button>
   <div

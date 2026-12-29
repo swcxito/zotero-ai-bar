@@ -49,7 +49,6 @@
   [data-zaibar-skin][data-zaibar-skin-transition]
     :is(
       body,
-      #root,
       button,
       input,
       textarea,
@@ -145,47 +144,10 @@
     --za-poem-inner-fill: transparent;
     --za-poem-inner-radius: 0;
 
-    /* Backward-compatible unprefixed aliases for existing tests and components. */
-    --font: var(--za-font);
-    --title-font: var(--za-title-font);
-    --quote-font: var(--za-quote-font);
-    --radius: var(--za-radius);
-    --small-radius: var(--za-small-radius);
-    --user-radius: var(--za-user-radius);
-    --weight: var(--za-border-width);
-    --shadow: var(--za-shadow);
-    --card-shadow: var(--za-card-shadow);
+    /* Unprefixed aliases retained for existing skin tests and Shadow DOM ripple inheritance. */
     --page: var(--za-page);
-    --page-gradient: var(--za-page-gradient);
     --surface: var(--za-surface);
-    --raised: var(--za-raised);
-    --soft: var(--za-soft);
-    --text: var(--za-text);
-    --muted: var(--za-muted);
-    --faint: var(--za-faint);
-    --line: var(--za-line);
-    --accent: var(--za-accent);
-    --accent-hover: var(--za-accent-hover);
-    --accent-ink: var(--za-accent-ink);
     --accent-soft: var(--za-accent-soft);
-    --accent-soft-ink: var(--za-accent-soft-ink);
-    --user: var(--za-user);
-    --user-ink: var(--za-user-ink);
-    --code: var(--za-code);
-    --code-ink: var(--za-code-ink);
-    --success: var(--za-success);
-    --danger: var(--za-danger);
-    --danger-ink: var(--za-danger-ink);
-    --warning: var(--za-warning);
-    --connect-bg: var(--za-connect-bg);
-    --connect-ink: var(--za-connect-ink);
-    --connect-hover: var(--za-connect-hover);
-    --connect-ok-bg: var(--za-connect-ok-bg);
-    --connect-ok-ink: var(--za-connect-ok-ink);
-    --cite-bg: var(--za-cite-bg);
-    --cite-hover-bg: var(--za-cite-hover-bg);
-    --cite-ink: var(--za-cite-ink);
-    --cite-border: var(--za-cite-border);
   }
 
   @media (prefers-color-scheme: dark) {

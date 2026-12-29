@@ -19,7 +19,7 @@
       dropUp: true,
       align: 'left',
       presentation: {
-        menu: 'chat-mode-dropdown reply-style-dropdown rounded-skin-sm pb-[3px] text-xs',
+        menu: 'chat-mode-dropdown reply-style-dropdown rounded-skin-sm text-xs',
         title: 'chat-mode-dropdown-title pt-2 px-2.5 pb-2 text-[10px] font-semibold uppercase select-none',
         item: 'chat-mode-dropdown-item flex items-center gap-2 py-2 px-2.5 cursor-pointer whitespace-nowrap text-left w-full',
         list: 'flex flex-col',

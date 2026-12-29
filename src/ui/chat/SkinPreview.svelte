@@ -40,3 +40,101 @@
   <textarea placeholder="消息输入区预览（不会发送）" aria-label="预览消息输入区"></textarea>
   <button class="input-send-btn" type="button">发送</button>
 </div>
+
+<style>
+  :global([data-zaibar-skin] .zaibar-skin-preview) {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 12px 14px 28px;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  .zaibar-skin-preview-note {
+    color: var(--za-muted);
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    border-bottom: 1px solid var(--za-line);
+    padding-bottom: 8px;
+  }
+
+  .zaibar-skin-preview-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    border: var(--za-border-width) solid var(--za-line);
+    border-radius: var(--za-small-radius);
+    background: var(--za-surface);
+    padding: 12px;
+  }
+
+  .zaibar-skin-preview-controls > span {
+    width: 100%;
+    color: var(--za-muted);
+    font-size: 12px;
+  }
+
+  .zaibar-skin-preview-controls button {
+    background: var(--za-soft);
+    color: var(--za-accent-soft-ink);
+    border: 1px solid var(--za-control-line);
+    border-radius: var(--za-small-radius);
+    padding: 6px 10px;
+  }
+
+  .zaibar-skin-preview-controls button:first-of-type {
+    background: var(--za-accent);
+    color: var(--za-accent-ink);
+  }
+
+  .zaibar-skin-preview-controls button:disabled {
+    opacity: 0.48;
+  }
+
+  .zaibar-skin-preview-controls input {
+    min-width: 0;
+    flex: 1 1 150px;
+    background: var(--za-raised);
+    color: var(--za-text);
+    border: 1px solid var(--za-control-line);
+    border-radius: var(--za-small-radius);
+    box-shadow: var(--za-input-shadow);
+    padding: 6px 9px;
+  }
+
+  .zaibar-skin-preview-composer {
+    display: flex;
+    gap: 8px;
+    align-items: end;
+    padding: 9px;
+    min-height: 72px;
+  }
+
+  .zaibar-skin-preview-composer textarea {
+    flex: 1;
+    min-width: 0;
+    resize: vertical;
+    background: transparent;
+    border: 0;
+    min-height: 48px;
+  }
+
+  .zaibar-skin-preview-composer button {
+    padding: 7px 10px;
+    border-radius: var(--za-small-radius);
+    background: var(--za-accent);
+    color: var(--za-accent-ink);
+  }
+
+  .zaibar-skin-preview-composer button:hover {
+    background: var(--za-accent-hover);
+  }
+
+  :global(.zaibar-skin-preview .chat-message img) {
+    width: 32px;
+    height: 32px;
+    object-fit: contain;
+  }
+</style>

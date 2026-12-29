@@ -221,7 +221,6 @@
   .actions-row {
     margin-top: 2px;
     flex-wrap: wrap;
-    gap: 8px;
   }
   .actions-row button {
     margin: 0;

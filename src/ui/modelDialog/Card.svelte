@@ -22,7 +22,7 @@
 </script>
 
 <div
-  class="provider-card relative h-fit break-inside-avoid overflow-clip rounded-skin border border-skin-line bg-skin-surface text-skin-base shadow-skin-card transition-all duration-300"
+  class="provider-card relative h-fit overflow-clip rounded-skin border border-skin-line bg-skin-surface text-skin-base shadow-skin-card transition-all duration-300"
   id={'key' in card ? card.key + '-provider-card' : undefined}
   data-subscription={'key' in card ? card.providerId : undefined}
   data-provider-id={card.providerId}

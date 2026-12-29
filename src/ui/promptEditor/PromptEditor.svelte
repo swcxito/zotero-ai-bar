@@ -219,7 +219,7 @@
             type="button"
             id="prompt-save-btn"
             onclick={save}
-            class="rounded-skin-sm bg-skin-accent px-4 py-2 text-sm font-medium text-skin-accent-ink shadow-skin-card transition-all duration-200 ease-out hover:-translate-y-[1px] hover:bg-skin-accent-hover active:translate-y-0 active:scale-95"
+            class="rounded-skin-sm bg-skin-accent px-4 py-2 text-sm font-medium text-skin-accent-ink transition-all duration-200 ease-out hover:-translate-y-[1px] hover:bg-skin-accent-hover active:translate-y-0 active:scale-95"
             >{t('pref-prompteditor-button-save')}</button
           >
         </div>
@@ -232,7 +232,6 @@
   @media (prefers-reduced-motion: no-preference) {
     .prompt-row:hover {
       transform: translateY(-2px);
-      box-shadow: var(--za-card-shadow);
     }
   }
 </style>

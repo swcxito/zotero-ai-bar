@@ -187,7 +187,7 @@
        the hint grows upward without shifting the message viewport. -->
   <div
     data-hint-open={String(showHint)}
-    class="input-area flex w-full flex-col overflow-hidden rounded-skin border border-skin-control bg-skin-raised shadow-sm focus-within:border-skin-accent"
+    class="input-area flex w-full flex-col overflow-hidden rounded-skin border border-skin-control bg-skin-raised focus-within:border-skin-accent"
   >
     <div class="selection-hint-slot" data-open={String(showHint)}>
       <div
@@ -253,7 +253,7 @@
           data-mode={streaming ? 'stop' : 'send'}
           aria-label={t(streaming ? 'input-stop-tooltip' : 'input-send-tooltip')}
           class={[
-            'input-send-btn ml-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-all',
+            'input-send-btn ml-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-skin-sm transition-all',
             enabled ? 'bg-skin-accent text-skin-accent-ink hover:bg-skin-accent-hover' : 'bg-skin-soft text-skin-muted',
           ]}
         >
@@ -354,17 +354,6 @@
   .input-status-row :global(.input-status-btn:hover),
   .input-status-row :global(.input-status-btn.is-open) {
     background-color: var(--za-soft, rgba(0, 0, 0, 0.06));
-  }
-
-  @media (prefers-color-scheme: dark) {
-    .input-status-row :global(.input-status-btn:hover),
-    .input-status-row :global(.input-status-btn.is-open) {
-      background-color: var(--za-soft, rgba(255, 255, 255, 0.08));
-    }
-  }
-
-  .input-status-row :global(.input-status-btn[aria-disabled='true']:hover) {
-    background-color: transparent;
   }
 
   @media (prefers-reduced-motion: reduce) {

@@ -133,18 +133,7 @@
     transform: scale(0);
     animation: ripple 0.6s linear;
     pointer-events: none;
-  }
-
-  @media (prefers-color-scheme: light) {
-    :global(.ripple) {
-      background: var(--accent-soft, var(--za-accent-soft, rgba(244, 63, 94, 0.3)));
-    }
-  }
-
-  @media (prefers-color-scheme: dark) {
-    :global(.ripple) {
-      background: var(--accent-soft, var(--za-accent-soft, rgba(255, 255, 255, 0.3)));
-    }
+    background: var(--accent-soft, var(--za-accent-soft, rgba(244, 63, 94, 0.3)));
   }
 
   :global(.ai-bar-container) {
@@ -168,15 +157,6 @@
     border: var(--za-border-width, 1px) solid var(--za-control-line, rgba(0, 0, 0, 0.08));
     box-shadow: var(--za-popup-shadow, var(--za-shadow, 0 4px 16px rgba(0, 0, 0, 0.12)));
     font-family: var(--za-font, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
-  }
-
-  @media (prefers-color-scheme: dark) {
-    :global(.ai-bar-container) {
-      background: var(--za-surface, rgba(45, 45, 48, 0.98));
-      color: var(--za-text, #f4f4f5);
-      border-color: var(--za-control-line, rgba(255, 255, 255, 0.08));
-      box-shadow: var(--za-popup-shadow, var(--za-shadow, 0 4px 16px rgba(0, 0, 0, 0.25)));
-    }
   }
 
   :global(.ai-bar-container.has-input) {
@@ -208,17 +188,6 @@
     background-color: var(--za-soft, rgba(0, 0, 0, 0.1));
     color: var(--za-accent-soft-ink, #e11d48);
     cursor: pointer;
-  }
-
-  @media (prefers-color-scheme: dark) {
-    :global(.ai-bar-container .ai-btn) {
-      color: var(--za-text, rgba(255, 255, 255, 0.85));
-    }
-
-    :global(.ai-bar-container .ai-btn:hover:not(:disabled)) {
-      background-color: var(--za-soft, rgba(255, 255, 255, 0.1));
-      color: var(--za-accent-soft-ink, #ffffff);
-    }
   }
 
   :global(.ai-bar-container .ai-btn:active:not(:disabled)) {
@@ -259,18 +228,6 @@
     background: var(--za-soft, rgba(244, 63, 94, 0.04));
   }
 
-  @media (prefers-color-scheme: dark) {
-    .input-group {
-      background: var(--za-raised, rgba(0, 0, 0, 0.2));
-      border-color: var(--za-line, rgba(255, 255, 255, 0.1));
-    }
-
-    .input-group:focus-within {
-      border-color: var(--za-accent, #f43f5e);
-      background: var(--za-soft, rgba(244, 63, 94, 0.08));
-    }
-  }
-
   .input-group :global(textarea) {
     background: transparent;
     border: none;
@@ -289,16 +246,6 @@
 
   .input-group :global(textarea::placeholder) {
     color: var(--za-muted, rgba(0, 0, 0, 0.4));
-  }
-
-  @media (prefers-color-scheme: dark) {
-    .input-group :global(textarea) {
-      color: var(--za-text, #ffffff);
-    }
-
-    .input-group :global(textarea::placeholder) {
-      color: var(--za-muted, rgba(255, 255, 255, 0.4));
-    }
   }
 
   .input-group:focus-within :global(textarea) {

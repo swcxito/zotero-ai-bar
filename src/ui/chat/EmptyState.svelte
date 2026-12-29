@@ -504,7 +504,6 @@
 
   .chat-empty-poem-text {
     position: relative;
-    font-family: 'Noto Serif SC', 'Source Han Serif SC', 'SimSun', 'Songti SC', serif;
   }
 
   .chat-empty-poem-segment {
@@ -539,9 +538,6 @@
   .chat-empty-poem::before,
   .chat-empty-poem::after {
     position: absolute;
-    border-top: 2px solid var(--za-accent, #e11d48);
-    border-left: 2px solid var(--za-accent, #e11d48);
-    border-top-left-radius: var(--za-poem-corner-radius, 0);
     pointer-events: none;
     content: '';
     transform-origin: center;
@@ -556,6 +552,9 @@
     left: -0.25rem;
     width: 1rem;
     height: 1rem;
+    border-top: 2px solid var(--za-accent, #e11d48);
+    border-left: 2px solid var(--za-accent, #e11d48);
+    border-top-left-radius: var(--za-poem-corner-radius, 0);
     opacity: 0.8;
   }
 
@@ -598,13 +597,8 @@
       chat-empty-corner-breathe 4.3s ease-in-out infinite;
   }
 
-  .chat-empty-poem:disabled {
-    cursor: default;
-  }
-
   .chat-empty-poem:focus-visible,
   .chat-empty-source a:focus-visible {
-    outline: 2px solid var(--za-accent, #e11d48);
     outline-offset: 3px;
   }
 
@@ -783,11 +777,11 @@
       animation: none;
     }
     .chat-empty-content,
-    .chat-empty-source,
     .chat-empty-poem,
     .chat-empty-poem::before,
     .chat-empty-poem::after,
-    .chat-empty-poem-text {
+    .chat-empty-state:global([data-poem-transition='exit']) .chat-empty-poem-text,
+    .chat-empty-state:global([data-poem-transition='exit']) .chat-empty-source {
       transition: none;
     }
   }

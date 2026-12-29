@@ -43,12 +43,9 @@
     --za-connect-ok-ink: #fff;
 
     --za-poem-corner-radius: 4px;
-    --za-poem-inner-top: 0.08rem;
-    --za-poem-inner-left: 0.08rem;
     --za-poem-inner-size: 0.42rem;
     --za-poem-inner-stroke: 0;
     --za-poem-inner-fill: var(--za-accent);
-    --za-poem-inner-radius: 0;
   }
 
   @media (prefers-color-scheme: dark) {
@@ -72,7 +69,6 @@
       --za-user: #fff;
       --za-user-ink: #000;
       --za-code: #141414;
-      --za-code-ink: #fff;
       --za-success: #7dffa8;
       --za-warning: #ffd60a;
       --za-danger: #ff9e9e;

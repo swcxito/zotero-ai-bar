@@ -127,8 +127,7 @@
   }
 }
 
-#provider-block > [data-subscription][hidden],
-#codex-provider-card [hidden] {
+#provider-block > [data-subscription][hidden] {
   display: none !important;
 }
 
@@ -145,26 +144,6 @@
 
   .input-area-wrapper .input-area textarea {
     font-size: var(--zaibar-chat-font-size, 15px);
-  }
-
-  .message-container .chat-message h1 {
-    font-size: 1.6em;
-  }
-
-  .message-container .chat-message h2 {
-    font-size: 1.333333em;
-  }
-
-  .message-container .chat-message h3 {
-    font-size: 1.2em;
-  }
-
-  .message-container .chat-message h4 {
-    font-size: 1.066667em;
-  }
-
-  .message-container .chat-message table {
-    font-size: 0.933333em;
   }
 
   .chat-message-content {
@@ -189,7 +168,8 @@
   }
 
   .chat-message blockquote {
-    @apply my-3 rounded-r-skin-sm border-l-4 border-skin-accent bg-skin-soft py-1 pl-4 italic text-skin-muted;
+    @apply my-3 rounded-skin-sm border-l-4 border-skin-accent bg-skin-soft py-1 pl-4 italic text-skin-muted;
+    font-family: var(--za-quote-font, inherit);
   }
 
   .chat-message li {
@@ -215,36 +195,39 @@
     @apply text-skin-accent-soft-ink underline underline-offset-2;
   }
 
-  .chat-message h1 {
-    @apply text-2xl;
+  .chat-message :is(h1, h2, h3, h4, h5, h6) {
+    font-family: var(--za-title-font, var(--za-font, inherit));
+  }
+
+  .chat-message :is(h1, h2, h3, h4) {
     font-weight: 700;
+    line-height: 1.35;
     margin-top: 1rem;
     margin-bottom: 0.5rem;
+  }
+
+  .chat-message h1 {
+    font-size: 1.6em;
   }
 
   .chat-message h2 {
-    @apply text-xl;
-    font-weight: 700;
-    margin-top: 1rem;
-    margin-bottom: 0.5rem;
+    font-size: 1.333333em;
   }
 
   .chat-message h3 {
-    @apply text-lg;
-    font-weight: 700;
-    margin-top: 1rem;
-    margin-bottom: 0.5rem;
+    font-size: 1.2em;
   }
 
   .chat-message h4 {
-    @apply text-base;
-    font-weight: 700;
-    margin-top: 1rem;
-    margin-bottom: 0.5rem;
+    font-size: 1.066667em;
   }
 
   .chat-message table {
-    @apply my-6 block w-full min-w-0 max-w-full border-separate border-spacing-0 overflow-x-auto rounded-skin-sm border border-skin-line bg-skin-surface text-sm text-skin-base;
+    @apply my-6 w-full max-w-full border-separate border-spacing-0 overflow-hidden rounded-skin-sm bg-skin-surface text-skin-base;
+    display: table;
+    table-layout: fixed;
+    font-size: 0.933333em;
+    border: var(--za-border-width, 1px) solid var(--za-line, #e2e8f0);
   }
 
   .chat-message .katex-display {
@@ -260,20 +243,46 @@
     min-width: 100%;
   }
 
+  .chat-message :is(th, td) {
+    overflow-wrap: anywhere;
+    word-break: normal;
+  }
+
+  .chat-message :is(th, td):not(:last-child) {
+    border-right: 1px solid color-mix(in srgb, var(--za-line, #e2e8f0) 80%, var(--za-text, #1e293b) 20%);
+  }
+
   .chat-message th {
     @apply border-b border-skin-accent bg-skin-accent-soft px-4 py-3 text-left font-semibold text-skin-accent-soft-ink;
   }
 
   .chat-message td {
-    @apply border-b border-skin-line px-4 py-3 text-skin-base;
+    @apply border-b border-skin-line bg-transparent px-4 py-3 text-skin-base;
   }
 
+  .chat-message tbody tr:last-child td,
   .chat-message tr:last-child td {
     @apply border-b-0;
   }
 
   .chat-message tr:nth-child(even) {
     @apply bg-skin-soft;
+  }
+
+  .chat-message thead tr:first-child th:first-child {
+    border-top-left-radius: var(--za-small-radius, 10px);
+  }
+
+  .chat-message thead tr:first-child th:last-child {
+    border-top-right-radius: var(--za-small-radius, 10px);
+  }
+
+  .chat-message tbody tr:last-child td:first-child {
+    border-bottom-left-radius: var(--za-small-radius, 10px);
+  }
+
+  .chat-message tbody tr:last-child td:last-child {
+    border-bottom-right-radius: var(--za-small-radius, 10px);
   }
 
   /* Code & Pre */
@@ -289,6 +298,7 @@
 
   .chat-message .chat-code-block {
     @apply mx-2 my-4 min-w-0 max-w-full overflow-hidden rounded-skin-sm bg-skin-code text-skin-code-ink shadow-skin-card;
+    clip-path: var(--za-card-clip-path, none);
   }
 
   .chat-message .chat-code-header {
@@ -308,14 +318,16 @@
   }
 
   .chat-message .chat-code-copy {
-    @apply inline-flex flex-shrink-0 items-center justify-center rounded-skin-sm border-0 bg-transparent p-1.5 text-skin-muted transition-colors hover:bg-skin-surface hover:text-skin-accent-soft-ink;
+    @apply inline-flex flex-shrink-0 items-center justify-center rounded-skin-sm border-0 bg-transparent p-1.5 text-skin-muted transition-colors;
     cursor: pointer;
     user-select: none;
     -moz-user-select: none;
   }
 
-  .chat-message .chat-code-copy.is-copied {
-    @apply text-skin-accent-soft-ink;
+  .chat-message .chat-code-copy:is(:hover, :focus-visible, .is-copied) {
+    background: var(--za-soft, #f1f5f9);
+    color: var(--za-accent-soft-ink, #9f1239);
+    outline-color: var(--za-accent, #e11d48);
   }
 
   .chat-message .chat-code-copy > span {
@@ -341,6 +353,7 @@
     border-color: var(--za-cite-border, var(--za-accent, #e11d48));
     background: var(--za-cite-bg, var(--za-accent-soft, #ffe4e6));
     color: var(--za-cite-ink, var(--za-accent-soft-ink, #9f1239));
+    clip-path: var(--za-cite-clip-path, none);
     cursor: pointer;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -360,6 +373,7 @@
     border-color: var(--za-cite-border, var(--za-accent, #e11d48));
     background: var(--za-accent-soft, #ffe4e6);
     color: var(--za-accent-soft-ink, #9f1239);
+    clip-path: none;
     white-space: normal;
     word-break: break-word;
     overflow: visible;

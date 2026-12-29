@@ -44,13 +44,13 @@
 
     <hbox align="center" style="margin: 15px 10px; gap: 10px">
       <vbox flex="1">
-        <div class="range-header" style="display: flex; justify-content: space-between; align-items: center; margin-right: 12px">
+        <html:div style="display: flex; justify-content: space-between; align-items: center; margin-right: 12px">
           <html:label style="display: flex; align-items: center; gap: 6px; cursor: pointer">
             <html:input type="checkbox" id="__addonRef__-temperature-enabled" preference="llm.temperatureEnabled" />
             <html:span data-l10n-id="pref-temperature" />
           </html:label>
           <html:span id="__addonRef__-temperature-value">0-2</html:span>
-        </div>
+        </html:div>
         <html:input type="range" min="0" max="200" step="5" preference="llm.temperature100" id="__addonRef__-temperature-input" />
       </vbox>
       <vbox flex="1">
@@ -164,7 +164,7 @@
     <label>
       <html:h2 data-l10n-id="pref-prompt" />
     </label>
-    <hbox gap="10px" style="align-items: center; padding: 5px 0">
+    <hbox style="align-items: center; gap: 10px; padding: 5px 0">
       <checkbox
         id="__addonRef__-extend-selection-context"
         preference="extend-selection-context"
@@ -173,15 +173,7 @@
       />
       <label style="flex: 1">
         <label data-l10n-id="pref-extend-selection-size" />
-        <html:input
-          unit="123"
-          type="number"
-          min="1"
-          max="300"
-          step="1"
-          preference="extend-selection-size"
-          id="__addonRef__-extend-selection-size-input"
-        />
+        <html:input type="number" min="1" max="300" step="1" preference="extend-selection-size" id="__addonRef__-extend-selection-size-input" />
         <label data-l10n-id="pref-extend-selection-unit" />
       </label>
     </hbox>

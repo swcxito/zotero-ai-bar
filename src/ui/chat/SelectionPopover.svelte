@@ -60,7 +60,6 @@
     gap: 2px;
     padding: 4px;
     border: var(--za-border-width, 1px) solid var(--za-control-line, rgba(148, 163, 184, 0.35));
-    border-radius: var(--za-small-radius, 9999px);
     backdrop-filter: blur(12px);
   }
 
@@ -89,16 +88,11 @@
   }
 
   .chat-selection-copy-button:focus-visible {
-    outline: 2px solid var(--za-accent, #e11d48);
     outline-offset: 1px;
   }
 
   .chat-selection-copy-button[data-copied='true'] {
     background: var(--za-accent-soft, rgba(244, 63, 94, 0.14));
     color: var(--za-accent-soft-ink, #be123c);
-  }
-
-  .chat-selection-copy-button:disabled {
-    cursor: default;
   }
 </style>

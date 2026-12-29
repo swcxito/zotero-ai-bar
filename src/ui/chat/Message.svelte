@@ -506,9 +506,9 @@
   {/if}
 {/snippet}
 
-<ChatBlock target={root} bind:element classes={'flex min-w-0 flex-col duration-300 ' + layout} role={user ? 'user' : 'assistant'} {preview}>
+<ChatBlock target={root} bind:element classes={'flex min-w-0 flex-col ' + layout} role={user ? 'user' : 'assistant'} {preview}>
   {#if reference}
-    <div class="chat-reference-card w-full px-2.5 text-left text-xs text-skin-muted">
+    <div class="chat-reference-card w-full px-2.5 text-left text-skin-muted">
       <div class="flex items-start gap-1.5">
         <span class="mt-1 shrink-0 select-none opacity-70"><Icon name="Quote" /></span>
         <div class="min-w-0 flex-1">
@@ -524,7 +524,7 @@
           </div>
           <button
             type="button"
-            class="chat-reference-toggle mt-1 select-none text-xs font-medium text-skin-faint hover:text-skin-accent-soft-ink"
+            class="chat-reference-toggle mt-1 select-none font-medium text-skin-faint hover:text-skin-accent-soft-ink"
             style:display={clipped ? '' : 'none'}
             aria-expanded={expanded}
             onclick={() => flushSync(() => (expanded = !expanded))}
@@ -546,14 +546,14 @@
   {#if !user || text || images === undefined}
     {#if user}
       <div
-        class="chat-message w-full min-w-0 break-words rounded-skin rounded-tr-none bg-skin-user px-5 py-3.5 text-justify text-sm leading-relaxed text-skin-user-ink shadow-skin-card transition-all duration-300"
+        class="chat-message w-full min-w-0 break-words rounded-skin bg-skin-user px-5 py-3.5 text-justify leading-relaxed text-skin-user-ink shadow-skin-card transition-all duration-300"
       >
         {text}
       </div>
     {:else}
       <div
         bind:this={messageEl}
-        class="chat-message w-full min-w-0 break-words py-1 pr-4 text-justify text-[15px] leading-relaxed text-skin-base transition-all duration-300"
+        class="chat-message w-full min-w-0 break-words py-1 pr-4 text-justify leading-relaxed text-skin-base transition-all duration-300"
       >
         {#if source}
           <div class="chat-source-label mb-1 select-none text-xs font-semibold tracking-wider text-skin-faint">
@@ -597,7 +597,7 @@
     {/if}
     <div
       class={[
-        'chat-actions mt-4 flex items-center gap-1.5 text-justify',
+        'chat-actions mt-4 flex items-center gap-1.5',
         user ? 'justify-end' : 'justify-start opacity-60 transition-opacity duration-300 hover:opacity-100',
         !user && !complete && 'hidden',
       ]}

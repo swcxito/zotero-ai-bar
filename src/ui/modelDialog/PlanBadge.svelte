@@ -1,15 +1,16 @@
 <script lang="ts">
   import type { Subscription, DialogProps } from './contract';
   let { provider, plan, t }: { provider: Subscription['key']; plan: string; t: DialogProps['t'] } = $props();
+  const accentTier = 'border-skin-accent bg-skin-accent-soft text-skin-accent-soft-ink';
   const tiers = {
     free: 'border-skin-control bg-skin-soft text-skin-muted',
-    go: 'border-skin-accent bg-skin-accent-soft text-skin-accent-soft-ink',
-    plus: 'border-skin-accent bg-skin-accent-soft text-skin-accent-soft-ink',
-    pro: 'border-skin-accent bg-skin-accent-soft text-skin-accent-soft-ink',
-    team: 'border-skin-accent bg-skin-accent-soft text-skin-accent-soft-ink',
-    business: 'border-skin-accent bg-skin-accent-soft text-skin-accent-soft-ink',
+    go: accentTier,
+    plus: accentTier,
+    pro: accentTier,
+    team: accentTier,
+    business: accentTier,
     enterprise: 'border-skin-accent bg-skin-accent text-skin-accent-ink',
-    edu: 'border-skin-accent bg-skin-accent-soft text-skin-accent-soft-ink',
+    edu: accentTier,
   };
   const key = $derived(plan.toLowerCase());
   const tier = $derived.by(() => {

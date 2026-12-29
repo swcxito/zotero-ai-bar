@@ -6,7 +6,6 @@
     --za-radius: 14px;
     --za-small-radius: 8px;
     --za-user-radius: 16px 16px 4px 16px;
-    --za-border-width: 1px;
     --za-shadow: 0 16px 40px #5a3c1424;
     --za-card-shadow: 0 5px 16px #7a4a1414;
 
@@ -46,8 +45,6 @@
     --za-connect-ok-ink: #22562c;
 
     --za-poem-corner-radius: 8px;
-    --za-poem-inner-top: 0.08rem;
-    --za-poem-inner-left: 0.08rem;
     --za-poem-inner-size: 0.42rem;
     --za-poem-inner-stroke: 0;
     --za-poem-inner-fill: var(--za-accent);

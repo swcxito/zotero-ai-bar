@@ -185,7 +185,6 @@
   }
   .zaibar-workspace-tab[data-active='true'] {
     color: var(--za-accent-soft-ink, currentColor);
-    background: var(--za-soft, rgba(127, 127, 127, 0.16));
   }
   .zaibar-workspace-tab-icon,
   .zaibar-window-tab-icon {
@@ -221,9 +220,6 @@
     background-color: transparent;
     color: var(--za-muted, currentColor);
     cursor: pointer;
-    -moz-context-properties: fill, stroke;
-    fill: currentColor;
-    stroke: currentColor;
   }
   .zaibar-sidepane-btn:hover:not(:disabled) {
     background-color: var(--za-soft, rgba(127, 127, 127, 0.14));
@@ -256,7 +252,6 @@
     opacity: 0.85;
   }
   .zaibar-window-tab[data-active='true'] {
-    background: var(--za-soft, rgba(127, 127, 127, 0.18));
     color: var(--za-accent-soft-ink, inherit);
     opacity: 1;
   }

@@ -65,9 +65,7 @@
     style:display={(previous ? current.hasPrevious : current.hasNext) ? 'flex' : 'none'}
     onclick={previous ? navigation.previous : navigation.next}
   >
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-      ><path d={previous ? 'm15 18-6-6 6-6' : 'm9 18 6-6-6-6'} /></svg
-    >
+    <svg viewBox="0 0 24 24"><path d={previous ? 'm15 18-6-6 6-6' : 'm9 18 6-6-6-6'} /></svg>
   </button>
 {/snippet}
 {#if overlay}
@@ -216,7 +214,6 @@
   .overlay-image {
     max-width: 85vw;
     max-height: 90vh;
-    object-fit: contain;
     box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
     border-radius: var(--za-small-radius, 6px);
     cursor: default;

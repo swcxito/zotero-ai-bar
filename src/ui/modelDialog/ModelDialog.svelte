@@ -97,7 +97,7 @@
       <button
         id="toggle-provider-cards"
         type="button"
-        class="relative z-10 rounded-full border border-skin-line bg-skin-soft px-4 py-2.5 text-sm font-semibold text-skin-base shadow-sm transition-all hover:bg-skin-accent-soft hover:text-skin-accent-soft-ink active:scale-95 disabled:opacity-50"
+        class="relative z-10 rounded-full border border-skin-line bg-skin-soft px-4 py-2.5 text-sm font-semibold text-skin-base transition-all hover:bg-skin-accent-soft hover:text-skin-accent-soft-ink active:scale-95 disabled:opacity-50"
         title={toggleLabel}
         disabled={!visible.length}
         onclick={toggle}>{toggleLabel}</button
@@ -108,7 +108,7 @@
         type="button"
         disabled={pending}
         onclick={showProviders}
-        class="relative z-10 flex items-center gap-2 rounded-full bg-skin-accent px-5 py-2.5 text-sm font-semibold text-skin-accent-ink shadow-skin-card transition-all hover:bg-skin-accent-hover active:scale-95"
+        class="relative z-10 flex items-center gap-2 rounded-full bg-skin-accent px-5 py-2.5 text-sm font-semibold text-skin-accent-ink transition-all hover:bg-skin-accent-hover active:scale-95"
       >
         <span class="inline-flex"><Icon name="Add" /></span>
         <span>{t('model-dialog-add-provider')}</span>
