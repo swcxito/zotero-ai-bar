@@ -2,7 +2,8 @@ import type { ModelMessage } from 'ai';
 import { createCheckpointMessage, isCheckpointMessage, type ContextCheckpoint } from './contextCompaction';
 import { sanitizeCodexBinding, type CodexBinding } from './codex/policy';
 import type { TokenCounts } from './chatManager';
-import { formatReference, type ChatReference } from './chatReferences';
+import { buildUserContent, type ReferenceContext, type ResolvedReference } from './chatReferences';
+import { sanitizePersistedContextMessages } from './turnHistory';
 import { sanitizeReferenceLocation, type ReferenceLocation } from './referenceLocation';
 import { persistedTokenCounts } from '../utils/tokenUsage';
 
@@ -13,18 +14,16 @@ export interface PersistedTurn {
   createdAt: number;
   userText?: string;
   referenceText?: string;
-  references?: ChatReference[];
+  // Rebuilding a merged transcript may not have access to the original SDK messages.
+  /** Null marks a repeated live selection already present in the previous round. */
+  referenceContext?: ReferenceContext | null;
+  references?: ResolvedReference[];
   /** Where the quoted text sits in its PDF. Missing in chats saved before it was recorded. */
   referenceLocation?: ReferenceLocation;
   assistantMarkdown: string;
   sourceLabel?: string;
   /** Token counts of the reply, so its usage badge is drawn again when the chat is reopened. */
   usage?: TokenCounts;
-}
-
-export interface PersistedTextMessage {
-  role: 'user' | 'assistant';
-  content: string;
 }
 
 export interface PersistedConversation {
@@ -238,8 +237,10 @@ export function rebindPortableHistoryFile(file: PersistedChatHistoryFile, zotero
   return changed;
 }
 
-function isTextMessage(value: any): value is PersistedTextMessage {
-  return !!value && (value.role === 'user' || value.role === 'assistant') && typeof value.content === 'string' && value.content.trim().length > 0;
+function sanitizeReferenceContext(value?: ReferenceContext): ReferenceContext | undefined {
+  const before = typeof value?.before === 'string' ? value.before : undefined;
+  const after = typeof value?.after === 'string' ? value.after : undefined;
+  return before || after ? { before, after } : undefined;
 }
 
 function isModelMessage(value: any): value is ModelMessage {
@@ -283,7 +284,8 @@ function sanitizeConversation(value: any): PersistedConversation | undefined {
   const updatedAt = typeof value.updatedAt === 'number' && Number.isFinite(value.updatedAt) ? Math.max(value.updatedAt, lastMessageAt) : undefined;
   const favorite = value.favorite === true;
   const turns = Array.isArray(value.turns)
-    ? value.turns.filter(isTurn).map(({ usage, referenceLocation, references, ...turn }: PersistedTurn) => {
+    ? value.turns.filter(isTurn).map(({ usage, referenceLocation, referenceContext, references, ...turn }: PersistedTurn) => {
+        const context = referenceContext === null ? null : sanitizeReferenceContext(referenceContext);
         const counts = persistedTokenCounts(usage);
         const location = sanitizeReferenceLocation(referenceLocation);
         const passages = Array.isArray(references)
@@ -293,11 +295,13 @@ function sanitizeConversation(value: any): PersistedConversation | undefined {
                 text: entry.text,
                 comment: typeof entry.comment === 'string' ? entry.comment.trim() || undefined : undefined,
                 location: sanitizeReferenceLocation(entry.location),
+                context: sanitizeReferenceContext(entry.context),
               }))
           : [];
         return {
           ...turn,
           ...(passages.length && { references: passages }),
+          ...(context !== undefined && { referenceContext: context }),
           ...(location && { referenceLocation: location }),
           ...(counts && { usage: counts }),
         };
@@ -334,10 +338,6 @@ export function getConversationUpdatedAt(conversation: Pick<PersistedConversatio
     : conversation.lastMessageAt;
 }
 
-export function selectionTag(text: string): string {
-  return `<selection>\n${text}\n</selection>`;
-}
-
 export function turnsToContextMessages(turns: PersistedTurn[], checkpoint?: ContextCheckpoint): ModelMessage[] {
   let startIndex = 0;
   if (checkpoint?.coveredThroughTurnId) {
@@ -353,15 +353,16 @@ export function turnsToContextMessages(turns: PersistedTurn[], checkpoint?: Cont
   }
   const messages: ModelMessage[] = [];
   for (const turn of turns.slice(startIndex)) {
-    const prompt = turn.userText?.trim();
+    const prompt = turn.userText?.trim() ?? '';
     const reference = turn.referenceText?.trim();
-    const userContent = turn.references?.length
-      ? turn.references.map((entry) => formatReference(entry)).join('') + (turn.userText || '')
-      : prompt && reference && !prompt.includes(reference)
-        ? `${selectionTag(reference)}\n\n${prompt}`
-        : prompt || reference;
-    if (userContent) {
-      messages.push({ role: 'user', content: userContent });
+    // Some legacy turns already embedded their selection in the displayed prompt.
+    const references = turn.references?.length
+      ? turn.references
+      : reference && turn.referenceContext !== null && (turn.referenceContext || !prompt.includes(`<selection>\n${reference}\n</selection>`))
+        ? [{ text: reference, context: turn.referenceContext }]
+        : [];
+    if (references.length || prompt) {
+      messages.push({ role: 'user', content: buildUserContent({ references, prompt }) });
     }
     if (turn.assistantMarkdown.trim()) {
       messages.push({ role: 'assistant', content: turn.assistantMarkdown });
@@ -557,20 +558,8 @@ export function mergeHistoryFiles(localRaw: PersistedChatHistoryFile, remoteRaw:
   return { merged, imported, updated, deleted, unchanged };
 }
 
-function contentToText(content: any): string {
-  if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return '';
-  return content
-    .filter((part) => part && part.type === 'text' && typeof part.text === 'string')
-    .map((part) => part.text)
-    .join('\n');
-}
-
-export function normalizeTextContext(messages: ModelMessage[], maxRounds: number): PersistedTextMessage[] {
-  const textMessages = messages
-    .filter((message) => (message.role === 'user' || message.role === 'assistant') && !isCheckpointMessage(message))
-    .map((message) => ({ role: message.role as 'user' | 'assistant', content: contentToText((message as any).content) }))
-    .filter(isTextMessage);
+export function normalizeTextContext(messages: ModelMessage[], maxRounds: number): ModelMessage[] {
+  const textMessages = sanitizePersistedContextMessages(messages).filter((message) => !isCheckpointMessage(message));
   const starts: number[] = [];
   for (let index = 0; index < textMessages.length; index++) {
     if (textMessages[index].role === 'user') starts.push(index);

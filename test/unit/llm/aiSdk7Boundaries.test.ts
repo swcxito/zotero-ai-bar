@@ -3,6 +3,7 @@ import { assert } from 'chai';
 import { simulateReadableStream, streamText, type ModelMessage } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { capturePageOutputToModelOutput } from '../../../src/modules/agentTools';
+import { buildUserContent } from '../../../src/modules/chatReferences';
 import { ChatManager } from '../../../src/modules/chatManager';
 import { chatStreamStore } from '../../../src/modules/chatStreamStore';
 import { classifyLLMError, compactRequestMessages, consumeTranslationStream, createProvider } from '../../../src/modules/llm';
@@ -66,7 +67,9 @@ describe('SDK 7 migration boundaries', function () {
         parts.filter((part) => part.type === 'file'),
         1
       );
-      assert.include(parts[1].text, 'explicit');
+      assert.include(parts[0].text, 'explicit');
+      assert.include(parts[1], { type: 'file', data: image });
+      assert.deepEqual(parts[2], { type: 'text', text: 'unrelated' });
     } finally {
       scope.addon.data = original;
       chatStreamStore.deleteSession(id);
@@ -116,6 +119,8 @@ describe('SDK 7 migration boundaries', function () {
         { role: 'user' as const, content: 'Q' + i },
         { role: 'assistant' as const, content: 'A' + i },
       ]).flat();
+      const recent = buildUserContent({ references: [{ text: 'Recent', comment: 'Keep with quote', context: { before: 'Left' } }], prompt: 'Why?' });
+      history[history.length - 2] = { role: 'user', content: recent };
       session.conversationHistory = history;
       const previous = { summary: 'old', createdAt: 1, recentTail: [] };
       session.contextCheckpoint = previous;
@@ -145,8 +150,11 @@ describe('SDK 7 migration boundaries', function () {
         contextLimit: 64000,
         messages: [...history, { role: 'user', content: 'next' }],
       }).catch((e) => e);
-      if (scenario === 'recover') assert.equal(result.preparedCheckpoint.checkpoint.summary, 'complete');
-      else assert.instanceOf(result, Error);
+      if (scenario === 'recover') {
+        assert.equal(result.preparedCheckpoint.checkpoint.summary, 'complete');
+        assert.deepEqual(result.preparedCheckpoint.checkpoint.recentTail.at(-2).content, recent);
+        assert.deepEqual(result.messages.at(-3).content, recent);
+      } else assert.instanceOf(result, Error);
       assert.equal(attempts, 2);
       assert.strictEqual(session.contextCheckpoint, previous);
       assert.strictEqual(session.conversationHistory, history);
@@ -187,7 +195,13 @@ describe('SDK 7 migration boundaries', function () {
         output: capturePageOutputToModelOutput({ ...input, dataUrl: image }),
       }));
       const messages: ModelMessage[] = [
-        { role: 'user', content: 'inspect' },
+        {
+          role: 'user',
+          content: buildUserContent({
+            references: [{ text: 'First', context: { after: 'Right' }, comment: 'Check' }, { text: 'Second' }],
+            prompt: 'inspect',
+          }),
+        },
         { role: 'assistant', content: calls },
         ...results.map((result) => ({ role: 'tool' as const, content: [result] })),
       ];
@@ -197,6 +211,12 @@ describe('SDK 7 migration boundaries', function () {
         /* capture only */
       }
       assert.equal(JSON.stringify(messages), before);
+      const user = (body.input ?? body.messages).find((m: any) => m.role === 'user');
+      assert.lengthOf(user.content, 3);
+      assert.include(user.content[0].text, '<context_after>Right</context_after>');
+      assert.include(user.content[0].text, '<comment>Check</comment>');
+      assert.include(user.content[1].text, '<selection>Second</selection>');
+      assert.equal(user.content[2].text, 'inspect');
       if (npm === '@ai-sdk/openai') {
         const replies = body.input.filter((entry: any) => entry.type === 'function_call_output');
         assert.deepEqual(

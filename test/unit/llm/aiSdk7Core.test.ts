@@ -16,6 +16,7 @@ import { MockLanguageModelV4 } from 'ai/test';
 import { z } from 'zod';
 import { executeApiTurn } from '../../../src/modules/llm/execution';
 import { chatStreamStore } from '../../../src/modules/chatStreamStore';
+import { buildUserContent } from '../../../src/modules/chatReferences';
 import { ChatManager } from '../../../src/modules/chatManager';
 import {
   buildPromptTransportOptions,
@@ -1169,7 +1170,13 @@ describe('AI SDK 7 core migration and business logic', function () {
         modelSelection: { providerId: 'openai', modelId: 'gpt-5' },
         messages: [
           { role: 'system', content: 'You are a dedicated translation engine.' },
-          { role: 'user', content: 'Translate ephemeral to zh-CN' },
+          {
+            role: 'user',
+            content: buildUserContent({
+              references: [{ text: 'ephemeral', context: { before: 'An ', after: ' event' } }],
+              prompt: 'Translate ephemeral to zh-CN',
+            }),
+          },
         ],
         session,
         request: { selectedText: 'ephemeral', targetLanguage: 'zh-CN' },
@@ -1179,6 +1186,15 @@ describe('AI SDK 7 core migration and business logic', function () {
 
       assert.lengthOf(model.doStreamCalls, 1, 'must not call model twice for reasoning + partialOutputStream');
       assert.equal(model.doStreamCalls[0].responseFormat?.type, 'json');
+      const request = model.doStreamCalls[0].prompt.at(-1)!;
+      if (request.role !== 'user') return assert.fail('expected translation input');
+      assert.deepEqual(
+        request.content.map((part) => (part.type === 'text' ? part.text : part.type)),
+        [
+          '<reference id="1">\n<context_before>An </context_before>\n<selection>ephemeral</selection>\n<context_after> event</context_after>\n</reference>\n\n',
+          'Translate ephemeral to zh-CN',
+        ]
+      );
       assert.equal(final.textType, 'word');
       assert.equal(final.originalText, 'ephemeral');
       assert.equal(final.targetLanguage, 'zh-CN');
@@ -1661,6 +1677,7 @@ describe('AI SDK 7 core migration and business logic', function () {
       { id: 't1', createdAt: 100, userText: 'First', assistantMarkdown: 'First answer' },
       { id: 't2', createdAt: 200, referenceText: 'Selected text', assistantMarkdown: 'Second answer' },
     ];
+    const selection = { type: 'text', text: '<reference id="1">\n<selection>Selected text</selection>\n</reference>\n\n' };
     function restore(version: number, overrides: object) {
       const file = sanitizeHistoryFile({
         version,
@@ -1698,11 +1715,11 @@ describe('AI SDK 7 core migration and business logic', function () {
     it('recovers v1 turns without context and respects later source changes', function () {
       assert.deepEqual(
         restore(1, {}).map((m) => m.content),
-        ['First', 'First answer', 'Selected text', 'Second answer']
+        ['First', 'First answer', [selection], 'Second answer']
       );
       assert.deepEqual(
         restore(1, { turns: [turns[0], { ...turns[1], sourceLabel: 'New document' }] }).map((m) => m.content),
-        ['Selected text', 'Second answer']
+        [[selection], 'Second answer']
       );
     });
 
@@ -1729,9 +1746,15 @@ describe('AI SDK 7 core migration and business logic', function () {
         prompt.map((m) => m.role),
         ['user', 'assistant', 'user', 'assistant', 'user']
       );
+      const selected = prompt[2];
+      if (selected.role !== 'user') return assert.fail('expected a user turn');
+      assert.deepEqual(
+        selected.content.map((part) => (part.type === 'text' ? part.text : part.type)),
+        [selection.text, 'Explain this']
+      );
       assert.deepEqual(
         prompt.map((m) => (typeof m.content === 'string' ? m.content : m.content.map((p) => (p.type === 'text' ? p.text : '')).join(''))),
-        ['First', 'First answer', '<selection>\nSelected text\n</selection>\n\nExplain this', 'Second answer', 'Follow-up']
+        ['First', 'First answer', selection.text + 'Explain this', 'Second answer', 'Follow-up']
       );
     });
 
@@ -1741,7 +1764,7 @@ describe('AI SDK 7 core migration and business logic', function () {
       assert.equal(extractCheckpointSummary(messages[0]), 'Older summary');
       assert.deepEqual(
         messages.slice(1).map((m) => m.content),
-        ['Selected text', 'Second answer']
+        [[selection], 'Second answer']
       );
       assert.lengthOf(restore(2, { checkpoint: { ...checkpoint, coveredThroughTurnId: 'pruned' } }), 1);
       assert.deepEqual(restore(2, { checkpoint: { ...checkpoint, recentTail: messages } }), messages);

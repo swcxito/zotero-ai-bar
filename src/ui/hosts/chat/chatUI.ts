@@ -149,7 +149,7 @@ export async function renderPersistedTranscript(session: Session, container: HTM
         message: {
           text: turn.userText,
           locate: commands.locateReference?.(turn.referenceLocation),
-          references: turn.references?.map((r) => ({ ...r, locate: commands.locateReference?.(r.location) })),
+          references: turn.references?.map(({ text, comment, location }) => ({ text, comment, locate: commands.locateReference?.(location) })),
           images: [],
           reference: turn.referenceText?.trim() ? turn.referenceText : undefined,
         },

@@ -59,10 +59,44 @@ describe('chatHistoryStore', function () {
     const turns = file.conversations[0].turns;
     assert.deepEqual(turns[0].references?.[0].location, location);
     assert.lengthOf(turns[0].references!, 2);
-    assert.equal(
-      turnsToContextMessages(turns)[0].content,
-      '<selection>\nOne\n</selection>\nUser comment:\nWhy?\n\n<selection>\nTwo\n</selection>\n\nQuestion 0'
-    );
+    assert.deepEqual(turnsToContextMessages(turns)[0].content, [
+      { type: 'text', text: '<reference id="1">\n<selection>One</selection>\n<comment>Why?</comment>\n</reference>\n\n' },
+      { type: 'text', text: '<reference id="2">\n<selection>Two</selection>\n</reference>\n\n' },
+      { type: 'text', text: 'Question 0' },
+    ]);
+  });
+
+  it('merges concurrent passages without losing context or repeating a suppressed live quote', function () {
+    const local = conversation(1);
+    const remote = conversation(1);
+    local.turns[0].references = [{ text: 'Value', comment: 'Which unit?', context: { before: 'Left', after: 'Right' } }];
+    remote.turns = [
+      {
+        id: 'live',
+        createdAt: 1,
+        referenceText: 'Value',
+        referenceContext: { before: 'Different' },
+        userText: 'Explain Value',
+        assistantMarkdown: 'a',
+      },
+      { id: 'again', createdAt: 2, referenceText: 'Value', referenceContext: null, userText: 'More', assistantMarkdown: 'b' },
+    ];
+    const file = (c: PersistedConversation): PersistedChatHistoryFile => ({ version: 2, activeByScope: {}, conversations: [c] });
+    const merged = mergeHistoryFiles(file(local), file(remote)).merged.conversations[0];
+    const users = merged.contextMessages.filter((m) => m.role === 'user').map((m) => m.content);
+    assert.lengthOf(users, 3);
+    assert.deepEqual(users[0], [
+      {
+        type: 'text',
+        text: '<reference id="1">\n<context_before>Left</context_before>\n<selection>Value</selection>\n<context_after>Right</context_after>\n<comment>Which unit?</comment>\n</reference>\n\n',
+      },
+      { type: 'text', text: 'Question 0' },
+    ]);
+    assert.deepEqual(users[1], [
+      { type: 'text', text: '<reference id="1">\n<context_before>Different</context_before>\n<selection>Value</selection>\n</reference>\n\n' },
+      { type: 'text', text: 'Explain Value' },
+    ]);
+    assert.equal(users[2], 'More');
   });
 
   it('keeps favorites outside the regular conversation limit', function () {

@@ -5,6 +5,7 @@ import type {
   SessionTranscriptEntry,
   SessionTranscriptState,
 } from '../types/chatUIMessage';
+import { displayReferences } from './chatReferences';
 import type { PersistedTurn } from './chatHistoryStore';
 
 type UserEntryInput = Omit<Extract<SessionTranscriptEntry, { kind: 'user' }>, 'kind' | 'id' | 'createdAt'> & { id?: string };
@@ -79,7 +80,7 @@ function savedEntries(sessionId: string, turns: readonly PersistedTurn[]): Sessi
         kind: 'user',
         id: `saved-user:${turn.id || index}`,
         text: turn.userText,
-        references: turn.references,
+        references: turn.references && displayReferences(turn.references),
         referenceLocation: turn.referenceLocation,
         reference: turn.referenceText?.trim() ? turn.referenceText : undefined,
         createdAt: turn.createdAt,

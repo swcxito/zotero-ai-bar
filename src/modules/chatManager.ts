@@ -16,8 +16,15 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
-import { imageMessageParts, type ChatImage } from '../utils/chatImages';
-import { displayReferences, formatReference, type ChatReference, type DraftReference } from './chatReferences';
+import type { ChatImage } from '../utils/chatImages';
+import {
+  buildUserContent,
+  displayReferences,
+  resolveReference,
+  type ChatReference,
+  type DraftReference,
+  type ResolvedReference,
+} from './chatReferences';
 import { getCurrentSelectionSnapshot } from '../ui/hosts/chat/selectionHint';
 import type { ReferenceLocation } from './referenceLocation';
 import { sessionMessageContainer } from '../utils/chatSessionDOM';
@@ -150,6 +157,7 @@ export class Session {
     abortController?: InstanceType<typeof AbortController>;
     shouldCopyResponse?: boolean;
     userMessage?: UserModelMessage;
+    resolvedReferences?: ResolvedReference[];
     systemMessage?: SystemModelMessage;
     isNewSource?: boolean;
     // --- agent ---
@@ -177,6 +185,7 @@ export class Session {
    */
   lastTurnSnapshot?: {
     userMessage: UserModelMessage;
+    resolvedReferences?: ResolvedReference[];
     systemMessage: SystemModelMessage;
     thinkingEffort?: Session['thinkingEffort'];
     translationRequest?: TranslationRequestMeta;
@@ -277,10 +286,10 @@ type ChatRequestParams = (
       /**
        * Internal retry path: re-stream with pre-built messages instead of
        * re-resolving selection/context. Faithfully replays the original
-       * turn's user message (avoids re-running the stateful selectionBlock
+       * turn's user message (avoids re-running the stateful selection
        * logic). Mutually exclusive with `userPrompt`.
        */
-      messagesOverride: { userMessage: UserModelMessage; systemMessage: SystemModelMessage };
+      messagesOverride: { userMessage: UserModelMessage; systemMessage: SystemModelMessage; resolvedReferences?: ResolvedReference[] };
       userPrompt?: undefined;
     }
 ) & {
@@ -643,12 +652,20 @@ export class ChatManager {
     if (!scope) return;
     this.ensureSessionConversation(session);
     const now = Date.now();
+    const { displayReferences, resolvedReferences } = session.pending;
+    const referenceContext =
+      displayReferences || !session.pending.displayReferenceText || !resolvedReferences
+        ? undefined
+        : resolvedReferences.length
+          ? resolvedReferences[0].context
+          : null;
     const turn: PersistedTurn = {
       id: this.createConversationId(),
       createdAt: now,
       userText: session.pending.displayUserText?.trim() || undefined,
       referenceText: session.pending.displayReferenceText?.trim() ? session.pending.displayReferenceText : undefined,
-      ...(session.pending.displayReferences && { references: session.pending.displayReferences }),
+      ...(displayReferences && { references: resolvedReferences ?? displayReferences }),
+      ...(referenceContext !== undefined && { referenceContext }),
       ...(session.pending.displayReferenceLocation && { referenceLocation: session.pending.displayReferenceLocation }),
       assistantMarkdown,
       sourceLabel: session.pending.displaySourceLabel,
@@ -931,7 +948,7 @@ export class ChatManager {
       sessionKind: session.kind,
       sourceTabId: session.sourceTabId,
       itemId: session.itemId,
-      messagesOverride: { userMessage: snap.userMessage, systemMessage: snap.systemMessage },
+      messagesOverride: { userMessage: snap.userMessage, systemMessage: snap.systemMessage, resolvedReferences: snap.resolvedReferences },
       thinkingEffort: snap.thinkingEffort,
       translationRequest: snap.translationRequest,
       displayUserText: snap.displayUserText,
@@ -1132,7 +1149,10 @@ export class ChatManager {
     // not read the mutable global selection after the button was clicked.
     const selectionSourceTabId = (addon.data.selection.currentReader as any)?.tabID as string | undefined;
     const canUseCurrentSelection = params.sessionKind !== 'global-agent' && !!params.sourceTabId && selectionSourceTabId === params.sourceTabId;
-    const currentSelection = params.selectionSnapshot === undefined && canUseCurrentSelection ? getCurrentSelectionSnapshot(params.sourceTabId) : {};
+    const currentSelection =
+      !params.messagesOverride && !params.references?.length && params.selectionSnapshot === undefined && canUseCurrentSelection
+        ? getCurrentSelectionSnapshot(params.sourceTabId)
+        : {};
     const selectedText =
       params.translationRequest?.selectedText ?? (params.selectionSnapshot !== undefined ? params.selectionSnapshot.text : currentSelection.text);
     const referenceLocation = params.translationRequest
@@ -1218,16 +1238,16 @@ export class ChatManager {
     session.pending.historyCommitted = false;
     session.pending.turnRecorded = false;
     const messagesPromise: Promise<ModelMessage[]> = (async () => {
-      // Retry path: replay the snapshotted messages verbatim. Skip context
-      // resolution / selectionBlock / lastSentSelectionText so the retried
-      // turn is a faithful replay of the original user message.
+      // Replay the snapshot verbatim, without consulting the reader or resolving context again.
       if (params.messagesOverride) {
         const userMsg = params.messagesOverride.userMessage;
         const systemMsg = params.messagesOverride.systemMessage;
         session.pending.userMessage = userMsg;
+        session.pending.resolvedReferences = params.messagesOverride.resolvedReferences;
         session.pending.systemMessage = systemMsg;
         session.lastTurnSnapshot = {
           userMessage: userMsg,
+          resolvedReferences: params.messagesOverride.resolvedReferences,
           systemMessage: systemMsg,
           thinkingEffort: params.thinkingEffort,
           translationRequest: params.translationRequest,
@@ -1241,15 +1261,17 @@ export class ChatManager {
         if (params.translationRequest && !params.translationRequest.includeHistory) return [systemMsg, userMsg];
         return session.conversationHistory.length > 0 ? [systemMsg, ...session.conversationHistory, userMsg] : [systemMsg, userMsg];
       }
-      // get selection context
+      // Resolve only the captured passages, concurrently. A stale live selection
+      // must never delay or supply context to a pinned quote.
+      const explicit = params.references?.length ? params.references : undefined;
       const contextPromise =
         params.selectionSnapshot !== undefined ? params.selectionSnapshot.contextPromise : (params.contextPromise ?? currentSelection.contextPromise);
-      const selectionContext = await waitForSelectionContext(contextPromise, { signal: abortController.signal });
-
-      ztoolkit.log('[chat] sendChatRequest:selection-context', {
-        hasSelectionContext: Boolean(selectionContext),
-        selectionContextLength: selectionContext?.length ?? 0,
-      });
+      const passages = explicit ?? (selectedText ? [{ text: selectedText, contextPromise }] : []);
+      const resolved = await Promise.all(
+        passages.map(async (entry) =>
+          resolveReference(entry, await waitForSelectionContext(entry.contextPromise, { signal: abortController.signal }))
+        )
+      );
 
       // Tool captures belong to their tool result. Only explicit attachments belong to a new user turn.
       const images = params.translationRequest ? [] : (params.images ?? addon.data.inputImages.get(sessionId) ?? []);
@@ -1278,66 +1300,26 @@ export class ChatManager {
         ztoolkit.log('[chat] Model does not support image input, sending text only');
       }
 
-      // Build the per-turn document-context block that travels inside the
-      // user message (not the system prompt). Keeping it here — instead of in
-      // the system prompt — means switching selections no longer invalidates
-      // the cacheable system prefix, and each historical turn carries its own
-      // selection so multi-round context stays aligned.
-      // Note: the displayed user bubble is built from the raw prompt text
-      // (see inputArea.ts / messages.ts), so this block never reaches the
-      // UI or the copy button.
-      const contextLeft = selectionContext?.[0] || '';
-      const contextRight = selectionContext?.[2] || '';
-      const contextKey = JSON.stringify([contextLeft, contextRight]);
-      let selectionBlock = '';
-      // Only emit selection tags when the state changed since the last turn:
-      //  - first turn with a selection → emit <selection> + <context>
-      //  - same selection and surrounding context as last turn → omit (avoid redundant tokens,
-      //    and keep multi-round history from repeating the same block)
-      //  - transition from "had selection" → "no selection" → emit
-      //    <no-selection> only (no <context>), so the model knows the user
-      //    cleared the selection and doesn't carry the prior context forward
-      //  - no selection now and none was sent last turn → emit nothing
-      if (params.references?.length) {
-        // Explicitly added passages always travel with their own comments,
-        // including repeated quotations with a new comment.
-        const contexts = await Promise.all(
-          params.references.map((entry) => waitForSelectionContext(entry.contextPromise, { signal: abortController.signal }))
-        );
-        selectionBlock = params.references.map((entry, i) => formatReference(entry, contexts[i])).join('');
-        session.lastSentSelectionText = params.references.at(-1)?.text;
-        session.lastSentSelectionContext = undefined;
-      } else if (selectedText) {
-        if (params.translationRequest || session.lastSentSelectionText !== selectedText || session.lastSentSelectionContext !== contextKey) {
-          selectionBlock = formatReference({ text: selectedText }, selectionContext);
-        }
-        session.lastSentSelectionText = selectedText;
-        session.lastSentSelectionContext = contextKey;
-      } else {
-        const hadSelectionLastTurn = session.lastSentSelectionText !== undefined;
-        if (hadSelectionLastTurn) {
-          selectionBlock = '<no-selection>The user has cleared the selection.</no-selection>\n\n';
-        }
-        session.lastSentSelectionText = undefined;
-        session.lastSentSelectionContext = undefined;
+      // Only an unchanged, implicit live selection can be omitted on follow-up.
+      // Pinned quotes and translations always carry their own reference parts.
+      const isGlobal = params.sessionKind === 'global-agent';
+      const contextKey = !explicit && selectedText ? JSON.stringify(resolved[0]?.context ?? {}) : undefined;
+      const repeated =
+        !explicit && !params.translationRequest && session.lastSentSelectionText === selectedText && session.lastSentSelectionContext === contextKey;
+      const references = isGlobal || repeated ? [] : resolved;
+      const prefix = isGlobal
+        ? globalReaderContextPrefix(readerContext, session.conversationHistory)
+        : !resolved.length && session.lastSentSelectionText !== undefined
+          ? '<no-selection>The user has cleared the selection.</no-selection>\n\n'
+          : '';
+      session.lastSentSelectionText = resolved.at(-1)?.text;
+      session.lastSentSelectionContext = contextKey;
+      let prompt = params.userPrompt;
+      if (modelSupportsImage && !prompt.trim() && getPref('chat.autoImagePrompt')) {
+        const locale = (Zotero as any).locale || 'zh-CN';
+        prompt = getAutoImagePrompt(String(locale).startsWith('en') ? 'English' : '中文');
       }
-
-      const contextPrefix =
-        params.sessionKind === 'global-agent' ? globalReaderContextPrefix(readerContext, session.conversationHistory) : selectionBlock;
-      let userContent: UserModelMessage['content'];
-      if (modelSupportsImage) {
-        let promptText = params.userPrompt;
-        if (!promptText.trim() && getPref('chat.autoImagePrompt')) {
-          const locale = (Zotero as any).locale || 'zh-CN';
-          const outputLang = String(locale).startsWith('en') ? 'English' : '中文';
-          promptText = getAutoImagePrompt(outputLang);
-          ztoolkit.log('[chat] Auto-supplementing image prompt');
-        }
-        userContent = [{ type: 'text', text: contextPrefix + promptText }, ...imageMessageParts(images)];
-        ztoolkit.log(`[chat] Sending with ${images.length} image(s)`);
-      } else {
-        userContent = contextPrefix + params.userPrompt;
-      }
+      const userContent = buildUserContent({ references, images: modelSupportsImage ? images : [], prefix, prompt });
 
       const userMsg: UserModelMessage = {
         role: 'user',
@@ -1345,12 +1327,14 @@ export class ChatManager {
       };
 
       session.pending.userMessage = userMsg;
+      session.pending.resolvedReferences = references;
       session.pending.systemMessage = systemMsg;
       // Snapshot this turn for the Retry button. historyLengthBeforeTurn is
       // captured after the pre-turn trim above, before the turn's messages
       // get appended at stream end - so Retry can truncate back to here.
       session.lastTurnSnapshot = {
         userMessage: userMsg,
+        resolvedReferences: references,
         systemMessage: systemMsg,
         thinkingEffort: params.thinkingEffort,
         translationRequest: params.translationRequest,

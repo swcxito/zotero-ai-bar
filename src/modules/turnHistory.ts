@@ -180,17 +180,14 @@ export function sanitizePersistedContextMessages(messages: readonly ModelMessage
     }
 
     if (Array.isArray(message.content)) {
-      const textParts: string[] = [];
-      for (const part of message.content as any[]) {
-        if (!part || typeof part !== 'object') continue;
-        if (part.type === 'text' && typeof part.text === 'string') {
-          const text = part.text;
-          if (text.trim()) textParts.push(text);
-        }
-      }
-      if (textParts.length > 0) {
-        sanitized.push({ role: message.role, content: textParts.join('\n') } as ModelMessage);
-      }
+      // Whitelist text only. Preserve user part boundaries through disk, sync and
+      // checkpoint tails, even for a quote-only request with a single part.
+      const parts = message.content.flatMap((part) =>
+        part?.type === 'text' && typeof part.text === 'string' && part.text.trim() ? [{ type: 'text' as const, text: part.text }] : []
+      );
+      if (!parts.length) continue;
+      if (message.role === 'user') sanitized.push({ role: 'user', content: parts });
+      else sanitized.push({ role: 'assistant', content: parts.map((part) => part.text).join('\n') });
     }
   }
   return sanitized;

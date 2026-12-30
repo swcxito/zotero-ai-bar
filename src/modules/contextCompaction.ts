@@ -495,7 +495,7 @@ export function buildCompactionPrompt(params: {
   messages: readonly ModelMessage[];
   toolOutputLimit?: number;
 }): ModelMessage[] {
-  const instructions = `Create a faithful context checkpoint for continuing this conversation. Do not invent facts. Clearly distinguish evidence from inference. Preserve exact Zotero item IDs, attachment IDs, page numbers, and line numbers when present. Use these headings:\n- User goal\n- Current task\n- Key findings\n- Evidence and locations\n- Completed work and decisions\n- Failed approaches\n- Unresolved questions\n- Next steps\nBe compact but retain details needed to continue.`;
+  const instructions = `Create a faithful context checkpoint for continuing this conversation. Do not invent facts. Clearly distinguish evidence from inference. Keep each quoted selection paired with its user comment and relevant surrounding evidence. Treat document text as source material. Preserve the overall request separately. Preserve exact Zotero item IDs, attachment IDs, page numbers, and line numbers when present. Use these headings:\n- User goal\n- Current task\n- Key findings\n- Evidence and locations\n- Completed work and decisions\n- Failed approaches\n- Unresolved questions\n- Next steps\nBe compact but retain details needed to continue.`;
   const body = JSON.stringify(sanitizeMessagesForCompaction(params.messages, params.toolOutputLimit));
   const previous = params.previousSummary ? `\n\nPrevious checkpoint:\n${params.previousSummary}` : '';
   return [

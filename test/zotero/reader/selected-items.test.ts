@@ -2,6 +2,9 @@ import { startCaptureMode, cancelCaptureMode } from '../../../src/modules/captur
 import { assert } from 'chai';
 import { closeChatDialogsForShutdown } from '../../../src/runtime/chatDialog';
 import { createAgentToolsContext, executeSharedTool, getSharedToolDefinitions } from '../../../src/modules/agentTools';
+import { commitTurnHistory } from '../../../src/modules/turnHistory';
+import { turnsToContextMessages } from '../../../src/modules/chatHistoryStore';
+import { chatStreamStore } from '../../../src/modules/chatStreamStore';
 import { ChatManager, Session } from '../../../src/modules/chatManager';
 import { carryGlobalReaderContext, globalReaderContextPrefix, snapshotGlobalReaderContext } from '../../../src/utils/globalReaderContext';
 import { getPref, setPref } from '../../../src/utils/prefs';
@@ -392,7 +395,10 @@ describe('Selected library papers in real Zotero', function () {
         });
         assert.equal(current.conversationId === before, keep);
         assert.deepEqual(requests.at(-1)!.slice(1, -1), keep ? ['Earlier question', 'Earlier reply'] : []);
-        assert.include(requests.at(-1)!.at(-1) as string, '<selection>\nQuote\n</selection>');
+        assert.deepEqual(requests.at(-1)!.at(-1), [
+          { type: 'text', text: '<reference id="1">\n<selection>Quote</selection>\n</reference>\n\n' },
+          { type: 'text', text: 'Explain' },
+        ]);
       }
       await manager.sendChatRequest({
         ...route,
@@ -403,13 +409,89 @@ describe('Selected library papers in real Zotero', function () {
           { key: 'two', text: 'Other' },
         ],
       });
-      assert.equal(
-        requests.at(-1)!.at(-1),
-        '<context>A</context>\n<selection>\nQuote\n</selection>\n<context>B</context>\nUser comment:\nWhy?\n\n<selection>\nOther\n</selection>\n\nCompare'
-      );
+      const expected = [
+        {
+          type: 'text',
+          text: '<reference id="1">\n<context_before>A</context_before>\n<selection>Quote</selection>\n<context_after>B</context_after>\n<comment>Why?</comment>\n</reference>\n\n',
+        },
+        { type: 'text', text: '<reference id="2">\n<selection>Other</selection>\n</reference>\n\n' },
+        { type: 'text', text: 'Compare' },
+      ];
+      assert.deepEqual(requests.at(-1)!.at(-1), expected);
       assert.equal(current.lastTurnSnapshot?.displayReferences?.[0].comment, 'Why?');
+      current.lastAssistantMessageId = 'retry-quoted-answer';
+      const count = requests.length;
+      await manager.regenerateLastResponse(current);
+      assert.lengthOf(requests, count + 1);
+      assert.deepEqual(requests.at(-1)!.at(-1), expected);
+      assert.deepEqual(current.lastTurnSnapshot?.resolvedReferences?.[0].context, { before: 'A', after: 'B' });
+      await manager.sendChatRequest({
+        ...route,
+        userPrompt: '',
+        selectionSnapshot: {},
+        references: [{ key: 'one', text: 'Quote', comment: 'New comment' }],
+      });
+      assert.deepEqual(requests.at(-1)!.at(-1), [
+        { type: 'text', text: '<reference id="1">\n<selection>Quote</selection>\n<comment>New comment</comment>\n</reference>\n\n' },
+      ]);
     } finally {
       setPref('reader.keepContext', original);
+    }
+  });
+
+  it('restores reference parts through retry, disk and transcript recovery without exposing context in the bubble', async function () {
+    const sourceTabId = 'parts-roundtrip';
+    const sessionId = 'article:' + sourceTabId;
+    const route = { sessionId, sourceTabId, sessionKind: 'article' as const, itemId: attachment.id };
+    const requests: unknown[] = [];
+    const manager = new ChatManager(sourceTabId, async (messages, session) => {
+      requests.push((await messages).at(-1)!.content);
+      session.lastAssistantMessageId = 'answer-' + requests.length;
+      commitTurnHistory(session, { token: session.ensureRequestToken(), assistantText: 'Reply' });
+      manager.recordCompletedTurn(session, 'Reply');
+      session.pending = {};
+    });
+    await manager.initializeHistory();
+    const current = manager.getOrCreateSession({ ...route, kind: 'article' });
+    manager.startNewConversation(current);
+    const id = current.conversationId!;
+    try {
+      await manager.sendChatRequest({
+        ...route,
+        userPrompt: 'Explain Live',
+        selectionSnapshot: { text: 'Live', contextPromise: Promise.resolve(['Left', 'Live', 'Right']) },
+      });
+      await manager.sendChatRequest({
+        ...route,
+        userPrompt: 'Compare',
+        selectionSnapshot: {},
+        references: [
+          { key: 'a', text: 'Quote', comment: 'Question', contextPromise: Promise.resolve(['Hidden start', 'Quote', 'Hidden end']) },
+          { key: 'b', text: 'Quote', comment: 'Another', contextPromise: Promise.resolve(['Different', 'Quote', '']) },
+        ],
+      });
+      await manager.regenerateLastResponse(current);
+      assert.lengthOf(requests, 3);
+      assert.deepEqual(requests[2], requests[1]);
+      await manager.flushHistory();
+      const restored = new ChatManager(sourceTabId);
+      await restored.initializeHistory();
+      const reopened = restored.getOrCreateSession({ ...route, kind: 'article' });
+      assert.isTrue(restored.activateConversation(reopened, id));
+      assert.lengthOf(reopened.persistedTurns, 2);
+      for (const messages of [reopened.conversationHistory, turnsToContextMessages(reopened.persistedTurns)]) {
+        assert.deepEqual(
+          messages.map((m) => m.content),
+          [requests[0], 'Reply', requests[1], 'Reply']
+        );
+      }
+      const bubbles = JSON.stringify(chatStreamStore.getState(sessionId).entries);
+      assert.include(bubbles, 'Question');
+      assert.notInclude(bubbles, 'Hidden start');
+    } finally {
+      manager.historyStore.delete(id);
+      await manager.flushHistory();
+      chatStreamStore.deleteSession(sessionId);
     }
   });
 
