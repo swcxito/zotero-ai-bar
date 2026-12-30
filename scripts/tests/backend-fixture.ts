@@ -1,3 +1,4 @@
+import { createTurnFinisher } from '../../src/modules/turnLifecycle';
 import { z } from 'zod';
 import { CodexRpc } from '../../src/modules/codex/protocol';
 import { createUnifiedStreamRunner } from '../../src/modules/uiMessageStream';
@@ -71,43 +72,27 @@ export function beginTurnDisplay(session: any, backend: ChatBackendKind, token?:
     origPushReasoningEnd(id);
   };
 
-  session.pending.streamRunner = runner;
-  let finalized = false;
-
-  return {
-    messageId,
-    token: token ?? { sessionId: session.id, requestId, pending: session.pending },
-    runner,
-    async finish(opts?: { usage?: any; aborted?: boolean; error?: string }) {
-      if (finalized) return runner.getLatestSnapshot();
-      finalized = true;
-      if (!runner.chunks.closed) {
-        if (opts?.error !== undefined) runner.chunks.fail(opts.error, { usage: opts.usage });
-        else if (opts?.aborted) runner.chunks.abort({ usage: opts.usage });
-        else runner.chunks.finish({ usage: opts.usage });
-      }
-      const snapshot = await runner.done;
-      for (const part of snapshot.message.parts) {
-        if (part.type === 'text' && part.text) state.events.push({ type: 'text', text: part.text });
-        else if (part.type === 'reasoning') state.events.push({ type: 'reasoning' });
-        else if (part.type === 'dynamic-tool') state.events.push({ type: 'tool', name: part.toolName });
-      }
-      if (opts?.error !== undefined) {
-        state.errors.push(opts.error);
-      } else {
-        if (!opts?.aborted && session.pending?.userMessage) {
-          session.conversationHistory.push(session.pending.userMessage, {
-            role: 'assistant',
-            content: snapshot.historyMarkdown ?? snapshot.answerMarkdown,
-          });
-        }
-        state.ends.push({ aborted: opts?.aborted, usage: opts?.usage });
-        if (opts?.usage) onTokenUsageUpdateV2(session, opts.usage);
-      }
-      session.pending = {};
-      return snapshot;
-    },
+  const finish = runner.chunks.finish;
+  runner.chunks.finish = (metadata) => {
+    finish(metadata);
+    state.onDrain?.();
   };
+  session.pending.streamRunner = runner;
+  const finishTurn = createTurnFinisher(session, token, runner, (snapshot, usage) => {
+    for (const part of snapshot.message.parts) {
+      if (part.type === 'text' && part.text) state.events.push({ type: 'text', text: part.text });
+      else if (part.type === 'reasoning') state.events.push({ type: 'reasoning' });
+      else if (part.type === 'dynamic-tool') state.events.push({ type: 'tool', name: part.toolName });
+    }
+    if (snapshot.error !== undefined) {
+      state.errors.push(snapshot.error);
+    } else {
+      state.ends.push({ aborted: snapshot.aborted, usage });
+      if (usage) onTokenUsageUpdateV2(session, usage);
+    }
+    session.pending = {};
+  });
+  return { messageId, token, runner, finish: finishTurn };
 }
 
 export function requestAskUser(_session: any, payload: any, signal?: AbortSignal) {
@@ -313,6 +298,7 @@ export function resetFixture() {
     userInputAnswers: undefined,
     userInputQuestions: undefined,
     selectedApps: [],
+    onDrain: undefined,
     server: new FakeServer(),
   });
   Object.assign(globalThis, {
@@ -332,8 +318,14 @@ export function resetFixture() {
 export function sessionFixture() {
   const session: any = {
     id: 'session',
+    sequence: 0,
     ensureRequestToken() {
-      return { sessionId: this.id, requestId: this.pending.requestId ?? 1, pending: this.pending, abortController: this.pending.abortController };
+      return {
+        sessionId: this.id,
+        requestId: (this.pending.requestId ??= ++this.sequence),
+        pending: this.pending,
+        abortController: this.pending.abortController,
+      };
     },
     conversationHistory: [],
     effectiveChatMode: 'agent',
@@ -345,7 +337,11 @@ export function sessionFixture() {
   return session;
 }
 export function prepareTurn(session: any, retry = false) {
-  session.pending = { userMessage: { role: 'user', content: 'Question' }, abortController: new AbortController(), codexRetry: retry };
+  session.pending = {
+    userMessage: { role: 'user', content: 'Question' },
+    abortController: new AbortController(),
+    codexRetry: retry,
+  };
   if (!retry) session.lastTurnSnapshot = {};
 }
 export function messagesFor(session: any): any[] {

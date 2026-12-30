@@ -22,7 +22,8 @@ import { getActiveModelContextLimit, saveV2Config } from '../../../utils/provide
 import { contextTokenInfo, normalizeUsage } from '../../../utils/tokenUsage';
 import { openCitation } from '../../../modules/citationAction';
 import { getItemFullTextByPage } from '../../../utils/zoteroItemAccess';
-import { commitTurnHistory, matchesRequestSession, type RequestToken } from '../../../modules/turnHistory';
+import { createTurnFinisher, type FinishTurnOptions } from '../../../modules/turnLifecycle';
+import { matchesRequestSession, type RequestToken } from '../../../modules/turnHistory';
 import {
   createUnifiedStreamRunner,
   sharedAskUserRegistry,
@@ -279,14 +280,6 @@ function buildCitationMetadata(itemId: number): CitationMetadata {
   }
 }
 
-export interface FinishTurnOptions {
-  usage?: TokenUsage;
-  aborted?: boolean;
-  error?: string;
-  /** Commit the API checkpoint or raw Agent response only after the SDK has drained. */
-  beforeCommit?: (snapshot: ChatMessageSnapshot) => void;
-}
-
 export interface TurnDisplayHandle {
   readonly messageId: string;
   readonly token: RequestToken;
@@ -355,47 +348,20 @@ export function beginTurnDisplay(
 
   session.pending.streamRunner = runner;
 
-  let finalized = false;
-  async function finish(finishOpts?: FinishTurnOptions): Promise<ChatMessageSnapshot> {
-    if (finalized) return runner.done;
-    finalized = true;
-
-    const normalized = finishOpts?.usage ? normalizeUsage(finishOpts.usage) : undefined;
-    if (!runner.chunks.closed) {
-      if (finishOpts?.error !== undefined) {
-        runner.chunks.fail(finishOpts.error, { usage: normalized });
-      } else if (finishOpts?.aborted) {
-        runner.chunks.abort({ usage: normalized });
-      } else {
-        runner.chunks.finish({ usage: normalized });
-      }
-    }
-
-    const finalSnapshot = await runner.done;
-    if (!matchesRequestSession(session, token)) return finalSnapshot;
-
+  const finish = createTurnFinisher(session, token, runner, (finalSnapshot, usage) => {
     // Ensure final snapshot is published even if chunk stream closed before finish() was called.
     chatStreamStore.updateAssistantSnapshot(session.id, token.requestId, finalSnapshot);
     const standalone = session.pending.messagePop ? getChatMessageView(session.pending.messagePop) : undefined;
     standalone?.setSnapshot(finalSnapshot);
 
     const finalMarkdown = finalSnapshot.answerMarkdown;
-    const aborted = finishOpts?.aborted || finalSnapshot.aborted || token.abortController?.signal.aborted;
-    if (!aborted && finishOpts?.error === undefined && finalSnapshot.error === undefined) {
-      finishOpts?.beforeCommit?.(finalSnapshot);
+    if (!finalSnapshot.aborted && finalSnapshot.error === undefined) {
       if (session.pending.shouldCopyResponse && finalMarkdown) {
         try {
           new ztoolkit.Clipboard().addText(finalMarkdown, 'text/plain').copy();
         } catch (e) {
           if (typeof ztoolkit !== 'undefined') ztoolkit.log('Auto-copy failed:', e);
         }
-      }
-      if (!session.pending.isAgentMode && !session.pending.historyCommitted) {
-        commitTurnHistory(session, {
-          token,
-          userMessage: session.pending.userMessage,
-          assistantText: finalSnapshot.historyMarkdown ?? finalMarkdown,
-        });
       }
       if (typeof addon !== 'undefined') {
         addon.chatManager?.recordCompletedTurn?.(session, finalMarkdown, false);
@@ -408,9 +374,8 @@ export function beginTurnDisplay(
     sharedAskUserRegistry.cancelForSession(session.id, token.requestId);
     session.pending = {};
     if (typeof addon !== 'undefined') addon.chatManager?.notifyHistoryStateChanged?.();
-    if (finishOpts?.usage) onTokenUsageUpdateV2(session, finishOpts.usage);
-    return finalSnapshot;
-  }
+    if (usage) onTokenUsageUpdateV2(session, usage);
+  });
 
   return { messageId, token, runner, finish };
 }

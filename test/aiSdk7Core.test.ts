@@ -14,6 +14,7 @@ import {
 } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { z } from 'zod';
+import { executeApiTurn } from '../src/modules/llm/execution';
 import { chatStreamStore } from '../src/modules/chatStreamStore';
 import { ChatManager, Session } from '../src/modules/chatManager';
 import {
@@ -859,8 +860,9 @@ describe('AI SDK 7 core migration and business logic', function () {
       assert.isUndefined(tracker.lastChatStep);
     });
 
-    async function runOverflowRetry(retry: 'fail' | 'abort' | 'success') {
+    async function runOverflowRetry(retry: 'fail' | 'abort' | 'success', agent = true) {
       const session = createHeadlessSession('overflow-rollback', 'article');
+      if (!agent) session.chatMode = 'normal';
       session.conversationHistory = [
         { role: 'user', content: 'Round 1 ' + 'a'.repeat(500) },
         { role: 'assistant', content: 'Answer 1 ' + 'b'.repeat(500) },
@@ -928,19 +930,22 @@ describe('AI SDK 7 core migration and business logic', function () {
       });
 
       const errors: string[] = [];
-      const outcome = await executeAgentTurn({
-        model,
-        selection: { providerId: 'openai', modelId: 'gpt-5' },
-        messages: [{ role: 'system', content: 'System' }, ...session.conversationHistory, currentUser],
-        session,
-        token,
-        tools: {},
-        toolsContext: createAgentToolsContext(session, { imageSupport: false }),
-        providerOptions: {},
-        contextLimit: 200000,
-        onEnd: () => {},
-        onError: ({ error }) => errors.push(error),
-      });
+      const outcome = await executeApiTurn(
+        {
+          model,
+          selection: { providerId: 'openai', modelId: 'gpt-5' },
+          messages: [{ role: 'system', content: 'System' }, ...session.conversationHistory, currentUser],
+          session,
+          token,
+          tools: {},
+
+          providerOptions: {},
+          contextLimit: 200000,
+          onEnd: () => {},
+          onError: ({ error }) => errors.push(error),
+        },
+        agent ? createAgentToolsContext(session, { imageSupport: false }) : undefined
+      );
 
       assert.equal(callIndex, 3);
       return { session, outcome, errors, originalHistorySnapshot };
@@ -979,6 +984,27 @@ describe('AI SDK 7 core migration and business logic', function () {
       assert.isTrue(isCheckpointMessage(session.conversationHistory[0]));
       assert.equal(session.conversationHistory.at(-2)?.content, 'Current question');
     });
+
+    for (const result of ['success', 'abort', 'fail'] as const) {
+      const title = 'keeps ordinary chat history consistent after overflow retry: ' + result;
+
+      it(title, async function () {
+        const { session, outcome, originalHistorySnapshot } = await runOverflowRetry(result, false);
+        assert.equal(outcome.failed, result !== 'success');
+        assert.equal(outcome.aborted, result === 'abort');
+        if (result === 'success') {
+          assert.isTrue(isCheckpointMessage(session.conversationHistory[0]));
+          assert.equal(session.lastTurnSnapshot?.historyLengthBeforeTurn, session.conversationHistory.length - 2);
+          assert.deepEqual(session.conversationHistory.slice(-2), [
+            { role: 'user', content: 'Current question' },
+            { role: 'assistant', content: 'Recovered' },
+          ]);
+        } else {
+          assert.equal(JSON.stringify(session.conversationHistory), originalHistorySnapshot);
+          assert.isUndefined(session.contextCheckpoint);
+        }
+      });
+    }
 
     it('preserves compatibility with legacy history sync and v7+legacy image formats across subscription protocols', function () {
       const legacyFile: PersistedChatHistoryFile = {
@@ -1288,6 +1314,50 @@ describe('AI SDK 7 core migration and business logic', function () {
         onEnd: () => {},
       });
       assert.deepEqual(formats, ['json', undefined, undefined]);
+    });
+
+    it('cancels translation during final SDK delivery without publishing a result or history', async function () {
+      const session = createHeadlessSession('translation-drain', 'translation');
+      const controller = new AbortController();
+      session.pending = { abortController: controller };
+      const model = new MockLanguageModelV4({
+        doStream: async () => ({
+          stream: simulateReadableStream({
+            chunks: [
+              { type: 'stream-start', warnings: [] },
+              { type: 'text-start', id: 't' },
+              { type: 'text-delta', id: 't', delta: '译文' },
+              { type: 'text-end', id: 't' },
+              { type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage: v4Usage(10, 5) },
+            ],
+          }),
+        }),
+      });
+      const events: string[] = [];
+      let caught: unknown;
+      try {
+        await executeTranslationTurn({
+          model,
+          modelSelection: { providerId: 'alibaba-cn', modelId: 'qwen-mt-plus' },
+          messages: [],
+          session,
+          request: { selectedText: 'source', targetLanguage: 'zh-CN' },
+          onSnapshot(snapshot) {
+            if (snapshot.complete) controller.abort();
+          },
+          onResult() {
+            events.push('result');
+          },
+          onEnd(_session, _usage, aborted) {
+            events.push(aborted ? 'cancelled' : 'done');
+          },
+        });
+      } catch (error) {
+        caught = error;
+      }
+      assert.equal((caught as Error)?.name, 'AbortError');
+      assert.deepEqual(events, ['cancelled']);
+      assert.isEmpty(session.conversationHistory);
     });
 
     it('routes Qwen-MT as user-only plain text with cumulative chunk detection and recovers from malformed/incomplete outputs', async function () {

@@ -29,13 +29,17 @@ export interface RequestGuardTarget {
 
 /** Final UI updates still belong to an aborted request until its pending slot changes. */
 export function matchesRequestSession(session: RequestGuardTarget, token: RequestToken): boolean {
-  return session.id === token.sessionId && session.pending === token.pending && session.pending.requestId === token.requestId;
+  return (
+    session.id === token.sessionId &&
+    session.pending === token.pending &&
+    session.pending.requestId === token.requestId &&
+    (!session.pending.abortController || session.pending.abortController === token.abortController)
+  );
 }
 
 export function isCurrentRequest(session: RequestGuardTarget, token: RequestToken): boolean {
   if (!matchesRequestSession(session, token)) return false;
   if (token.abortController?.signal.aborted) return false;
-  if (session.pending.abortController && session.pending.abortController !== token.abortController) return false;
   return true;
 }
 

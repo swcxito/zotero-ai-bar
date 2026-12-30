@@ -428,6 +428,42 @@ describe('Codex chat backend', function () {
     );
   });
 
+  it('does not bind a cancelled Codex thread while the last SDK chunks drain', async function () {
+    const session = sessionFixture();
+    state.onDrain = () => session.pending.abortController.abort();
+    await streamCodex(messagesFor(session), session);
+    assert.isUndefined(session.codex);
+    assert.isEmpty(session.conversationHistory);
+    assert.isTrue(state.ends[0].aborted);
+  });
+
+  for (const phase of ['drain', 'abort']) {
+    const title = 'preserves the replacement request and its Codex thread during ' + phase;
+
+    it(title, async function () {
+      const session = sessionFixture();
+      const old = session.pending.abortController;
+      const binding = { threadId: 'new-thread' };
+      let replacement: any;
+      const replace = () => {
+        prepareTurn(session);
+        replacement = session.pending;
+        session.codex = binding;
+      };
+      if (phase === 'drain') state.onDrain = replace;
+      else
+        state.server.onTurn = () => {
+          replace();
+          old.abort();
+        };
+      await streamCodex(messagesFor(session), session);
+      assert.isDefined(replacement);
+      assert.strictEqual(session.codex, binding);
+      assert.strictEqual(session.pending, replacement);
+      assert.isEmpty(session.conversationHistory);
+    });
+  }
+
   it('cancellation interrupts without persisting partial output or executing queued writes', async function () {
     const session = sessionFixture();
     state.server.onTurn = () => session.pending.abortController.abort();

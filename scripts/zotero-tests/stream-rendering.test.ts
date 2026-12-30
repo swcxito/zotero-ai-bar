@@ -265,6 +265,29 @@ describe('API text streaming in isolated Zotero', function () {
     assert.isEmpty(session.pending);
   });
 
+  it('cleans up a failed checkpoint exactly once without recording a successful turn', async function () {
+    session.pending.isAgentMode = false;
+    session.pending.userMessage = { role: 'user', content: 'Q' };
+    const failure = new Error('checkpoint failed');
+    const display = activeDisplay!;
+    display.runner.chunks.pushTextDelta('a', 'unsaved');
+    const first = display.finish({
+      beforeCommit() {
+        throw failure;
+      },
+    });
+    const repeated = display.finish();
+    assert.strictEqual(first, repeated);
+    const result = await Promise.allSettled([first, repeated]);
+    for (const entry of result) {
+      assert.equal(entry.status, 'rejected');
+      if (entry.status === 'rejected') assert.strictEqual(entry.reason, failure);
+    }
+    assert.isEmpty(session.pending);
+    assert.isEmpty(session.conversationHistory);
+    activeDisplay = undefined;
+  });
+
   it('rejects an already cancelled ask before registering a pending card', async function () {
     const cancelled = new AbortController();
     cancelled.abort();

@@ -1,3 +1,4 @@
+import { isCurrentRequest, matchesRequestSession } from '../turnHistory';
 import { publishSubscriptionTranslation, isCancelledTurn } from '../subscriptionTurn';
 import { asSchema, type ModelMessage } from 'ai';
 import type { AgentUserAnswer, Session, TokenCounts, TokenUsage } from '../chatManager';
@@ -221,7 +222,11 @@ export async function streamCodex(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let responseTimer: ReturnType<typeof setTimeout> | undefined;
   let binding: CodexBinding | undefined;
-  let completed = false;
+  const current = () => isCurrentRequest(session, token);
+  const ensureCurrent = () => {
+    if (!current()) throw new DOMException('Cancelled', 'AbortError');
+  };
+  let requestHandler: ((message: RpcMessage) => Promise<unknown>) | undefined;
   let active = true;
   let fullText = '';
   let currentTurnId: string | undefined;
@@ -235,7 +240,7 @@ export async function streamCodex(
     display = beginTurnDisplay(session, 'codex', token);
     const chunks = display.runner.chunks;
     const messages = await messagesPromise;
-    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+    ensureCurrent();
     rpc = await codexRuntime.connect();
     const accountResult = await rpc.request('account/read', { refreshToken: false });
     if (accountResult.account?.type !== 'chatgpt' || !accountResult.account.email)
@@ -291,6 +296,7 @@ export async function streamCodex(
       }`,
     };
     const toolContext = session.kind === 'global-agent' ? 'explicit-item-id:' : '';
+    ensureCurrent();
     const before = toolContext + contextFingerprint(session.conversationHistory);
     const existing = session.pending.codexRetry ? session.lastTurnSnapshot?.codexBefore : session.codex;
     const canReuse =
@@ -317,7 +323,7 @@ export async function streamCodex(
       const result = await rpc.request('thread/start', { ...threadParams, dynamicTools, ephemeral: !!translation });
       threadId = result.thread.id;
     }
-    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+    ensureCurrent();
     binding = { threadId: threadId!, account, model: model.model, mode, context: before, apps: appsKey };
     if (appIds.length) {
       const installed = await rpc.request('app/installed', { threadId, forceRefresh: true }, 60000);
@@ -327,7 +333,7 @@ export async function streamCodex(
       )
         throw new Error(codexString('codex-apps-not-callable', '所选应用当前不可调用。请在模型设置中连接并刷新应用，或取消勾选不可用的应用。'));
     }
-    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+    ensureCurrent();
     usageBaseline =
       session.codexTokenTotal?.threadId === threadId
         ? session.codexTokenTotal!.usage
@@ -361,7 +367,7 @@ export async function streamCodex(
     let pendingInputId: number | string | undefined;
 
     const isCurrent = (message: RpcMessage) =>
-      active && !signal?.aborted && (!message.params?.turnId || !currentTurnId || message.params.turnId === currentTurnId);
+      active && current() && (!message.params?.turnId || !currentTurnId || message.params.turnId === currentTurnId);
 
     const emitToolStart = (toolCallId: string, toolName: string, input: unknown) => {
       chunks.push({
@@ -382,7 +388,7 @@ export async function streamCodex(
       } as ChatUIMessageChunk);
     };
 
-    routeRequests(rpc).set(threadId!, async (message) => {
+    requestHandler = async (message) => {
       clearTimeout(responseTimer);
       if (['item/tool/requestUserInput', 'mcpServer/elicitation/request'].includes(message.method || '')) {
         if (!isCurrent(message)) throw new Error('Inactive turn');
@@ -465,12 +471,17 @@ export async function streamCodex(
       toolResults.set(key, work);
       if (writeKey) writeResults.set(writeKey, work);
       return work;
-    });
+    };
+    routeRequests(rpc).set(threadId!, requestHandler);
 
     const appItems = new Set<string>();
     const completedAppItems = new Set<string>();
     listener = (message) => {
-      if (!active || signal?.aborted) return;
+      if (!active) return;
+      if (!current()) {
+        rejectDone(new DOMException('Cancelled', 'AbortError'));
+        return;
+      }
       const params = message.params || {};
       if (message.method === 'client/disconnected') {
         rejectDone(new Error(codexString('codex-error-turn-disconnected', 'Codex 连接中断，未自动重试。')));
@@ -659,10 +670,10 @@ export async function streamCodex(
       rejectDone(new DOMException('Cancelled', 'AbortError'));
     };
     signal?.addEventListener('abort', abort, { once: true });
-    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+    ensureCurrent();
     timer = setTimeout(
       () => {
-        session.pending.abortController?.abort();
+        token.abortController?.abort();
         abort!();
       },
       10 * 60 * 1000
@@ -697,7 +708,8 @@ export async function streamCodex(
     turnStarted = true;
     if (signal?.aborted) abort();
     await done;
-    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+    active = false;
+    ensureCurrent();
     if (!fullText.trim()) throw new Error(codexString('codex-error-empty-response', 'Codex 已结束请求，但没有返回文字。请刷新账号与模型后重试。'));
     if (reasoningId) {
       chunks.pushReasoningEnd(reasoningId);
@@ -709,28 +721,31 @@ export async function streamCodex(
         invalid: codexString('codex-error-translation-invalid', 'Codex 未返回有效的翻译结果。'),
         incomplete: codexString('codex-error-translation-incomplete', 'Codex 翻译结果不完整，请重试。'),
       });
-      completed = true;
-      await display.finish({ usage: turnUsage });
-    } else {
-      chunks.finish({ usage: turnUsage });
-      const finalSnap = await display.runner.done;
-      const assistantText = finalSnap.historyMarkdown ?? finalSnap.answerMarkdown;
-      binding.context =
-        toolContext +
-        contextFingerprint([
-          ...session.conversationHistory,
-          ...(session.pending.userMessage ? [session.pending.userMessage] : []),
-          ...(assistantText ? [{ role: 'assistant', content: assistantText }] : []),
-        ]);
-      session.codex = binding;
-      completed = true;
-      await display.finish({ usage: turnUsage });
     }
+    await display.finish({
+      usage: turnUsage,
+      beforeCommit(snapshot) {
+        if (translation || !binding) return;
+        const assistantText = snapshot.historyMarkdown ?? snapshot.answerMarkdown;
+        binding.context =
+          toolContext +
+          contextFingerprint([
+            ...session.conversationHistory,
+            ...(session.pending.userMessage ? [session.pending.userMessage] : []),
+            ...(assistantText ? [{ role: 'assistant', content: assistantText }] : []),
+          ]);
+        session.codex = binding;
+      },
+    });
   } catch (error) {
     active = false;
     activeAskController?.abort();
     if (turnStarted && rpc && currentTurnId) void rpc.request('turn/interrupt', { threadId, turnId: currentTurnId }).catch(() => undefined);
-    if (isCancelledTurn(signal, error)) {
+    if (!translation && matchesRequestSession(session, token) && session.codex) {
+      session.codex = undefined;
+      addon.chatManager.persistActiveContext(session);
+    }
+    if (!current() || isCancelledTurn(signal, error)) {
       if (display) await display.finish({ usage: turnUsage, aborted: true });
     } else {
       const target = display ?? beginTurnDisplay(session, 'codex', token);
@@ -742,13 +757,9 @@ export async function streamCodex(
     clearTimeout(responseTimer);
     if (abort) signal?.removeEventListener('abort', abort);
     if (rpc && listener) rpc.listeners.delete(listener);
-    if (rpc && threadId) {
+    if (rpc && threadId && routeRequests(rpc).get(threadId) === requestHandler) {
       routeRequests(rpc).delete(threadId);
       void rpc.request('thread/unsubscribe', { threadId }).catch(() => undefined);
-    }
-    if (!completed && !translation) {
-      session.codex = undefined;
-      addon.chatManager.persistActiveContext(session);
     }
   }
 }
