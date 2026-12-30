@@ -5,8 +5,17 @@ import { imageMessageParts } from '../../../src/utils/chatImages';
 describe('Multimodal attachment ordering', function () {
   it('preserves plain screenshot requests', function () {
     assert.deepEqual(imageMessageParts(['one', { src: 'two' }]), [
-      { type: 'image', image: 'one' },
-      { type: 'image', image: 'two' },
+      { type: 'file', mediaType: 'image/png', data: 'one' },
+      { type: 'file', mediaType: 'image/png', data: 'two' },
+    ]);
+  });
+
+  it('emits SDK 7 files with the original MIME type and caption order', function () {
+    const src = 'data:image/jpeg;base64,YQ==';
+    const parts = imageMessageParts([{ src, caption: 'Fig. 1' }]);
+    assert.deepEqual(parts, [
+      { type: 'text', text: '\n[Image 1] PDF caption (quoted source): "Fig. 1"\n' },
+      { type: 'file', data: src, mediaType: 'image/jpeg' },
     ]);
   });
 
@@ -23,7 +32,7 @@ describe('Multimodal attachment ordering', function () {
       const caption = [undefined, first, undefined, second][index];
       if (caption) assert.include(label.text, JSON.stringify(caption));
       else assert.notInclude(label.text, 'caption');
-      assert.deepEqual(parts[2 * index + 1], { type: 'image', image: src });
+      assert.deepEqual(parts[2 * index + 1], { type: 'file', mediaType: 'image/png', data: src });
     }
   });
 });

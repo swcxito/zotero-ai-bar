@@ -2,7 +2,7 @@ import { assert } from 'chai';
 import { resolveModelCapabilities } from '../../../src/utils/modelCapabilities';
 import { installWebGlobals } from '../../../src/utils/installWebGlobals';
 import { createImageNavigation } from '../../../src/utils/imageNavigation';
-import { createOrderedStreamRenderer } from '../../../src/utils/orderedStreamRenderer';
+import { createUnifiedStreamRunner } from '../../../src/modules/uiMessageStream';
 import { nativeLiteratureRequest, searchCrossrefPapers } from '../../../src/modules/literatureTools';
 import { translationResultSchema, translationWireSchema } from '../../../src/utils/translation';
 
@@ -54,6 +54,58 @@ describe('shared model and platform infrastructure', function () {
     assert.doesNotThrow(() => installWebGlobals({}, undefined));
   });
 
+  it('binds structuredClone safely across main window close and polyfills AbortSignal.any for Firefox 115', function () {
+    const calls: string[] = [];
+    const win1: any = {
+      closed: false,
+      structuredClone: (value: any) => {
+        calls.push('win1');
+        return JSON.parse(JSON.stringify(value));
+      },
+    };
+    const win2: any = {
+      closed: false,
+      structuredClone: (value: any) => {
+        calls.push('win2');
+        return JSON.parse(JSON.stringify(value));
+      },
+    };
+    const FakeSignal: any = function () {};
+    const target: any = { AbortSignal: FakeSignal, AbortController };
+    const scope = globalThis as any;
+    const prevZotero = scope.Zotero;
+    let activeMain: any = win1;
+    scope.Zotero = { getMainWindow: () => activeMain, getMainWindows: () => (activeMain ? [activeMain] : []) };
+    try {
+      installWebGlobals(target, win1);
+      assert.deepEqual(target.structuredClone({ a: 1 }), { a: 1 });
+      assert.deepEqual(calls, ['win1']);
+
+      // Closing win1 and switching to win2 must route to win2 without dead-object errors.
+      win1.closed = true;
+      activeMain = win2;
+      assert.deepEqual(target.structuredClone({ b: 2 }), { b: 2 });
+      assert.deepEqual(calls, ['win1', 'win2']);
+
+      // When no window is open, safe fallback still clones cleanly without throwing.
+      win2.closed = true;
+      activeMain = undefined;
+      assert.deepEqual(target.structuredClone({ c: [1, 2], d: new Date(1000) }), { c: [1, 2], d: new Date(1000) });
+
+      // AbortSignal.any polyfill fires when any input signal aborts.
+      assert.isFunction(target.AbortSignal.any);
+      const a = new AbortController();
+      const b = new AbortController();
+      const combined = target.AbortSignal.any([a.signal, b.signal]);
+      assert.isFalse(combined.aborted);
+      b.abort('timeout');
+      assert.isTrue(combined.aborted);
+      assert.equal(combined.reason, 'timeout');
+    } finally {
+      scope.Zotero = prevZotero;
+    }
+  });
+
   it('keeps both image viewers within the same navigation bounds', function () {
     const indices: number[] = [];
     let closed = false;
@@ -91,37 +143,49 @@ describe('shared model and platform infrastructure', function () {
   });
 
   it('coalesces text within each item and flushes before intervening tool/reasoning events', async function () {
-    const events: string[] = [];
-    const renderer = createOrderedStreamRenderer(async (key, text, isCurrent) => {
-      if (isCurrent()) events.push(`${key}:${text}`);
+    const snapshots: number[] = [];
+    const runner = createUnifiedStreamRunner({
+      sessionId: 'infra-coalesce',
+      requestId: 1,
+      messageId: 'msg-1',
+      backend: 'codex',
+      onSnapshot: () => {
+        snapshots.push(1);
+      },
     });
-    for (let i = 1; i <= 100; i++) renderer.update('a', String(i));
-    void renderer.boundary(() => {
-      events.push('tool');
-    });
-    renderer.update('b', 'tail');
-    await renderer.flush();
-    renderer.dispose();
-    assert.deepEqual(events, ['a:100', 'tool', 'b:tail']);
+    runner.chunks.push({ type: 'text-start', id: 'a' });
+    for (let i = 1; i <= 100; i++) runner.chunks.push({ type: 'text-delta', id: 'a', delta: `${i},` });
+    runner.chunks.push({ type: 'text-end', id: 'a' });
+    runner.chunks.push({ type: 'tool-input-available', toolCallId: 'tc-1', toolName: 'read', input: {}, dynamic: true });
+    runner.chunks.push({ type: 'tool-output-available', toolCallId: 'tc-1', output: { text: 'ok' }, dynamic: true });
+    runner.chunks.push({ type: 'text-start', id: 'b' });
+    runner.chunks.push({ type: 'text-delta', id: 'b', delta: 'tail' });
+    runner.chunks.push({ type: 'text-end', id: 'b' });
+    runner.chunks.finish();
+    const finalSnapshot = await runner.done;
+    assert.deepEqual(
+      finalSnapshot.message.parts.map((part) => part.type),
+      ['text', 'dynamic-tool', 'text']
+    );
+    assert.equal((finalSnapshot.message.parts[0] as any).text.endsWith('100,'), true);
+    assert.equal((finalSnapshot.message.parts[2] as any).text, 'tail');
+    assert.isBelow(snapshots.length, 15, 'burst deltas must coalesce before readUIMessageStream');
   });
 
-  it('invalidates pending asynchronous rendering on stop', async function () {
-    let resolve!: () => void;
-    const gate = new Promise<void>((done) => {
-      resolve = done;
+  it('closes cleanly on abort and ignores late events pushed after stop', async function () {
+    const runner = createUnifiedStreamRunner({
+      sessionId: 'infra-abort',
+      requestId: 2,
+      messageId: 'msg-2',
+      backend: 'codex',
     });
-    const events: string[] = [];
-    const renderer = createOrderedStreamRenderer(async (_key, text, isCurrent) => {
-      await gate;
-      if (isCurrent()) events.push(text);
-    });
-    renderer.update('a', 'late');
-    const completion = renderer.flush();
-    await Promise.resolve();
-    renderer.dispose();
-    resolve();
-    await completion;
-    assert.isEmpty(events);
+    runner.chunks.push({ type: 'text-start', id: 'a' });
+    runner.chunks.push({ type: 'text-delta', id: 'a', delta: 'before' });
+    runner.chunks.abort();
+    runner.chunks.push({ type: 'text-delta', id: 'a', delta: 'late' });
+    const finalSnapshot = await runner.done;
+    assert.isTrue(finalSnapshot.aborted);
+    assert.equal(finalSnapshot.answerMarkdown, 'before');
   });
 
   it('uses native whole-response timeout with no implicit retries and cancels the underlying request', async function () {

@@ -3,45 +3,17 @@
   import EmptyState from './EmptyState.svelte';
   import Message from './Message.svelte';
   import TurnNavigator from './TurnNavigator.svelte';
-  import type { MessageProps, MessageView, SessionPageProps } from './contract';
+  import type { ChatViewCommands, SessionTranscriptEntry } from '../../types/chatUIMessage';
+  import type { SessionPageProps } from './contract';
 
-  interface PageMessage {
-    id: string;
-    props: MessageProps;
-  }
-
-  const { sidebar, t, turnLabel, translationLabel, empty }: SessionPageProps = $props();
+  const { sidebar, t, turnLabel, translationLabel, empty, commands, itemId, renderUserMarkdown, copyEntry }: SessionPageProps = $props();
   let shell = $state<HTMLElement>();
   let messageContainer = $state<HTMLElement>();
   let emptyView = $state<EmptyState>();
-  let items = $state.raw<PageMessage[]>([]);
-  const views = new Map<string, ReturnType<typeof Message>>();
+  let entries = $state.raw<readonly SessionTranscriptEntry[]>([]);
+  let overrideItemId = $state<number | undefined>(undefined);
+  const currentItemId = $derived(overrideItemId ?? itemId);
   const itemElements = new Map<string, HTMLElement>();
-  let nextId = 0;
-
-  function toView(id: string): MessageView {
-    const get = () => views.get(id)!;
-    return {
-      beginOutput: () => get().beginOutput(),
-      disableRetry: () => get().disableRetry(),
-      finish: (...args) => get().finish(...args),
-      ensureTextSegment: () => get().ensureTextSegment(),
-      dropEmptyTextSegments: () => get().dropEmptyTextSegments(),
-      updateTextSegment: (...args) => get().updateTextSegment(...args),
-      addTool: (...args) => get().addTool(...args),
-      updateTool: (...args) => get().updateTool(...args),
-      addReasoning: (...args) => get().addReasoning(...args),
-      addAsk: (...args) => get().addAsk(...args),
-      resolveAsk: (...args) => get().resolveAsk(...args),
-      removeBlock: (...args) => get().removeBlock(...args),
-      upsertTranslation: (...args) => get().upsertTranslation(...args),
-      clearTranslation: () => get().clearTranslation(),
-      addToolTranslation: (...args) => get().addToolTranslation(...args),
-      setActivityStatus: (...args) => get().setActivityStatus(...args),
-      foldActivity: () => get().foldActivity(),
-      destroy: () => removeMessage(id),
-    };
-  }
 
   export function elements() {
     return { shell: shell!, messageContainer: messageContainer! };
@@ -49,26 +21,35 @@
   export function refreshEmpty() {
     emptyView?.refresh();
   }
-  export function insertMessages(batch: MessageProps[], position: 'start' | 'end') {
-    const added = Array.from(batch, (props) => ({ id: `msg-${++nextId}`, props }));
+  export function setEntries(next: readonly SessionTranscriptEntry[], nextItemId?: number) {
     flushSync(() => {
-      items = position === 'start' ? [...added, ...items] : [...items, ...added];
+      entries = next;
+      if (nextItemId !== undefined) overrideItemId = nextItemId;
     });
-    return added.map(({ id }) => ({ id, element: itemElements.get(id)!, view: toView(id) }));
   }
-  export function removeMessage(id: string) {
-    flushSync(() => {
-      items = items.filter((item) => item.id !== id);
-      views.delete(id);
-      itemElements.delete(id);
-    });
+  export function getEntryElement(id: string): HTMLElement | undefined {
+    return itemElements.get(id);
   }
   export function clearMessages() {
     flushSync(() => {
-      items = [];
-      views.clear();
+      entries = [];
       itemElements.clear();
     });
+  }
+
+  function handleCopy(entry: SessionTranscriptEntry, markdown: boolean): boolean {
+    const el = itemElements.get(entry.id);
+    if (copyEntry) return copyEntry(entry, el, markdown);
+    if (!commands) return false;
+    if (entry.kind === 'user') return commands.copyText(entry.text ?? '');
+    if (markdown) return commands.copyText(entry.snapshot.answerMarkdown);
+    return commands.copyText(entry.snapshot.answerMarkdown);
+  }
+
+  function handleOpenUserImage(entry: Extract<SessionTranscriptEntry, { kind: 'user' }>, index: number) {
+    if (!entry.images?.length || !commands) return;
+    const anchor = itemElements.get(entry.id) ?? messageContainer;
+    if (anchor) commands.openImage(anchor, entry.images, index);
   }
 </script>
 
@@ -78,12 +59,33 @@
     tabindex="-1"
     class={['message-container flex select-text flex-col overflow-y-auto pb-7 outline-none', sidebar ? 'overflow-x-auto' : 'overflow-x-hidden px-1']}
   >
-    {#each items as item (item.id)}
-      <Message
-        bind:this={() => views.get(item.id), (instance) => (instance ? views.set(item.id, instance) : views.delete(item.id))}
-        bind:element={() => itemElements.get(item.id), (el) => (el ? itemElements.set(item.id, el) : itemElements.delete(item.id))}
-        {...item.props}
-      />
+    {#each entries as entry (entry.id)}
+      {#if entry.kind === 'user'}
+        <Message
+          bind:element={() => itemElements.get(entry.id), (el) => (el ? itemElements.set(entry.id, el) : itemElements.delete(entry.id))}
+          {t}
+          user={true}
+          text={entry.text}
+          images={entry.images}
+          reference={entry.reference}
+          locate={commands?.locateReference?.(entry.referenceLocation)}
+          references={entry.references?.map((r) => ({ ...r, locate: commands?.locateReference?.(r.location) }))}
+          {renderUserMarkdown}
+          openImage={(index) => handleOpenUserImage(entry, index)}
+          copy={(markdown) => handleCopy(entry, markdown)}
+        />
+      {:else}
+        <Message
+          bind:element={() => itemElements.get(entry.id), (el) => (el ? itemElements.set(entry.id, el) : itemElements.delete(entry.id))}
+          {t}
+          user={false}
+          response={entry.saved ? 'saved' : 'streaming'}
+          snapshot={entry.snapshot}
+          itemId={currentItemId}
+          {commands}
+          copy={(markdown) => handleCopy(entry, markdown)}
+        />
+      {/if}
     {/each}
   </div>
   {#if shell && messageContainer}

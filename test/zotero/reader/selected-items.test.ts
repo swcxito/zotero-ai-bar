@@ -1,7 +1,7 @@
 import { startCaptureMode, cancelCaptureMode } from '../../../src/modules/capture';
 import { assert } from 'chai';
 import { closeChatDialogsForShutdown } from '../../../src/runtime/chatDialog';
-import { getSharedToolDefinitions } from '../../../src/modules/agentTools';
+import { createAgentToolsContext, executeSharedTool, getSharedToolDefinitions } from '../../../src/modules/agentTools';
 import { ChatManager, Session } from '../../../src/modules/chatManager';
 import { carryGlobalReaderContext, globalReaderContextPrefix, snapshotGlobalReaderContext } from '../../../src/utils/globalReaderContext';
 import { getPref, setPref } from '../../../src/utils/prefs';
@@ -73,8 +73,7 @@ describe('Selected library papers in real Zotero', function () {
   });
 
   async function selected(input = {}) {
-    const definition = tools.get_selected_items;
-    return definition.execute(definition.inputSchema.parse(input), { experimental_context: session });
+    return executeSharedTool(tools.get_selected_items, input, {});
   }
 
   it('reads a real multi-selection from a global session and paginates it', async function () {
@@ -92,7 +91,11 @@ describe('Selected library papers in real Zotero', function () {
   it('passes a selected paper ID to the real read handler and extracts its PDF text', async function () {
     await pane.selectItem(first.id);
     const result = await selected();
-    const read = await tools.read.execute({ itemId: result.items[0].itemId, pageNumber: 1 }, { experimental_context: session });
+    const read = await executeSharedTool(
+      tools.read,
+      { itemId: result.items[0].itemId, pageNumber: 1 },
+      { context: createAgentToolsContext(session).read }
+    );
     assert.equal(read.title, first.getField('title'));
     assert.include(read.text, 'Selected library full text fixture');
   });
@@ -134,7 +137,11 @@ describe('Selected library papers in real Zotero', function () {
       assert.isTrue(tools[name].inputSchema.safeParse({ ...input, itemId: attachment.id }).success);
       assert.isTrue(article[name].inputSchema.safeParse(input).success);
     }
-    const articleRead = await article.read.execute({ pageNumber: 1 }, { experimental_context: { kind: 'article', itemId: attachment.id } });
+    const articleRead = await executeSharedTool(
+      article.read,
+      { pageNumber: 1 },
+      { context: { sessionKind: 'article', defaultItemId: attachment.id } }
+    );
     assert.equal(articleRead.attachmentId, attachment.id);
   });
 
@@ -413,7 +420,7 @@ describe('Selected library papers in real Zotero', function () {
     await translated.saveTx();
     const preference = getPref('chat.attachmentReadStrategy');
     try {
-      const read = (itemId: number) => tools.read.execute({ itemId, pageNumber: 1 }, { experimental_context: session });
+      const read = (itemId: number) => executeSharedTool(tools.read, { itemId, pageNumber: 1 }, { context: createAgentToolsContext(session).read });
       const candidateIds = async () => (await read(first.id)).candidates.map((entry: { attachmentId: number }) => entry.attachmentId);
       setPref('chat.attachmentReadStrategy', 'prefer-original');
       assert.equal((await read(first.id)).attachmentId, attachment.id);
@@ -445,7 +452,10 @@ describe('Selected library papers in real Zotero', function () {
     const originalId = second.getAttachments()[0];
     const turn = new win.AbortController();
     const read = (input: { itemId: number; pageNumber?: number; startLine?: number }, signal = turn.signal) =>
-      tools.read.execute(input, { experimental_context: session, abortSignal: signal });
+      executeSharedTool(tools.read, input, {
+        context: createAgentToolsContext(session, { turnSignal: signal }).read,
+        abortSignal: signal,
+      });
     let prompts = 0;
     let accept = true;
     let chosenId: number | undefined;

@@ -1,5 +1,5 @@
 import type { ModelMessage } from 'ai';
-import { createCheckpointMessage, type ContextCheckpoint } from './contextCompaction';
+import { createCheckpointMessage, isCheckpointMessage, type ContextCheckpoint } from './contextCompaction';
 import { sanitizeCodexBinding, type CodexBinding } from './codex/policy';
 import type { TokenCounts } from './chatManager';
 import { formatReference, type ChatReference } from './chatReferences';
@@ -334,17 +334,32 @@ export function getConversationUpdatedAt(conversation: Pick<PersistedConversatio
     : conversation.lastMessageAt;
 }
 
+export function selectionTag(text: string): string {
+  return `<selection>\n${text}\n</selection>`;
+}
+
 export function turnsToContextMessages(turns: PersistedTurn[], checkpoint?: ContextCheckpoint): ModelMessage[] {
   let startIndex = 0;
   if (checkpoint?.coveredThroughTurnId) {
     const idx = turns.findIndex((t) => t.id === checkpoint.coveredThroughTurnId);
     if (idx >= 0) startIndex = idx + 1;
   }
+  // A source change resets live model context, even though earlier turns remain visible.
+  for (let i = turns.length - 1; i > startIndex; i--) {
+    if (turns[i].sourceLabel) {
+      startIndex = i;
+      break;
+    }
+  }
   const messages: ModelMessage[] = [];
   for (const turn of turns.slice(startIndex)) {
+    const prompt = turn.userText?.trim();
+    const reference = turn.referenceText?.trim();
     const userContent = turn.references?.length
       ? turn.references.map((entry) => formatReference(entry)).join('') + (turn.userText || '')
-      : turn.userText?.trim() || turn.referenceText?.trim();
+      : prompt && reference && !prompt.includes(reference)
+        ? `${selectionTag(reference)}\n\n${prompt}`
+        : prompt || reference;
     if (userContent) {
       messages.push({ role: 'user', content: userContent });
     }
@@ -553,7 +568,7 @@ function contentToText(content: any): string {
 
 export function normalizeTextContext(messages: ModelMessage[], maxRounds: number): PersistedTextMessage[] {
   const textMessages = messages
-    .filter((message) => message.role === 'user' || message.role === 'assistant')
+    .filter((message) => (message.role === 'user' || message.role === 'assistant') && !isCheckpointMessage(message))
     .map((message) => ({ role: message.role as 'user' | 'assistant', content: contentToText((message as any).content) }))
     .filter(isTextMessage);
   const starts: number[] = [];

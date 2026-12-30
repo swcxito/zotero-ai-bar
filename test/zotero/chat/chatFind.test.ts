@@ -1,7 +1,7 @@
 import { assert } from 'chai';
 import { config } from '../../../package.json';
 import { closeChatFind, findChatText, installChatFindShortcut } from '../../../src/ui/hosts/chat/chatFind';
-import { appendChatMessage, getChatMessageView, removeChatMessage } from '../../../src/ui/hosts/chat/messages';
+import { ChatBox, removeChatMessage } from '../../../src/ui/hosts/chat/messages';
 
 describe('chat find', function () {
   const scope = globalThis as any;
@@ -81,12 +81,20 @@ describe('chat find', function () {
   });
 
   it('tracks visible reasoning when the card folds and reopens with find active', async function () {
-    const box = appendChatMessage(container, { response: 'streaming' });
+    const box = ChatBox({
+      doc,
+      response: 'streaming',
+      snapshot: {
+        revision: 1,
+        started: true,
+        complete: true,
+        aborted: false,
+        answerMarkdown: '',
+        message: { id: 'reason', role: 'assistant', parts: [{ type: 'reasoning', text: 'innerneedle', state: 'done' }] },
+      },
+    });
+    container.appendChild(box);
     try {
-      const view = getChatMessageView(box)!;
-      const reasoning = view.addReasoning('Thinking');
-      view.updateTool(reasoning.id, 'Done', { kind: 'reasoning', text: 'innerneedle' }, false);
-      view.finish();
       const toggle = box.querySelector<HTMLButtonElement>('.tool-call-header')!;
       assert.isEmpty(texts('innerneedle'));
       press(container, 'f', { ctrlKey: true });

@@ -33,6 +33,7 @@ const {
   buildAgyPrompt,
   constantTimeEqual,
   ensureLoopbackNoProxy,
+  isAllowedAgyToolCall,
   redactAgyError,
   resolveAgySessionModel,
 } = await import(protocolUrl);
@@ -176,6 +177,29 @@ test('denies all built-in tools and only permits allowlisted Zotero MCP tools in
   assert.deepEqual(agyPermissionResult({ toolCall: { name: 'mcp_zotero_read' }, options }, allowed), {
     outcome: { outcome: 'selected', optionId: 'allow' },
   });
+  // agy 1.6+ lazy MCP invocation via call_mcp_tool (args or rawInput).
+  const lazyAllowedArgs = { name: 'call_mcp_tool', args: { ServerName: 'zotero', ToolName: 'read', Arguments: {} } };
+  const lazyAllowedRaw = { name: 'call_mcp_tool', rawInput: { ServerName: 'zotero', ToolName: 'read', Arguments: {} } };
+  assert.equal(isAllowedAgyToolCall(lazyAllowedArgs, allowed), true);
+  assert.equal(isAllowedAgyToolCall(lazyAllowedRaw, allowed), true);
+  assert.deepEqual(agyPermissionResult({ toolCall: lazyAllowedArgs, options }, allowed), {
+    outcome: { outcome: 'selected', optionId: 'allow' },
+  });
+  assert.deepEqual(agyPermissionResult({ toolCall: lazyAllowedRaw, options }, allowed), {
+    outcome: { outcome: 'selected', optionId: 'allow' },
+  });
+  // Must deny call_mcp_tool targeting another MCP server, unlisted Zotero tool, or without allowlist.
+  assert.equal(isAllowedAgyToolCall({ name: 'call_mcp_tool', args: { ServerName: 'filesystem', ToolName: 'read' } }, allowed), false);
+  assert.deepEqual(
+    agyPermissionResult({ toolCall: { name: 'call_mcp_tool', args: { ServerName: 'filesystem', ToolName: 'read' } }, options }, allowed),
+    { outcome: { outcome: 'selected', optionId: 'deny' } }
+  );
+  assert.deepEqual(agyPermissionResult({ toolCall: { name: 'call_mcp_tool', args: { ServerName: 'zotero', ToolName: 'bash' } }, options }, allowed), {
+    outcome: { outcome: 'selected', optionId: 'deny' },
+  });
+  assert.deepEqual(agyDenyPermissionResult({ toolCall: lazyAllowedArgs, options }), {
+    outcome: { outcome: 'selected', optionId: 'deny' },
+  });
   assert.deepEqual(agyPermissionResult({ toolCall: { name: 'read_file' }, options }, allowed), {
     outcome: { outcome: 'selected', optionId: 'deny' },
   });
@@ -245,7 +269,8 @@ test('AgyAcpClient parses split JSON lines, dispatches server requests and rejec
 });
 
 test('all new TypeScript modules parse', async () => {
-  for (const name of ['protocol', 'runtime', 'backend', 'settings', 'tools', 'mcpServer']) assert.ok(stripTypeScriptTypes(await source(name)));
+  for (const name of ['protocol', 'runtime', 'backend', 'settings', '../subscriptionTools', 'mcpServer'])
+    assert.ok(stripTypeScriptTypes(await source(name)));
 });
 
 // Runtime tests with mocked Gecko Subprocess and loopback MCP server.
@@ -715,7 +740,7 @@ test('cancellation sends session/cancel, kills stalled child and never starts if
 
 // Backend-to-UI contract tests.
 let uiEvents = [];
-let renderContexts = [];
+
 let fakeResponse;
 let capturedModel;
 let capturedPrompt;
@@ -741,25 +766,131 @@ globalThis.__agyBackendFixture = {
     globalThis.__agyBackendFixture.toolHooks.push(beforeTool);
     return { tools: [{ name: 'read' }], call: async () => ({ content: [] }) };
   },
-  start: () => uiEvents.push('start'),
-  update: async (data) => {
-    renderContexts.push(data.renderContext);
-    uiEvents.push(['update', data.fullText, data.segmentText, data.force]);
+  beginTurnDisplay: (session, _backend, token) => {
+    uiEvents.push('start');
+    const segments = [];
+    const active = new Map();
+    const chunks = {
+      closed: false,
+      push(chunk) {
+        if (this.closed) return;
+        if (chunk.type === 'text-start') {
+          active.set(chunk.id, '');
+        } else if (chunk.type === 'text-delta') {
+          const prev = active.get(chunk.id) ?? '';
+          const next = prev + chunk.delta;
+          active.set(chunk.id, next);
+          const idx = segments.findIndex((s) => s.id === chunk.id);
+          if (idx >= 0) segments[idx].text = next;
+          else segments.push({ id: chunk.id, text: next });
+          uiEvents.push(['update', segments.map((s) => s.text).join('\n\n'), next, false]);
+        } else if (chunk.type === 'text-end') {
+          const cur = active.get(chunk.id);
+          active.delete(chunk.id);
+          if (cur) uiEvents.push(['update', segments.map((s) => s.text).join('\n\n'), cur, true]);
+        }
+      },
+      pushTranslation(_id, payload) {
+        uiEvents.push(['translation', payload.data]);
+      },
+      flushBuffered() {},
+      finish() {
+        this.closed = true;
+      },
+      abort() {
+        this.closed = true;
+      },
+      fail() {
+        this.closed = true;
+      },
+    };
+    const runner = { chunks, done: Promise.resolve({}), getLatestSnapshot: () => ({}) };
+    if (session?.pending) session.pending.streamRunner = runner;
+    return {
+      messageId: 'msg-agy-1',
+      token,
+      runner,
+      async finish(opts = {}) {
+        if (!chunks.closed) {
+          for (const [id, text] of active.entries()) {
+            if (text) uiEvents.push(['update', segments.map((s) => s.text).join('\n\n'), text, true]);
+            active.delete(id);
+          }
+          chunks.closed = true;
+        }
+        if (opts.error !== undefined) uiEvents.push(['error', opts.error]);
+        else uiEvents.push(['end', opts.usage, opts.aborted]);
+        return { answerMarkdown: segments.map((s) => s.text).join('\n\n') };
+      },
+    };
   },
-  end: (_session, usage, aborted) => uiEvents.push(['end', usage, aborted]),
-  error: (data) => uiEvents.push(['error', data.error]),
-  translation: (_session, value) => uiEvents.push(['translation', value]),
+  CumulativeTextAdapter: class {
+    constructor(chunks, prefix = 'seg') {
+      this.chunks = chunks;
+      this.prefix = prefix;
+      this.seq = 0;
+      this.id = undefined;
+      this.emitted = '';
+    }
+    pushSnapshot(snapshot) {
+      if (!snapshot || snapshot === this.emitted) return;
+      if (!this.id) {
+        this.id = `${this.prefix}:${++this.seq}`;
+        this.chunks.push({ type: 'text-start', id: this.id });
+      }
+      if (snapshot.startsWith(this.emitted)) {
+        const delta = snapshot.slice(this.emitted.length);
+        if (delta) {
+          this.emitted = snapshot;
+          this.chunks.push({ type: 'text-delta', id: this.id, delta });
+        }
+        return;
+      }
+      this.chunks.push({ type: 'text-end', id: this.id });
+      this.id = `${this.prefix}:${++this.seq}`;
+      this.emitted = snapshot;
+      this.chunks.push({ type: 'text-start', id: this.id });
+      this.chunks.push({ type: 'text-delta', id: this.id, delta: snapshot });
+    }
+    splitSegment() {
+      if (this.id) {
+        this.chunks.push({ type: 'text-end', id: this.id });
+        this.id = undefined;
+        this.emitted = '';
+      }
+    }
+  },
+  toTranslationData: (value) => ({
+    textType: value.textType,
+    originalText: value.originalText,
+    translatedText: value.translatedText,
+    pos: value.pos,
+    pronunciation: value.pronunciation,
+    explanation: value.explanation,
+    fullForm: value.fullForm,
+    otherMeanings: value.otherMeanings ?? [],
+    examples: value.examples ?? [],
+  }),
   normalize: (value) => (value?.textType && value?.translatedText ? value : undefined),
 };
 
 let backendCode = stripTypeScriptTypes(await source('backend'));
 backendCode = backendCode.replace(
+  /import \{ publishSubscriptionTranslation, isCancelledTurn \} from '[^']+';/,
+  stripTypeScriptTypes(await source('../subscriptionTurn'))
+);
+backendCode = backendCode.replace(
   /import \{ normalizeTranslationResultCandidate[^;]+;/,
   'const normalizeTranslationResultCandidate = globalThis.__agyBackendFixture.normalize;'
 );
 backendCode = backendCode.replace(
-  /import \{ onLLMStreamStartV2[^;]+;/,
-  'const { start: onLLMStreamStartV2, update: onLLMStreamUpdateV2, end: onLLMStreamEndV2, error: onLLMStreamErrorV2, translation: onTranslationResultV2 } = globalThis.__agyBackendFixture;'
+  /import \{ toTranslationData [^;]+;/,
+  'const toTranslationData = globalThis.__agyBackendFixture.toTranslationData;'
+);
+backendCode = backendCode.replace(/import \{ beginTurnDisplay[^;]+;/, 'const beginTurnDisplay = globalThis.__agyBackendFixture.beginTurnDisplay;');
+backendCode = backendCode.replace(
+  /import \{ CumulativeTextAdapter \} from '[^']+';/,
+  'const { CumulativeTextAdapter } = globalThis.__agyBackendFixture;'
 );
 backendCode = backendCode.replace("from './protocol'", `from '${protocolUrl}'`);
 backendCode = backendCode.replace(/import \{ runAgy \} from '[^']+';/, 'const runAgy = globalThis.__agyBackendFixture.run;');
@@ -775,6 +906,9 @@ backendCode = backendCode.replace(
 const { streamAgy } = await import(dataUrl(backendCode));
 
 const makeSession = (mode = 'normal', extra = {}) => ({
+  ensureRequestToken() {
+    return { sessionId: this.id, requestId: this.pending.requestId ?? 1, pending: this.pending, abortController: this.pending.abortController };
+  },
   pending: { abortController: new AbortController() },
   effectiveChatMode: mode,
   thinkingEffort: 'none',
@@ -807,26 +941,23 @@ test('backend renders streamed text, reports usage and triggers version refresh'
   assert.deepEqual(globalThis.__agyBackendFixture.refreshes, [['1.5.18']]);
 });
 
-test('streaming text renders every delta with one render cache, so a slow answer does not arrive in jumps', async () => {
+test('forwards every short text delta to the shared stream renderer', async () => {
   const fixture = globalThis.__agyBackendFixture;
   fixture.agentRun = async (onText) => {
     for (const text of ['The', 'The method', 'The method uses', 'The method uses EEG.']) await onText(text, text);
     return { text: 'The method uses EEG.', segment: 'The method uses EEG.', path: '/bin/agy', version: '1.0.0' };
   };
-  renderContexts = [];
+
   try {
     await streamAgy([{ role: 'user', content: 'q' }], makeSession('normal'));
   } finally {
     fixture.agentRun = undefined;
   }
   const updates = uiEvents.filter((event) => event[0] === 'update');
-  // Each delta is shorter than the chat's 20-character gate, so every update must be forced.
   assert.deepEqual(
-    updates.slice(0, 4).map((update) => [update[1], update[3]]),
-    ['The', 'The method', 'The method uses', 'The method uses EEG.'].map((text) => [text, true])
+    updates.filter((event) => !event[3]).map((event) => event[1]),
+    ['The', 'The method', 'The method uses', 'The method uses EEG.']
   );
-  assert.ok(renderContexts[0] instanceof Map);
-  assert.ok(renderContexts.every((context) => context === renderContexts[0]));
 });
 
 test('backend Agent mode flushes pre-tool text before tool card and renders post-tool text below it', async () => {
@@ -930,22 +1061,32 @@ globalThis.__agyToolFixture = {
   start: (_s, info) => toolEvents.push(['start', info.toolName]),
   end: (_s, info) => toolEvents.push(['end', info.toolName]),
 };
-let toolsCode = stripTypeScriptTypes(await source('tools'));
+let toolsCode = stripTypeScriptTypes(await source('../subscriptionTools'));
 toolsCode = toolsCode.replace(/import \{ asSchema[^;]+;/, 'const asSchema = globalThis.__agyToolFixture.asSchema;');
 toolsCode = toolsCode.replace(
-  /import \{ getSharedToolDefinitions \} from '[^']+';/,
-  'const getSharedToolDefinitions = () => globalThis.__agyToolFixture.definitions;'
+  /import \{ createAgentToolsContext, executeSharedTool, getSharedToolDefinitions \} from '[^']+';/,
+  `const getSharedToolDefinitions = () => globalThis.__agyToolFixture.definitions;
+const createAgentToolsContext = (session, opts) => ({
+  read: { sessionKind: session?.kind ?? 'article', defaultItemId: session?.itemId },
+  grep: { sessionKind: session?.kind ?? 'article', defaultItemId: session?.itemId },
+  capture_page: { sessionKind: session?.kind ?? 'article', defaultItemId: session?.itemId, imageSupport: opts?.imageSupport ?? true },
+  ask_user: { askUser: async () => [] },
+  add_paper: {},
+});
+const executeSharedTool = async (def, raw, opts) => def.execute(def.inputSchema.parse(raw), { context: opts.context, abortSignal: opts.abortSignal, toolCallId: opts.toolCallId, messages: opts.messages });`
 );
-toolsCode = toolsCode.replace(
-  /import \{ onToolCallEndV2[^;]+;/,
-  'const { start: onToolCallStartV2, end: onToolCallEndV2 } = globalThis.__agyToolFixture;'
-);
+toolsCode = toolsCode.replace(/import type \{ ChatUIMessageChunk \} from '[^']+';/, '');
 const { zoteroAgyToolServer } = await import(dataUrl(toolsCode));
 
 test('zoteroAgyToolServer validates args, returns capture_page images, deduplicates add_paper and enforces cap', async () => {
   toolEvents = [];
   addPaperRuns = 0;
-  const server = zoteroAgyToolServer({ kind: 'article' }, undefined, []);
+  const recordAgyChunk = (chunk) => {
+    if (chunk.type === 'tool-input-available') toolEvents.push(['start', chunk.toolName]);
+    else if (chunk.type === 'tool-output-available') toolEvents.push(['end', chunk.toolName]);
+    else if (chunk.type === 'tool-output-error') toolEvents.push(['end', chunk.toolName ?? 'tool']);
+  };
+  const server = zoteroAgyToolServer({ kind: 'article' }, undefined, [], async () => {}, recordAgyChunk);
   const r1 = await server.call('read', { itemId: 7 }, 't1');
   assert.deepEqual(JSON.parse(r1.content[0].text), { text: 'item-7' });
   const rImg = await server.call('capture_page', {}, 't2');

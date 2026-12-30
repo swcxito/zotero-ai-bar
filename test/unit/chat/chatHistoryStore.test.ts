@@ -549,6 +549,12 @@ describe('chatHistoryStore', function () {
         conversationCreatedAt: 100,
         conversationLastMessageAt: 100,
         persistedTurns: [...initialConv.turns],
+        lastAssistantMessageId: 'local-answer',
+        lastTurnSnapshot: {
+          historyLengthBeforeTurn: 2,
+          userMessage: { role: 'user', content: 'Q3 (local streaming)' },
+          systemMessage: { role: 'system', content: 'sys' },
+        },
         persistedContextMessages: [
           { role: 'user', content: 'Q1' },
           { role: 'assistant', content: 'A1' },
@@ -622,6 +628,25 @@ describe('chatHistoryStore', function () {
       assert.deepEqual(
         session.conversationHistory.map((m: any) => m.content),
         expectedContextContents
+      );
+      let resent;
+      cm.sendChatRequest = async (params: any) => {
+        resent = params.messagesOverride.userMessage.content;
+      };
+      await cm.regenerateLastResponse(session);
+      assert.equal(resent, 'Q3 (local streaming)');
+      assert.deepEqual(
+        session.conversationHistory.map((m: any) => m.content),
+        expectedContextContents.slice(0, 4)
+      );
+      const retried = cm.historyStore.get('conv-streaming');
+      assert.deepEqual(
+        retried.turns.map((t: any) => t.id),
+        ['turn-1', 'turn-2-remote']
+      );
+      assert.deepEqual(
+        retried.contextMessages.map((m: any) => m.content),
+        expectedContextContents.slice(0, 4)
       );
     } finally {
       (globalThis as any).Zotero = prevZotero;

@@ -16,8 +16,7 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
-import type { ChatImage } from '../../../utils/chatImages';
-import { imageDraft, showChatImages, MAX_IMAGES } from './imagePreview';
+import { imageDraft, MAX_IMAGES } from './imagePreview';
 import { findReplyStyle } from '../../../utils/replyStyle';
 import { isReplyStylePrompt } from '../../../utils/userPrompts';
 import { openPromptEditor } from '../promptEditor';
@@ -38,7 +37,7 @@ import { windowServices } from '../../../runtime/windowServices';
 import type { ComposerProps, ComposerView } from '../../chat/contract';
 import { checkModelSupportsImage, getActiveModelContextLimit, promptModelImageUnsupported } from '../../../utils/providers';
 import { contextTokenInfo, type ContextTokenInfo } from '../../../utils/tokenUsage';
-import { appendUserMessageBubble } from './messages';
+import { chatStreamStore } from '../../../modules/chatStreamStore';
 import { readChatTextDraft, writeChatTextDraft } from '../../../utils/chatDraft';
 import { applyChatInputFontSize } from '../../../utils/chatFontSize';
 import { isUsableNode } from '../../../utils/domLife';
@@ -228,10 +227,6 @@ export function createInputAreaSession(
     composer.setHint(hints);
   }
 
-  function openBubbleImageViewer(images: ChatImage[], index: number) {
-    if (element) showChatImages(element, images, index, sourceTabId);
-  }
-
   async function handleSend(text: string) {
     const imageCount = preview.getCount();
     const sendingSession = session;
@@ -272,19 +267,13 @@ export function createInputAreaSession(
       preview.render();
     }
 
-    const userBubble = appendUserMessageBubble(
-      messageContainer,
+    chatStreamStore.appendUserEntry(requestContext.sessionId, {
       text,
-      attachments,
-      openBubbleImageViewer,
-      selectionSnapshot.text,
-      selectionSnapshot.location,
-      references && displayReferences(references)
-    );
-    if (opts?.onRenderUserBubble) {
-      await opts.onRenderUserBubble(userBubble, text, requestContext.sessionId);
-      if (disposed || !messageContainer.isConnected || !userBubble.isConnected) return;
-    }
+      images: attachments.length > 0 ? attachments : undefined,
+      reference: selectionSnapshot.text,
+      referenceLocation: selectionSnapshot.location,
+      references: references && displayReferences(references),
+    });
     messageContainer.scrollTo({ top: messageContainer.scrollHeight, behavior: 'smooth' });
 
     if (references) {

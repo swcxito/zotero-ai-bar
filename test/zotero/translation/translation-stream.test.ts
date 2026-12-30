@@ -2,12 +2,14 @@ import { assert } from 'chai';
 import { ChatBox, disposeChatMessage } from '../../../src/ui/hosts/chat/messages';
 import { Session } from '../../../src/modules/chatManager';
 import { consumeTranslationStream, buildRequestSettings, buildModelSettings, streamTranslationV2 } from '../../../src/modules/llm';
-import { onReasoningEndV2 } from '../../../src/ui/hosts/chat/chatUI';
+import { beginTurnDisplay, createChatViewCommands, type TurnDisplayHandle } from '../../../src/ui/hosts/chat/chatUI';
+import { chatStreamStore } from '../../../src/modules/chatStreamStore';
 import { config } from '../../../package.json';
 
 describe('shared translation streams and request options in isolated Zotero', function () {
   let wrapper: HTMLElement;
   let session: Session;
+  let display: TurnDisplayHandle | undefined;
 
   before(function () {
     assert.include(PathUtils.profileDir.replace(/\\/g, '/'), '/.scaffold/test/profile');
@@ -16,26 +18,48 @@ describe('shared translation streams and request options in isolated Zotero', fu
   });
 
   beforeEach(function () {
-    session = new Session('translation-stream-fixture', { kind: 'translation' });
+    session = new Session(`translation-stream-fixture-${Date.now()}`, { kind: 'translation' });
     const doc = Zotero.getMainWindow().document;
-    wrapper = ChatBox({ doc, response: 'streaming' });
+    const commands = createChatViewCommands({ sessionId: session.id, getSession: () => session });
+    wrapper = ChatBox({ doc, response: 'streaming', commands });
     doc.documentElement.appendChild(wrapper);
     session.pending = { messagePop: wrapper, abortController: new AbortController() };
+    display = beginTurnDisplay(session, 'api', session.ensureRequestToken(), { coalesceMs: 16 });
   });
 
-  afterEach(function () {
-    onReasoningEndV2(session, true);
+  afterEach(async function () {
+    if (display && !display.runner.chunks.closed) {
+      await display.finish({ aborted: true });
+    }
+    display = undefined;
+    chatStreamStore.deleteSession(session.id);
     disposeChatMessage(wrapper);
     wrapper.remove();
   });
+  function toReadableStream<T>(input: ReadableStream<T> | AsyncIterable<T>): ReadableStream<T> {
+    if (typeof (input as any).getReader === 'function') return input as ReadableStream<T>;
+    const iterator = (input as AsyncIterable<T>)[Symbol.asyncIterator]();
+    return new ReadableStream<T>({
+      async pull(controller) {
+        const { value, done } = await iterator.next();
+        if (done) controller.close();
+        else controller.enqueue(value);
+      },
+      async cancel() {
+        await iterator.return?.();
+      },
+    });
+  }
+
   function consume(parts: AsyncIterable<any>, structured: boolean, output?: any) {
     return consumeTranslationStream(
-      { fullStream: parts, output: Promise.resolve(output), usage: Promise.resolve({ outputTokens: 12 }) },
+      { stream: toReadableStream(parts), output: Promise.resolve(output), usage: Promise.resolve({ outputTokens: 12 }) },
       {
-        model: {},
+        model: {} as any,
         modelSelection: { providerId: 'openai', modelId: 'fixture' },
         messages: [],
         session,
+        runner: display?.runner,
         providerOptions: {},
         strict: false,
         selectedText: 'source',
@@ -62,9 +86,15 @@ describe('shared translation streams and request options in isolated Zotero', fu
       );
       assert.equal(result.output?.translatedText, '译文');
       assert.equal(result.partialTranslatedText, '译文');
-      assert.equal(result.usage?.outputTokens, 12);
+      assert.equal(result.usage?.completionTokens, 12);
+      for (let i = 0; i < 40; i++) {
+        const r = wrapper.querySelector('.chat-reasoning .tool-call-details');
+        if (wrapper.textContent?.includes('译文') && (!r || r.classList.contains('max-h-0'))) break;
+        await Zotero.Promise.delay(10);
+      }
       assert.include(wrapper.textContent!, '译文');
-      assert.isUndefined(session.pending.reasoningBox);
+      const reasoning = wrapper.querySelector('.chat-reasoning .tool-call-details');
+      assert.isTrue(!reasoning || reasoning.classList.contains('max-h-0'), 'reasoning card closes even without reasoning-end');
     });
   }
 
@@ -74,6 +104,7 @@ describe('shared translation streams and request options in isolated Zotero', fu
     const plain = await consume(events([{ type: 'text-delta', text: '普通译文' }]), false);
     assert.isTrue(plain.plainText);
     assert.equal(plain.rawText, '普通译文');
+    for (let i = 0; i < 40 && !wrapper.textContent?.includes('普通译文'); i++) await Zotero.Promise.delay(10);
     assert.include(wrapper.textContent!, '普通译文');
   });
   for (const replace of [true, false]) {
@@ -124,8 +155,9 @@ describe('shared translation streams and request options in isolated Zotero', fu
       assert.equal(buildRequestSettings({ providerId: 'openai', modelId: 'fixture' }, 'high').maxOutputTokens, 10000);
       assert.equal(buildRequestSettings({ providerId: 'openai', modelId: 'fixture' }, 'none').maxOutputTokens, 2000);
       const anthropic = buildRequestSettings({ providerId: 'anthropic', modelId: 'fixture' }, 'high');
-      assert.equal(anthropic.providerOptions.anthropic.thinking.budgetTokens, 8192);
-      assert.equal(anthropic.maxOutputTokens, 14288);
+      assert.equal(anthropic.reasoning, 'high');
+      assert.isUndefined(anthropic.providerOptions.google);
+      assert.equal(anthropic.maxOutputTokens, 10192);
       Zotero.Prefs.set(`${config.prefsPrefix}.llm.temperatureEnabled`, true, true);
       Zotero.Prefs.set(`${config.prefsPrefix}.llm.temperature100`, 70, true);
       addon.data.userProviderConfigV2.addedModels = [

@@ -1,22 +1,16 @@
+import { publishSubscriptionTranslation, isCancelledTurn } from '../subscriptionTurn';
 import type { ModelMessage } from 'ai';
 import type { Session, TokenUsage } from '../chatManager';
-import { normalizeTranslationResultCandidate, type TranslationRequestMeta } from '../../utils/translation';
-import {
-  onLLMStreamStartV2,
-  onLLMStreamUpdateV2,
-  onLLMStreamEndV2,
-  onLLMStreamErrorV2,
-  onToolCallEndV2,
-  onToolCallStartV2,
-  onTranslationResultV2,
-} from '../../ui/hosts/chat/chatUI';
+import type { TranslationRequestMeta } from '../../utils/translation';
+import { beginTurnDisplay, type TurnDisplayHandle } from '../../ui/hosts/chat/chatUI';
+import { CumulativeTextAdapter } from '../uiMessageStream';
+import type { ChatUIMessageChunk } from '../../types/chatUIMessage';
 import { getPref } from '../../utils/prefs';
-import type { MarkdownRenderContext } from '../../utils/markdown';
 import { buildClaudeFollowUp, buildClaudeInput, claudeCodeModelSelection, claudeEffort, redactClaudeError, type ClaudeToolEvent } from './protocol';
 import { ClaudeLiveProcess, runClaudeCode } from './runtime';
 import { contextFingerprint } from '../codex/policy';
 import { claudeCodeEfforts, refreshClaudeCodeModels } from './settings';
-import { zoteroToolServer } from './tools';
+import { zoteroToolServer } from '../subscriptionTools';
 
 /** Chat sessions' kept CLI processes, in LRU order by session id. Translation always uses a one-off process. */
 const liveProcesses = new Map<string, ClaudeLiveProcess>();
@@ -51,11 +45,6 @@ function evictIdleLiveProcesses(maxCount: number): void {
   }
 }
 
-/**
- * Verify that `onLLMStreamEndV2` only appended this turn's own user/assistant
- * messages onto `historyBefore` (and did not merge remote WebDAV turns or rewrite
- * earlier history that the kept CLI process never saw).
- */
 function historyAppendedOnlyCurrentTurn(
   historyBeforeLength: number,
   historyBeforeFingerprint: string,
@@ -74,11 +63,6 @@ function historyAppendedOnlyCurrentTurn(
   return tail.length === 1 && tail[0]?.role === 'assistant';
 }
 
-/**
- * Reuse the session's process only when it was started with the same settings and
- * system prompt and its conversation is exactly AI Bar's current history; otherwise
- * start a new one that receives the whole history.
- */
 async function liveProcessFor(
   session: Session,
   messages: ModelMessage[],
@@ -93,7 +77,6 @@ async function liveProcessFor(
   const key = JSON.stringify([model, effort ?? '', agent, system, allowCustom]);
   const existing = liveProcesses.get(session.id);
   if (existing?.matches(key, contextFingerprint(session.conversationHistory))) {
-    // Refresh LRU recency and protect from concurrent eviction before run() starts.
     liveProcesses.delete(session.id);
     liveProcesses.set(session.id, existing);
     inFlightLiveProcesses.add(existing);
@@ -125,19 +108,23 @@ export async function streamClaudeCode(
   session: Session,
   translation?: TranslationRequestMeta
 ): Promise<void> {
-  const controller = session.pending.abortController;
-  const signal = controller?.signal;
+  const token = session.ensureRequestToken();
+  const signal = token.abortController?.signal;
+
+  let display: TurnDisplayHandle | undefined;
   let usage: TokenUsage | undefined;
   let liveTurn: ClaudeLiveProcess | undefined;
   let liveCommitted = false;
+
   try {
-    onLLMStreamStartV2(session);
+    display = beginTurnDisplay(session, 'claude-code', token);
+    const chunks = display.runner.chunks;
+    const textAdapter = new CumulativeTextAdapter(chunks, 'claude-seg');
     const messages = await messagesPromise;
     if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
     const agent = !translation && session.effectiveChatMode === 'agent';
     const model = claudeCodeModelSelection(translation?.modelKey, addon.data.userProviderConfigV2?.active);
     if (!model) throw new Error('Select a Claude Code model first.');
-    // Same rule as Codex: translation uses the lowest level unless it follows the chat.
     const efforts = claudeCodeEfforts(model);
     const effort = claudeEffort(
       efforts,
@@ -145,40 +132,53 @@ export async function streamClaudeCode(
         ? efforts[0]
         : (session.pending.thinkingEffortOverride ?? session.claudeThinkingEffort ?? session.thinkingEffort)
     );
-    // Agent mode: each assistant message is its own text block, so text written
-    // after a tool call renders below that tool's card. Before a tool card is
-    // added, the text written so far is rendered in full.
-    // Render every delta, as the API and Codex paths do. Without force the chat waits for 20 new
-    // characters, which shows a slow model's answer in visible jumps. The cache keeps each render cheap,
-    // and the CLI reader waits for the render, so fast output is coalesced.
-    const renderContext: MarkdownRenderContext = new Map();
-    let unflushed: { fullText: string; segmentText: string } | undefined;
+
     let segmented = agent;
+    let lastFullText = '';
     const flushBeforeTool = async () => {
-      const pending = unflushed;
-      unflushed = undefined;
-      if (pending?.segmentText.trim() && !signal?.aborted) await onLLMStreamUpdateV2({ session, ...pending, force: true, renderContext });
+      textAdapter.splitSegment();
+      chunks.flushBuffered();
     };
-    const server = agent ? zoteroToolServer(session, signal, messages, flushBeforeTool) : undefined;
+    const server = agent ? zoteroToolServer(session, signal, messages, flushBeforeTool, (c) => chunks.push(c)) : undefined;
     const onText = async (fullText: string, segmentText: string) => {
       if (translation || signal?.aborted) return;
-      unflushed = { fullText, segmentText };
-      if (!segmented) return onLLMStreamUpdateV2({ session, fullText, force: true, renderContext });
-      if (!segmentText.trim()) return;
-      await onLLMStreamUpdateV2({ session, fullText, segmentText, force: true, renderContext });
-      // Already shown in full, so the flush before the next tool card has nothing to add.
-      if (unflushed?.fullText === fullText && unflushed.segmentText === segmentText) unflushed = undefined;
+      if (!segmented) {
+        lastFullText = fullText;
+        textAdapter.pushSnapshot(fullText);
+        return;
+      }
+      if (segmentText.trim()) {
+        textAdapter.pushSnapshot(segmentText);
+      } else if (fullText !== lastFullText && !segmentText) {
+        textAdapter.splitSegment();
+      }
+      lastFullText = fullText;
     };
     const onToolEvent = async (event: ClaudeToolEvent) => {
       if (signal?.aborted) return;
       segmented = true;
       if (event.kind === 'start') {
         await flushBeforeTool();
-        if (!signal?.aborted) onToolCallStartV2(session, { toolCallId: event.id, toolName: event.name, input: event.input ?? {} });
+        if (!signal?.aborted) {
+          chunks.push({
+            type: 'tool-input-available',
+            toolCallId: event.id,
+            toolName: event.name,
+            input: event.input ?? {},
+            dynamic: true,
+          } as ChatUIMessageChunk);
+        }
       } else {
-        onToolCallEndV2(session, { toolCallId: event.id, toolName: event.name, output: event.output ?? {} });
+        chunks.push({
+          type: 'tool-output-available',
+          toolCallId: event.id,
+          toolName: event.name,
+          output: event.output ?? {},
+          dynamic: true,
+        } as ChatUIMessageChunk);
       }
     };
+
     let result: Awaited<ReturnType<typeof runClaudeCode>>;
     const historyBefore = session.conversationHistory.slice();
     const historyBeforeFingerprint = contextFingerprint(historyBefore);
@@ -194,7 +194,6 @@ export async function streamClaudeCode(
       result = await live.run(input, signal, onText, server, onToolEvent);
     }
     if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-    // After a CLI upgrade the aliases point at new versions; update the menu names in the background.
     void refreshClaudeCodeModels(result.path, result.version).catch(() => undefined);
     if (result.usage) {
       const { cache_read_input_tokens: cachedTokens, cache_creation_input_tokens: cacheWriteTokens } = result.usage;
@@ -209,26 +208,19 @@ export async function streamClaudeCode(
         ...(result.contextWindow && result.contextWindow > 0 ? { contextWindow: result.contextWindow } : {}),
       };
     }
+
     if (translation) {
-      const text = result.text
-        .trim()
-        .replace(/^```(?:json)?\s*\n?/, '')
-        .replace(/\n?```$/, '');
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        throw new Error('Claude Code returned invalid translation JSON. Please retry.');
-      }
-      const normalized = normalizeTranslationResultCandidate(parsed, translation.selectedText);
-      if (!normalized) throw new Error('Claude Code returned an incomplete translation. Please retry.');
-      onTranslationResultV2(session, normalized);
-    } else if (!segmented) await onLLMStreamUpdateV2({ session, fullText: result.text, force: true, renderContext });
-    else if (result.segment.trim())
-      await onLLMStreamUpdateV2({ session, fullText: result.text, segmentText: result.segment, force: true, renderContext });
-    onLLMStreamEndV2(session, usage);
-    // Keep the process only if AI Bar's recorded history still matches what the CLI saw.
-    // Remote history merges (e.g. WebDAV sync while the turn ran) invalidate the CLI's context.
+      publishSubscriptionTranslation(chunks, token.requestId, result.text, translation.selectedText, {
+        invalid: 'Claude Code returned invalid translation JSON. Please retry.',
+        incomplete: 'Claude Code returned an incomplete translation. Please retry.',
+      });
+    } else if (!segmented) {
+      textAdapter.pushSnapshot(result.text);
+    } else if (result.segment.trim()) {
+      textAdapter.pushSnapshot(result.segment);
+    }
+
+    await display.finish({ usage });
     if (liveTurn) {
       if (historyAppendedOnlyCurrentTurn(historyBefore.length, historyBeforeFingerprint, userMessageBefore, session.conversationHistory)) {
         liveTurn.context = contextFingerprint(session.conversationHistory);
@@ -243,11 +235,12 @@ export async function streamClaudeCode(
       liveTurn.kill();
       if (liveProcesses.get(session.id) === liveTurn) liveProcesses.delete(session.id);
     }
-    if (signal?.aborted || (error as Error).name === 'AbortError' || (error as Error).name === 'FullTextRequestCancelledError')
-      onLLMStreamEndV2(session, usage, true);
-    else {
-      controller?.abort();
-      onLLMStreamErrorV2({ session, error: redactClaudeError((error as Error).message || 'Claude Code request failed.') });
+    if (isCancelledTurn(signal, error)) {
+      if (display) await display.finish({ usage, aborted: true });
+    } else {
+      token.abortController?.abort();
+      const target = display ?? beginTurnDisplay(session, 'claude-code', token);
+      await target.finish({ error: redactClaudeError((error as Error).message || 'Claude Code request failed.') });
     }
   } finally {
     if (liveTurn) inFlightLiveProcesses.delete(liveTurn);

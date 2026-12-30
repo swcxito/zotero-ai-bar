@@ -1,3 +1,5 @@
+import { bindSessionPageToStore } from '../../../src/ui/hosts/chat/messages';
+import { chatStreamStore } from '../../../src/modules/chatStreamStore';
 import { assert } from 'chai';
 import { closeChatDialogsForShutdown, openChatConfirmDialog, openChatSelectDialog } from '../../../src/runtime/chatDialog';
 import { promptModelImageUnsupported } from '../../../src/utils/providers';
@@ -462,8 +464,14 @@ describe('shared UI behavior in isolated Zotero', function () {
     const originalSend = addon.chatManager.sendChatRequest;
     const requests: any[] = [];
     let position: any = { pageIndex: 0 };
-    const messages = doc.createElement('div');
-    shell.appendChild(messages);
+    const sessionPage = getChatUI(doc).sessionPage(shell, {
+      sidebar: true,
+      t: getString,
+      turnLabel: String,
+      translationLabel: String,
+    });
+    const messages = sessionPage.messageContainer;
+    const binding = bindSessionPageToStore(id, sessionPage);
     addon.data.selection = {
       text: 'Selected reference',
       currentReader: { tabID: id, _internalReader: { getSelectionPosition: () => position } } as any,
@@ -495,6 +503,9 @@ describe('shared UI behavior in isolated Zotero', function () {
       assert.equal(wrapper.dataset.selectionHintVisible, 'false');
     } finally {
       api.dispose();
+      binding.dispose();
+      chatStreamStore.deleteSession(id);
+      sessionPage.destroy();
       addon.data.selection = originalSelection;
       addon.chatManager.sendChatRequest = originalSend;
       addon.chatManager.sessionsMap.delete(id);

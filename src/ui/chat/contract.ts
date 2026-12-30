@@ -1,5 +1,6 @@
 import type { ChatImage } from '../../utils/chatImages';
 import type { ContextTokenInfo } from '../../utils/tokenCount';
+import type { ChatMessageSnapshot, ChatViewCommands, SessionTranscriptEntry } from '../../types/chatUIMessage';
 import type { Render, WindowServices, DropdownMenuItem, MenuOptions } from '../shared/contract';
 
 export interface HistoryItem {
@@ -95,13 +96,20 @@ export interface WorkspaceView {
   destroy: () => void;
 }
 export type EmptyConfig = Omit<EmptyProps, 't' | 'container'>;
-export type SessionPageProps = Omit<NavigatorProps, 'shell' | 'messageContainer'> & { sidebar: boolean; empty?: EmptyConfig };
+export type SessionPageProps = Omit<NavigatorProps, 'shell' | 'messageContainer'> & {
+  sidebar: boolean;
+  empty?: EmptyConfig;
+  commands?: ChatViewCommands;
+  itemId?: number;
+  renderUserMarkdown?: (element: HTMLElement, text: string) => Promise<void> | void;
+  copyEntry?: (entry: SessionTranscriptEntry, element: HTMLElement | undefined, markdown: boolean) => boolean;
+};
 export interface SessionPageView {
   shell: HTMLElement;
   messageContainer: HTMLElement;
   refreshEmpty: () => void;
-  insertMessages: (props: MessageProps[], position: 'start' | 'end') => { id: string; element: HTMLElement; view: MessageView }[];
-  removeMessage: (id: string) => void;
+  setEntries: (entries: readonly SessionTranscriptEntry[], itemId?: number) => void;
+  getEntryElement: (id: string) => HTMLElement | undefined;
   clearMessages: () => void;
   destroy: () => void;
 }
@@ -159,9 +167,6 @@ export interface ChatUI {
   ) => { open: () => void; destroy: () => void };
 
   header: Render<HeaderData>;
-
-  activity: (target: HTMLElement, title: string) => ActivityView;
-
   mountHistory: MountHistory;
   mountMessage: (target: HTMLElement, props: MessageProps) => MessageView;
   mountComposer: (target: HTMLElement | ShadowRoot, props: ComposerProps) => ComposerView;
@@ -175,26 +180,7 @@ export interface ReplyUsage {
   totalTokens?: number;
 }
 export interface MessageView {
-  beginOutput: () => void;
-  disableRetry: () => void;
-  finish: (usage?: ReplyUsage, result?: { aborted?: boolean; error?: string }) => void;
-  ensureTextSegment: () => HTMLDivElement;
-  dropEmptyTextSegments: () => void;
-  updateTextSegment: (segment: HTMLElement, options: { commentary?: boolean; isFinal?: boolean; text: string }) => void;
-  addTool: (data: { name: string; summary: string; details: ToolDetails; expanded?: boolean; collect?: boolean }) => {
-    id: string;
-    element: HTMLElement;
-  };
-  updateTool: (id: string, summary: string, details?: ToolDetails, expanded?: boolean) => void;
-  addReasoning: (summary: string) => { id: string; element: HTMLElement; textElement: HTMLElement };
-  addAsk: (questions: Question[], submit: (answers: Answer[]) => void, onCleanup?: () => void) => string;
-  resolveAsk: (id: string, summary: string, answers: Answer[]) => void;
-  removeBlock: (id: string) => void;
-  upsertTranslation: (data: TranslationData) => HTMLElement;
-  clearTranslation: () => void;
-  addToolTranslation: (data: TranslationData, markdown?: string) => void;
-  setActivityStatus: (status: string, call?: { toolCallId: string; toolName: string }, running?: boolean) => void;
-  foldActivity: () => string | undefined;
+  setSnapshot: (snapshot: ChatMessageSnapshot) => void;
   destroy: () => void;
 }
 
@@ -211,7 +197,11 @@ export interface MessageProps extends WindowServices {
   reference?: string;
   references?: { text: string; comment?: string; locate?: MessageProps['locate'] }[];
   locate?: { title: string; highlight: () => () => void; open: () => void };
-  savedUsage?: ReplyUsage;
+
+  snapshot?: ChatMessageSnapshot;
+  itemId?: number;
+  commands?: ChatViewCommands;
+  renderUserMarkdown?: (element: HTMLElement, text: string) => Promise<void> | void;
   openImage?: (index: number) => void;
   retry?: () => void;
   copy: (markdown: boolean) => boolean;
@@ -328,18 +318,12 @@ export interface Question {
 }
 export type ToolDetails =
   | string
+  | { kind: 'deferred-text'; payloadRef: string; preview: string; length: number }
   | { kind: 'reasoning'; text: string }
-  | { kind: 'grep'; params: string[]; results: string }
+  | { kind: 'grep'; params: string[]; results?: string; payloadRef?: string }
   | { kind: 'answers'; answers: Answer[] }
-  | { kind: 'image'; src: string; open: () => void }
+  | { kind: 'image'; src?: string; payloadRef?: string; pageNumber?: number; open?: () => void }
   | { kind: 'error'; message: string };
-export interface ActivityView {
-  destroy: () => void;
-  content: HTMLElement;
-  setExpanded: (value: boolean) => void;
-  openForProgress: () => void;
-  setStatus: (text: string) => void;
-}
 export interface TranslationData {
   textType?: string;
   originalText?: string;

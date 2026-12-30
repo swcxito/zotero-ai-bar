@@ -39,7 +39,7 @@ import { ensureChatWindowReady, focusChatWindow } from '../utils/window';
 import { getString } from '../utils/locale';
 import { streamChatBackend } from './chatBackend';
 import type { CodexBinding } from './codex/policy';
-import type { ModelMessage, SystemModelMessage, UserModelMessage } from 'ai';
+import { validateModelMessages, type ModelMessage, type SystemModelMessage, type UserModelMessage } from 'ai';
 import { getItemIdFromTab } from './tabObserver';
 import { globalReaderContextPrefix, snapshotGlobalReaderContext, type GlobalReaderContext } from '../utils/globalReaderContext';
 import { openSidePane } from '../ui/hosts/chat/mainWindowSidePane';
@@ -69,10 +69,14 @@ import {
   type PersistedConversation,
   type PersistedTurn,
 } from './chatHistoryStore';
-import { appendUserMessageBubble, clearChatMessages, removeChatMessage } from '../ui/hosts/chat/messages';
+import { clearChatMessages } from '../ui/hosts/chat/messages';
+import { chatStreamStore } from './chatStreamStore';
+import { sharedAskUserRegistry, sharedDisplayPayloadStore, type UnifiedStreamRunner } from './uiMessageStream';
 import { openChatConfirmDialog } from '../runtime/chatDialog';
 import { releaseChatView } from '../runtime/chatRuntime';
-import { calculateContextBudget, createCheckpointMessage, type ContextCheckpoint } from './contextCompaction';
+import { calculateContextBudget, createCheckpointMessage, isCheckpointMessage, type ContextCheckpoint } from './contextCompaction';
+import { sanitizePersistedContextMessages, type RequestToken } from './turnHistory';
+import { createSessionUsageTracker, type SessionUsageTracker } from '../utils/tokenUsage';
 import { buildDocumentSnapshot, createDocumentFingerprint } from '../utils/documentSnapshot';
 import { waitForSelectionContext } from '../utils/selectionContext';
 
@@ -122,6 +126,12 @@ export class Session {
   lastSentSelectionContext?: string;
   /** Token usage returned by the most recent request (persists across pending resets). */
   lastUsage?: TokenUsage;
+  /** Monotonically increasing request generation for isolating stale async callbacks. */
+  requestSequence = 0;
+  /** Committed request IDs for preventing duplicate history commits on the same request. */
+  committedRequestIds = new Set<number>();
+  /** Per-session API token usage tracker backed by AI SDK 7 `tokenUsage()`. */
+  readonly usageTracker: SessionUsageTracker = createSessionUsageTracker();
   /** Last server cumulative counters, used to calculate a whole Codex turn's usage. */
   codexTokenTotal?: { threadId: string; usage: TokenCounts };
   /** Conversation consumption includes stopped/retried turns across remote threads. */
@@ -129,28 +139,23 @@ export class Session {
   /** Latest model context window size reported by Codex for this session. */
   codexContextWindow?: number;
   pending: {
-    shouldAutoScroll?: boolean;
+    requestId?: number;
+    messageId?: string;
+    streamRunner?: UnifiedStreamRunner;
+    historyCommitted?: boolean;
+    turnRecorded?: boolean;
+    /** Optional standalone ChatBox element used by isolated tests. */
     messagePop?: Element;
     abortController?: InstanceType<typeof AbortController>;
     shouldCopyResponse?: boolean;
     userMessage?: UserModelMessage;
     systemMessage?: SystemModelMessage;
     isNewSource?: boolean;
-    lastRenderedLength?: number;
     // --- agent ---
     isAgentMode?: boolean;
     codexRetry?: boolean;
     /** Messages already produced in the current Agent turn before an overflow retry. */
     agentResumeMessages?: ModelMessage[];
-    toolCalls?: Map<string, AgentToolCall>;
-    toolResults?: Map<string, AgentToolResult>;
-    toolCallBlocks?: Map<string, { id: string; element: HTMLElement }>;
-    userAnswerResolve?: (value: AgentUserAnswer[]) => void;
-    userAnswerReject?: (reason?: any) => void;
-    // --- reasoning ---
-    reasoningBlockId?: string;
-    reasoningBox?: HTMLElement;
-    reasoningTextEl?: HTMLElement;
     /** Per-request override of session.thinkingEffort. */
     thinkingEffortOverride?: Session['thinkingEffort'];
     /** Dedicated structured translation request; independent of chatMode. */
@@ -163,17 +168,6 @@ export class Session {
     displaySourceLabel?: string;
     /** Popup turns create their own user bubble when the target host is ready. */
     shouldRenderUserBubble?: boolean;
-    // --- auto-scroll state ---
-    /** User paused (scrolled up). Highest priority — disables all auto-scroll. */
-    scrollUserPaused?: boolean;
-    /** Length-based auto-pause: final-answer segment top would reach viewport top. */
-    scrollLengthPaused?: boolean;
-    /** User explicitly scrolled to bottom — override length-pause until they scroll up. */
-    scrollUserOverride?: boolean;
-    /** True during tool-call/tool-result (and interim text is treated as tool phase). */
-    inToolPhase?: boolean;
-    /** The active text segment element, used for the 6px geometric check. */
-    currentTextSegment?: HTMLElement | null;
   } = {};
   /**
    * Snapshot of the most recent turn, for the Retry button. Overwritten on
@@ -197,12 +191,8 @@ export class Session {
     persistedTurnId?: string;
     codexBefore?: CodexBinding;
   };
-  /**
-   * Most recent assistant bubble element. Used to disable its Retry button
-   * once a newer turn starts (so only the latest reply is retryable), and to
-   * locate/remove it when Retry is pressed.
-   */
-  lastAssistantPop?: HTMLElement;
+  /** Most recent assistant message ID in `chatStreamStore` (survives window switches). */
+  lastAssistantMessageId?: string;
   constructor(id: string, options?: { kind?: ChatSessionKind; sourceTabId?: string; lockedChatMode?: 'normal' | 'agent' }) {
     this.id = id;
     this.kind = options?.kind ?? getSessionKind(id);
@@ -213,11 +203,26 @@ export class Session {
     this.replyStyleId = this.kind === 'translation' ? '' : defaultReplyStyleId();
     const savedEffort = getPref('chat.thinkingEffort') as Session['thinkingEffort'] | undefined;
     this.thinkingEffort = savedEffort ?? 'none';
-    ztoolkit.log('[chat] new Session', id, 'chatMode=', this.chatMode, 'thinkingEffort=', this.thinkingEffort);
+    if (typeof ztoolkit !== 'undefined') {
+      ztoolkit.log('[chat] new Session', id, 'chatMode=', this.chatMode, 'thinkingEffort=', this.thinkingEffort);
+    }
   }
 
   get effectiveChatMode(): Session['chatMode'] {
     return this.lockedChatMode ?? this.chatMode;
+  }
+
+  /** Capture or allocate the request guard token for the currently active pending turn. */
+  ensureRequestToken(): RequestToken {
+    if (this.pending.requestId === undefined) {
+      this.pending.requestId = ++this.requestSequence;
+    }
+    return {
+      sessionId: this.id,
+      requestId: this.pending.requestId,
+      pending: this.pending,
+      abortController: this.pending.abortController,
+    };
   }
 }
 
@@ -248,6 +253,8 @@ export interface TokenCounts {
   cachedTokens?: number;
   /** Input tokens written to the prompt cache (Anthropic bills these above normal input). */
   cacheWriteTokens?: number;
+  reasoningTokens?: number;
+  estimated?: boolean;
 }
 
 export interface TokenUsage extends TokenCounts {
@@ -318,11 +325,27 @@ export type TranslationRequestParams = {
   sourceTabId: string;
 };
 
+// Older files may contain only the visible transcript, or pre-SDK tool results.
+// Recover model context in memory without rewriting the saved transcript.
+function restoreContext({ contextMessages, turns, checkpoint }: PersistedConversation): ModelMessage[] {
+  const saved = contextMessages.length ? contextMessages : (checkpoint?.recentTail ?? []);
+  const context = validateModelMessages({ messages: saved, allowTrailingPendingToolCalls: false }).valid
+    ? saved
+    : sanitizePersistedContextMessages(saved);
+  if (context.length && (contextMessages.length || isCheckpointMessage(context[0]))) return context;
+  if (!checkpoint) return turnsToContextMessages(turns);
+  // Without a known boundary we cannot safely replay turns already summarized.
+  const tail =
+    context.length || !turns.some((turn) => turn.id === checkpoint.coveredThroughTurnId) ? context : turnsToContextMessages(turns, checkpoint);
+  return [createCheckpointMessage(checkpoint.summary), ...tail];
+}
+
 export class ChatManager {
   public chatHostMode?: ChatHostMode;
   public chatWindow?: Window;
   public currentTabID: string;
   public readonly historyStore = new ChatHistoryStore();
+  public readonly streamStore = chatStreamStore;
   private historyListeners = new Set<() => void>();
   private initializedScopeConversations = new Map<ConversationScope, string>();
   private pendingSyncedConversations = new Set<string>();
@@ -363,6 +386,15 @@ export class ChatManager {
       if (!session.conversationId) continue;
       const updated = this.historyStore.get(session.conversationId);
       if (!updated) continue;
+      const turnsChanged =
+        updated.lastMessageAt !== session.conversationLastMessageAt ||
+        updated.turns.length !== session.persistedTurns.length ||
+        updated.turns.some((turn, index) => turn.id !== session.persistedTurns[index].id);
+      if (!turnsChanged) {
+        session.conversationTitle = updated.title;
+        session.favorite = updated.favorite;
+        continue;
+      }
       if (session.pending.abortController) {
         this.pendingSyncedConversations.add(session.conversationId);
         session.persistedTurns = this.mergeTurnLists(session.persistedTurns, updated.turns);
@@ -371,18 +403,10 @@ export class ChatManager {
         session.conversationCreatedAt =
           session.conversationCreatedAt !== undefined ? Math.min(session.conversationCreatedAt, updated.createdAt) : updated.createdAt;
         session.conversationLastMessageAt = Math.max(session.conversationLastMessageAt ?? 0, updated.lastMessageAt);
+        this.streamStore.refreshPendingHistory(session.id, updated.id, session.persistedTurns, session.pending.messageId);
         continue;
       }
-      if (
-        updated.lastMessageAt !== session.conversationLastMessageAt ||
-        updated.turns.length !== session.persistedTurns.length ||
-        updated.title !== session.conversationTitle ||
-        updated.favorite !== session.favorite
-      ) {
-        this.hydrateSession(session, updated);
-        const container = this.getSessionMessageContainer(session.id);
-        if (container) container.dataset.conversationId = '';
-      }
+      this.restoreTranscript(session, updated);
     }
     this.notifyHistoryChanged();
     return result;
@@ -424,6 +448,7 @@ export class ChatManager {
       draftIds.set(scope, draftId);
       this.initializedScopeConversations.set(scope, draftId);
       session.conversationId = draftId;
+      this.streamStore.clear(session.id, draftId);
       const container = this.getSessionMessageContainer(session.id);
       if (container) container.dataset.conversationId = '';
     }
@@ -440,6 +465,8 @@ export class ChatManager {
 
   private hydrateSession(session: Session, conversation?: PersistedConversation): void {
     session.lastUsage = undefined;
+    session.usageTracker?.reset();
+    session.committedRequestIds?.clear();
     session.codexTokenTotal = undefined;
     session.codexConsumption = undefined;
     session.codexContextWindow = undefined;
@@ -460,7 +487,7 @@ export class ChatManager {
       session.lastSentSelectionText = undefined;
       session.lastSentSelectionContext = undefined;
       session.lastTurnSnapshot = undefined;
-      session.lastAssistantPop = undefined;
+      session.lastAssistantMessageId = undefined;
       return;
     }
     session.conversationId = conversation.id;
@@ -472,11 +499,7 @@ export class ChatManager {
     session.contextCheckpoint = conversation.checkpoint
       ? { ...conversation.checkpoint, recentTail: conversation.checkpoint.recentTail.map((message) => ({ ...message })) }
       : undefined;
-    const restoredContext = conversation.contextMessages.length
-      ? conversation.contextMessages
-      : session.contextCheckpoint
-        ? [createCheckpointMessage(session.contextCheckpoint.summary), ...session.contextCheckpoint.recentTail]
-        : [];
+    const restoredContext = restoreContext(conversation);
     session.persistedContextMessages = restoredContext.map((message) => ({ ...message })) as ModelMessage[];
     session.conversationHistory = session.persistedContextMessages.map((message) => ({ ...message })) as ModelMessage[];
     session.sourceLabel = conversation.turns
@@ -486,7 +509,14 @@ export class ChatManager {
     session.lastSentSelectionText = undefined;
     session.lastSentSelectionContext = undefined;
     session.lastTurnSnapshot = undefined;
-    session.lastAssistantPop = undefined;
+    session.lastAssistantMessageId = undefined;
+  }
+
+  private restoreTranscript(session: Session, conversation: PersistedConversation): void {
+    this.hydrateSession(session, conversation);
+    this.streamStore.hydratePersistedTurns(session.id, conversation.id, session.persistedTurns, true);
+    const container = this.getSessionMessageContainer(session.id);
+    if (container) container.dataset.conversationId = '';
   }
 
   private ensureSessionConversation(session: Session): void {
@@ -520,6 +550,8 @@ export class ChatManager {
       if (this.getSessionScope(candidate) !== scope) continue;
       this.hydrateSession(candidate);
       candidate.conversationId = draftId;
+      chatStreamStore.clear(candidate.id, draftId);
+      sharedDisplayPayloadStore.deleteByPrefix(`${candidate.id}:`);
       const container = this.getSessionMessageContainer(candidate.id);
       if (container) {
         delete container.dataset.renderToken;
@@ -538,9 +570,7 @@ export class ChatManager {
     if (!conversation || !scope || conversation.scope !== scope) return false;
     for (const candidate of this.sessionsMap.values()) {
       if (this.getSessionScope(candidate) !== scope) continue;
-      this.hydrateSession(candidate, conversation);
-      const container = this.getSessionMessageContainer(candidate.id);
-      if (container) container.dataset.conversationId = '';
+      this.restoreTranscript(candidate, conversation);
     }
     this.initializedScopeConversations.set(scope, conversation.id);
     this.historyStore.setActive(scope, conversation.id);
@@ -588,6 +618,8 @@ export class ChatManager {
       if (candidate.conversationId === conversationId) {
         this.hydrateSession(candidate);
         candidate.conversationId = draftId;
+        chatStreamStore.clear(candidate.id, draftId);
+        sharedDisplayPayloadStore.deleteByPrefix(`${candidate.id}:`);
         const container = this.getSessionMessageContainer(candidate.id);
         if (container) container.dataset.conversationId = '';
       }
@@ -597,6 +629,7 @@ export class ChatManager {
   }
 
   recordCompletedTurn(session: Session, assistantMarkdown: string, aborted?: boolean, usage?: TokenCounts): void {
+    if (session.pending.turnRecorded) return;
     if (aborted || !assistantMarkdown.trim() || session.kind === 'translation') {
       if (session.conversationId && this.pendingSyncedConversations.delete(session.conversationId)) {
         const stored = this.historyStore.get(session.conversationId);
@@ -604,6 +637,7 @@ export class ChatManager {
       }
       return;
     }
+    session.pending.turnRecorded = true;
     const scope = this.getSessionScope(session);
     if (!scope) return;
     this.ensureSessionConversation(session);
@@ -651,7 +685,7 @@ export class ChatManager {
           break;
         }
       }
-      const candidateTail = lastUserIdx >= 0 ? session.conversationHistory.slice(lastUserIdx) : [];
+      const candidateTail = sanitizePersistedContextMessages(lastUserIdx >= 0 ? session.conversationHistory.slice(lastUserIdx) : []);
       const tailHasCompletedTurn = candidateTail.some(
         (m) => m.role === 'assistant' && typeof m.content === 'string' && m.content.trim() === assistantMarkdown.trim()
       );
@@ -670,12 +704,16 @@ export class ChatManager {
         session.persistedContextMessages = reconciledTail;
       }
       session.conversationHistory = session.persistedContextMessages.map((message) => ({ ...message })) as ModelMessage[];
+      if (session.lastTurnSnapshot) {
+        session.lastTurnSnapshot.historyLengthBeforeTurn = session.conversationHistory.length - currentTurnMessages.length;
+      }
     } else {
-      session.persistedContextMessages = session.conversationHistory.map((message) => ({ ...message })) as ModelMessage[];
+      session.persistedContextMessages = sanitizePersistedContextMessages(session.conversationHistory);
       if (session.contextCheckpoint) {
+        const tailSource = isCheckpointMessage(session.conversationHistory[0]) ? session.conversationHistory.slice(1) : session.conversationHistory;
         session.contextCheckpoint = {
           ...session.contextCheckpoint,
-          recentTail: session.conversationHistory.slice(1).map((message) => ({ ...message })) as ModelMessage[],
+          recentTail: sanitizePersistedContextMessages(tailSource),
         };
       }
     }
@@ -706,9 +744,7 @@ export class ChatManager {
     if (stored) {
       for (const candidate of this.sessionsMap.values()) {
         if (candidate === session || this.getSessionScope(candidate) !== scope) continue;
-        this.hydrateSession(candidate, stored);
-        const container = this.getSessionMessageContainer(candidate.id);
-        if (container) container.dataset.conversationId = '';
+        this.restoreTranscript(candidate, stored);
       }
     }
     if (session.lastTurnSnapshot) session.lastTurnSnapshot.persistedTurnId = turn.id;
@@ -719,14 +755,19 @@ export class ChatManager {
   persistActiveContext(session: Session): void {
     const scope = this.getSessionScope(session);
     if (!scope || !session.conversationId || !session.conversationCreatedAt || !session.persistedTurns.length) return;
-    session.persistedContextMessages = session.conversationHistory.map((message) => ({ ...message })) as ModelMessage[];
+    session.persistedContextMessages = sanitizePersistedContextMessages(session.conversationHistory);
     const existing = this.historyStore.get(session.conversationId);
     if (!existing) return;
     this.historyStore.upsert({
       ...existing,
       ...(session.replyStyleId ? { replyStyle: session.replyStyleId } : { replyStyle: undefined }),
       contextMessages: session.persistedContextMessages,
-      checkpoint: session.contextCheckpoint,
+      checkpoint: session.contextCheckpoint
+        ? {
+            ...session.contextCheckpoint,
+            recentTail: sanitizePersistedContextMessages(session.contextCheckpoint.recentTail),
+          }
+        : undefined,
       codex: session.codex,
     });
   }
@@ -734,12 +775,13 @@ export class ChatManager {
   removePersistedTurnForRetry(session: Session, turnId: string | undefined): void {
     if (!turnId || session.kind === 'translation') return;
     session.persistedTurns = session.persistedTurns.filter((turn) => turn.id !== turnId);
-    const lastUserIndex = session.persistedContextMessages.map((message) => message.role).lastIndexOf('user');
-    if (lastUserIndex >= 0) session.persistedContextMessages = session.persistedContextMessages.slice(0, lastUserIndex);
+    // regenerateLastResponse has already restored the exact pre-turn boundary.
+    session.persistedContextMessages = sanitizePersistedContextMessages(session.conversationHistory);
     if (session.contextCheckpoint) {
+      const tailSource = isCheckpointMessage(session.conversationHistory[0]) ? session.conversationHistory.slice(1) : session.conversationHistory;
       session.contextCheckpoint = {
         ...session.contextCheckpoint,
-        recentTail: session.conversationHistory.slice(1).map((message) => ({ ...message })) as ModelMessage[],
+        recentTail: sanitizePersistedContextMessages(tailSource),
       };
     }
     if (!session.persistedTurns.length) {
@@ -836,11 +878,14 @@ export class ChatManager {
     const session = this.sessionsMap.get(sectionId);
     if (session) {
       session.conversationHistory = [];
-      // Drop Retry state too: the UI bubbles are gone, so the snapshot and
-      // last-bubble ref are stale and must not survive the clear.
+      session.usageTracker?.reset();
+      session.committedRequestIds?.clear();
       session.lastTurnSnapshot = undefined;
-      session.lastAssistantPop = undefined;
+      session.lastAssistantMessageId = undefined;
     }
+    chatStreamStore.clear(sectionId);
+    sharedDisplayPayloadStore.deleteByPrefix(`${sectionId}:`);
+    sharedAskUserRegistry.cancelForSession(sectionId);
   }
 
   /**
@@ -850,25 +895,18 @@ export class ChatManager {
    */
   async regenerateLastResponse(session: Session) {
     const snap = session.lastTurnSnapshot;
-    const pop = session.lastAssistantPop;
-    if (!snap || !pop || !pop.isConnected) return;
-    // Defensive: shouldn't be reachable while streaming (the actions row is
-    // hidden until the stream ends), but abort an in-flight stream first.
+    const messageId = session.lastAssistantMessageId;
+    if (!snap || !messageId) return;
     if (session.pending.abortController) {
       session.pending.abortController.abort();
       session.pending.abortController = undefined;
     }
-    // Remove the assistant reply bubble; keep the user's question bubble so
-    // the retried question stays visible (standard "regenerate" UX).
-    removeChatMessage(pop);
-    // Drop the last turn's messages from history. If the turn never recorded
-    // (error/abort), history is already at this length -> no-op. Guard the
-    // length assignment so a concurrent history clear can't pad with undefined.
+    chatStreamStore.removeEntry(session.id, messageId);
     if (session.conversationHistory.length >= snap.historyLengthBeforeTurn) {
       session.conversationHistory.length = snap.historyLengthBeforeTurn;
     }
     this.removePersistedTurnForRetry(session, snap.persistedTurnId);
-    session.lastAssistantPop = undefined;
+    session.lastAssistantMessageId = undefined;
     await this.sendChatRequest({
       sessionId: session.id,
       sessionKind: session.kind,
@@ -1141,6 +1179,8 @@ export class ChatManager {
       session.conversationHistory = [];
       session.persistedContextMessages = [];
       session.contextCheckpoint = undefined;
+      session.usageTracker?.reset();
+      session.committedRequestIds?.clear();
       // History reset means the model has no memory of prior turns, so the
       // "last sent selection" tracking must also reset — otherwise a popup
       // action that fires with the same selection as before would suppress
@@ -1155,6 +1195,9 @@ export class ChatManager {
     const AC = (typeof AbortController !== 'undefined' ? AbortController : (Zotero.getMainWindow() as any).AbortController) as typeof AbortController;
     const abortController = new AC();
     session.pending.abortController = abortController;
+    session.pending.requestId = ++session.requestSequence;
+    session.pending.historyCommitted = false;
+    session.pending.turnRecorded = false;
     const messagesPromise: Promise<ModelMessage[]> = (async () => {
       // Retry path: replay the snapshotted messages verbatim. Skip context
       // resolution / selectionBlock / lastSentSelectionText so the retried
@@ -1351,22 +1394,15 @@ export class ChatManager {
     await this.showChatHost();
 
     // Popup actions have no InputArea sender to create their user bubble.
-    // Render it as soon as the destination host exists; onLLMStreamStartV2
-    // retains a fallback for hosts that finish mounting asynchronously.
+    // Append it to the host store immediately so every subscribed window sees it.
     if (session.pending.shouldRenderUserBubble && session.pending.displayUserText?.trim()) {
-      const container = this.getSessionMessageContainer(session.id);
-      if (container) {
-        appendUserMessageBubble(
-          container,
-          session.pending.displayUserText.trim(),
-          [],
-          () => undefined,
-          session.pending.displayReferenceText,
-          session.pending.displayReferenceLocation
-        );
-        container.scrollTop = container.scrollHeight;
-        session.pending.shouldRenderUserBubble = false;
-      }
+      chatStreamStore.appendUserEntry(session.id, {
+        text: session.pending.displayUserText.trim(),
+        reference: session.pending.displayReferenceText,
+        referenceLocation: session.pending.displayReferenceLocation,
+        references: session.pending.displayReferences,
+      });
+      session.pending.shouldRenderUserBubble = false;
     }
 
     session.pending.codexRetry = !!params.messagesOverride;

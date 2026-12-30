@@ -1,7 +1,6 @@
 import ReaderToolbar from './ReaderToolbar.svelte';
 import ImageViewer from './ImageViewer.svelte';
 import Header from './Header.svelte';
-import ToolActivity from './ToolActivity.svelte';
 import { flushSync } from 'svelte';
 import { mountWindow } from '../shared/mountWindow';
 import type { ChatUI } from './contract';
@@ -39,8 +38,8 @@ export const chatUI: ChatUI = {
     return {
       ...app.elements(),
       refreshEmpty: app.refreshEmpty,
-      insertMessages: app.insertMessages,
-      removeMessage: app.removeMessage,
+      setEntries: app.setEntries,
+      getEntryElement: app.getEntryElement,
       clearMessages: app.clearMessages,
       destroy,
     };
@@ -67,11 +66,6 @@ export const chatUI: ChatUI = {
     return { update: app.update, destroy };
   },
 
-  activity(target, title) {
-    const { app, destroy } = mountWindow(ToolActivity, { target, title }, target);
-    return { content: app.content(), setExpanded: app.setExpanded, openForProgress: app.openForProgress, setStatus: app.setStatus, destroy };
-  },
-
   mountHistory(target, props) {
     const { destroy } = mountWindow(HistoryPanel, props, target);
     return { destroy };
@@ -79,23 +73,7 @@ export const chatUI: ChatUI = {
   mountMessage(target, props) {
     const { app, destroy } = mountWindow(Message, { ...props, root: target }, target);
     return {
-      beginOutput: app.beginOutput,
-      disableRetry: app.disableRetry,
-      finish: app.finish,
-      ensureTextSegment: app.ensureTextSegment,
-      dropEmptyTextSegments: app.dropEmptyTextSegments,
-      updateTextSegment: app.updateTextSegment,
-      addTool: app.addTool,
-      updateTool: app.updateTool,
-      addReasoning: app.addReasoning,
-      addAsk: app.addAsk,
-      resolveAsk: app.resolveAsk,
-      removeBlock: app.removeBlock,
-      upsertTranslation: app.upsertTranslation,
-      clearTranslation: app.clearTranslation,
-      addToolTranslation: app.addToolTranslation,
-      setActivityStatus: app.setActivityStatus,
-      foldActivity: app.foldActivity,
+      setSnapshot: app.setSnapshot,
       destroy,
     };
   },

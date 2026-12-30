@@ -4,26 +4,42 @@ import { mountChatHeader, refreshChatHeader, disposeChatHeader } from '../../../
 import { assert } from 'chai';
 import { config } from '../../../package.json';
 import { getChatUI, chatContentUrl } from '../../../src/runtime/chatRuntime';
-import {
-  appendChatMessage,
-  appendUserMessageBubble,
-  clearChatMessages,
-  disposeChatMessage,
-  registerChatMessageList,
-  removeChatMessage,
-} from '../../../src/ui/hosts/chat/messages';
 import { getPref, setPref } from '../../../src/utils/prefs';
 import { refreshChatFontSize } from '../../../src/utils/chatFontSize';
 import type { ChatBackend } from '../../../src/modules/chatBackend';
+import { ChatBox, removeChatMessage, bindSessionPageToStore, clearChatMessages, disposeChatMessage } from '../../../src/ui/hosts/chat/messages';
 import { mountInputArea, type InputAreaHandle } from '../../../src/ui/hosts/chat/inputArea';
 import { mountChatHistoryPanel } from '../../../src/ui/hosts/chat/chatHistoryPanel';
 import { Session } from '../../../src/modules/chatManager';
-import { createSkinPreview, onLLMStreamStartV2, onLLMStreamUpdateV2, onLLMStreamEndV2 } from '../../../src/ui/hosts/chat/chatUI';
+import { beginTurnDisplay, createChatViewCommands, createSkinPreview, requestAskUser } from '../../../src/ui/hosts/chat/chatUI';
+import { chatStreamStore, buildSavedAssistantSnapshot } from '../../../src/modules/chatStreamStore';
 import { getString } from '../../../src/utils/locale';
 import { registerChatSkinRoot } from '../../../src/utils/chatSkin';
 
 describe('Svelte chat views in isolated Zotero', function () {
+  function appendBox(parent: HTMLElement, props: Omit<Parameters<typeof ChatBox>[0], 'doc'>) {
+    const box = ChatBox({ doc: parent.ownerDocument, ...props });
+    parent.appendChild(box);
+    return box;
+  }
   const wait = (ms = 20) => Zotero.Promise.delay(ms);
+
+  // decode() can resolve before the load handler updates the Svelte thumbnail ratio.
+  async function waitForThumbnailLayout(images: HTMLImageElement[]) {
+    await Promise.all(
+      images.map(async (image) => {
+        if (!image.complete) {
+          await new Promise<void>((resolve, reject) => {
+            image.addEventListener('load', () => resolve(), { once: true });
+            image.addEventListener('error', () => reject(new Error('Thumbnail failed to load')), { once: true });
+          });
+        }
+        await image.decode();
+      })
+    );
+    const win = images[0].ownerDocument.defaultView!;
+    await new Promise<void>((resolve) => win.requestAnimationFrame(() => resolve()));
+  }
 
   before(function () {
     assert.include(PathUtils.profileDir.replace(/\\/g, '/'), '/.scaffold/test/profile');
@@ -186,7 +202,7 @@ describe('Svelte chat views in isolated Zotero', function () {
       backend.stream = async (messages, session) => {
         await messages;
         if (session.id === ids[1]) await last;
-        onLLMStreamEndV2(session, undefined, true);
+        await beginTurnDisplay(session, 'api').finish({ aborted: true });
       };
       for (const sessionId of ids) {
         pending.push(
@@ -227,11 +243,11 @@ describe('Svelte chat views in isolated Zotero', function () {
     try {
       setPref('chat.fontSize', 0);
       refreshChatFontSize();
-      boxes.push(appendUserMessageBubble(messages, 'First', [], () => {}, 'Quote'));
+      boxes.push(appendBox(messages, { isUser: true, message: { text: 'First', reference: 'Quote' } }));
       const small = size(boxes[0]);
       setPref('chat.fontSize', 4);
       refreshChatFontSize();
-      boxes.push(appendChatMessage(messages, { isUser: true, references: [{ text: 'Another quote', comment: 'Comment' }] }));
+      boxes.push(appendBox(messages, { isUser: true, message: { references: [{ text: 'Another quote', comment: 'Comment' }] } }));
       assert.isAbove(size(boxes[1]), small);
       assert.equal(size(boxes[0]), size(boxes[1]));
     } finally {
@@ -250,7 +266,10 @@ describe('Svelte chat views in isolated Zotero', function () {
     const messages = activeSidebarMessages();
     const id = 'article:hint-overlap';
     const session = addon.chatManager.getOrCreateSession({ sessionId: id, kind: 'article', sourceTabId: 'hint-overlap' });
-    const box = appendChatMessage(messages, { response: 'saved' });
+    const box = appendBox(messages, {
+      response: 'saved',
+      snapshot: buildSavedAssistantSnapshot(id, { id: 'reply', createdAt: 1, assistantMarkdown: 'Reply' }, 0),
+    });
     try {
       box.querySelector<HTMLElement>('.chat-message-content')!.style.height = '1800px';
       handle.setContext({ sessionId: id, sessionKind: 'article', sourceTabId: 'hint-overlap' });
@@ -364,7 +383,7 @@ describe('Svelte chat views in isolated Zotero', function () {
       const strip = input.element.querySelector('.image-preview-strip')!;
       const images = Array.from(strip.querySelectorAll('img'));
       assert.lengthOf(images, 2);
-      await Promise.all(images.map((image) => image.decode()));
+      await waitForThumbnailLayout(images);
       const [first, second] = images.map((image) => image.getBoundingClientRect());
       const gap = parseFloat(win.getComputedStyle(strip).columnGap);
       const remove = strip.querySelector('button[aria-label]')!.getBoundingClientRect();
@@ -552,10 +571,10 @@ describe('Svelte chat views in isolated Zotero', function () {
         canvas.width = width;
         return { src: canvas.toDataURL() };
       });
-      const bubble = appendUserMessageBubble(messages, '', images, () => {});
+      const bubble = appendBox(messages, { isUser: true, message: { text: '', images } });
       const thumbs = Array.from(bubble.querySelectorAll('img'));
       assert.lengthOf(thumbs, 5);
-      await Promise.all(thumbs.map((image) => image.decode()));
+      await waitForThumbnailLayout(thumbs);
       for (const [index, ratio] of [1, 1, 1.5, 3, 3].entries()) {
         assert.equal(thumbs[index].src, images[index].src);
         const bounds = thumbs[index].getBoundingClientRect();
@@ -588,8 +607,8 @@ describe('Svelte chat views in isolated Zotero', function () {
         caption: n === 3 ? undefined : 'Figure ' + n + ' — a long caption that must not widen the thumbnail',
       }));
       for (const image of images) input.images.addImage(image.src, image.caption);
-      const bubble = appendUserMessageBubble(messages, '', images, () => {});
-      await Promise.all(Array.from(host.querySelectorAll('img'), (image) => image.decode()));
+      const bubble = appendBox(messages, { isUser: true, message: { text: '', images } });
+      await waitForThumbnailLayout(Array.from(host.querySelectorAll('img')));
       const rects = (parent: Element) => Array.from(parent.querySelectorAll('.chat-image-thumbnail'), (node) => node.getBoundingClientRect());
       const sent = rects(bubble);
       assert.lengthOf(sent, 3);
@@ -628,9 +647,18 @@ describe('Svelte chat views in isolated Zotero', function () {
     const original = addon.chatManager.sendChatRequest;
     const id = 'image-caption-chat';
     const host = doc.createElement('div');
-    const messages = doc.createElement('div');
-    host.append(messages);
+    const pageHost = doc.createElement('div');
+    host.append(pageHost);
     doc.documentElement.append(host);
+    const page = getChatUI(doc).sessionPage(pageHost, {
+      sidebar: true,
+      t: getString,
+      turnLabel: String,
+      translationLabel: String,
+      commands: createChatViewCommands({ sessionId: id }),
+    });
+    const messages = page.messageContainer;
+    const binding = bindSessionPageToStore(id, page);
     const input = mountInputArea(host, id, { register: false, resolveMessageContainer: () => messages });
     const requests: any[] = [];
     try {
@@ -674,7 +702,9 @@ describe('Svelte chat views in isolated Zotero', function () {
       addon.chatManager.sendChatRequest = original;
       addon.data.userProviderConfigV2 = previous;
       input.dispose();
-      clearChatMessages(messages);
+      binding.dispose();
+      chatStreamStore.deleteSession(id);
+      page.destroy();
       host.remove();
       addon.data.inputImages.delete(id);
       addon.data.inputDraftTexts.delete(id);
@@ -813,6 +843,7 @@ describe('Svelte chat views in isolated Zotero', function () {
       t: getString,
       turnLabel: String,
       translationLabel: String,
+      commands: createChatViewCommands({ sessionId: id, getContainer: () => sessionPage?.messageContainer }),
       empty: {
         cursor: chatContentUrl + 'icons/favicon.svg',
         next() {},
@@ -830,7 +861,7 @@ describe('Svelte chat views in isolated Zotero', function () {
     });
     const messages = sessionPage.messageContainer;
     registerChatSkinRoot(root);
-    const release = registerChatMessageList(messages, sessionPage);
+    const binding = bindSessionPageToStore(id, sessionPage);
     const session = addon.chatManager.getOrCreateSession({ sessionId: id, kind: 'translation' });
     const oldMap = addon.data.sidePaneBodyMap;
     addon.data.sidePaneBodyMap ??= new Map();
@@ -865,7 +896,7 @@ describe('Svelte chat views in isolated Zotero', function () {
         isNewSource: true,
       };
       session.sourceLabel = 'Attention Is All You Need';
-      onLLMStreamStartV2(session);
+      const display1 = beginTurnDisplay(session, 'api');
       assert.equal(send.dataset.mode, 'stop');
       api.setContext({ sessionId: id + '-other', sessionKind: 'article', sourceTabId: 'other', allowScreenshot: false });
       assert.equal(send.dataset.mode, 'send');
@@ -901,15 +932,20 @@ describe('Svelte chat views in isolated Zotero', function () {
       assert.isOk(messages.querySelector('.chat-source-label'));
       assert.isOk(messages.querySelector('.chat-reference-card'));
       const reply = messages.querySelector<HTMLElement>('[data-chat-role="assistant"]')!;
+      display1.runner.chunks.pushTextDelta('t1', '**缩放**');
+      display1.runner.chunks.flushBuffered();
+      for (let i = 0; i < 60 && !reply.querySelector('.chat-message-content strong'); i++) await wait(10);
       const segment = reply.querySelector('.chat-message-content');
-      await onLLMStreamUpdateV2({ session, fullText: '缩放', force: true });
-      await onLLMStreamUpdateV2({ session, fullText: '**缩放**可以避免点积随维度增大而变得过大，让 softmax 保留有效的梯度。', force: true });
+      assert.isNotNull(segment);
+      display1.runner.chunks.pushTextDelta('t1', '可以避免点积随维度增大而变得过大，让 softmax 保留有效的梯度。');
+      display1.runner.chunks.endText('t1');
+      for (let i = 0; i < 60 && !segment!.textContent?.includes('梯度'); i++) await wait(10);
       assert.strictEqual(reply.querySelector('.chat-message-content'), segment);
       assert.equal(segment!.querySelector('strong')?.textContent, '缩放');
       assert.isNull(reply.querySelector('.zaibar-thinking-placeholder'));
       send.click();
       assert.isTrue(abort.signal.aborted);
-      onLLMStreamEndV2(session, undefined, true);
+      await display1.finish({ aborted: true });
       assert.equal(send.dataset.mode, 'send');
       assert.isFalse(reply.querySelector('.chat-actions')!.classList.contains('hidden'));
       const retry = reply.querySelector<HTMLButtonElement>('.retry-action')!;
@@ -922,16 +958,17 @@ describe('Svelte chat views in isolated Zotero', function () {
       workspace.remove(id + '-other');
       assert.isFalse(other.isConnected);
       session.pending = {};
-      onLLMStreamStartV2(session);
+      const display2 = beginTurnDisplay(session, 'api');
       assert.isTrue(retry.disabled);
-      onLLMStreamEndV2(session, undefined, true);
-      clearChatMessages(messages);
+      await display2.finish({ aborted: true });
+      chatStreamStore.clear(id);
       await wait();
       assert.isFalse(reply.isConnected, 'cleared replies detach cleanly');
       assert.isNull(messages.querySelector('.chat-actions'), 'removed replies unmount');
     } finally {
       api?.dispose();
-      release();
+      binding.dispose();
+      chatStreamStore.deleteSession(id);
       sessionPage.destroy();
       workspace.destroy();
       root.remove();
@@ -950,5 +987,151 @@ describe('Svelte chat views in isolated Zotero', function () {
 
   it('streams and stops in the standalone chat window', async function () {
     await checkStream(false);
+  });
+
+  it('syncs multi-window subscriptions, preserves completed DOM cards without remounting, recovers ask_user on window close, and deduplicates sources', async function () {
+    const main = Zotero.getMainWindow();
+    const id = `multi-win-${Date.now()}`;
+    const standalone = await new Promise<Window>((resolve) => {
+      main.openDialog(
+        'chrome://' + config.addonRef + '/content/chatWindow.html',
+        '_blank',
+        'chrome,centerscreen,resizable,dialog=no,width=520,height=640',
+        { onBodyLoaded: resolve }
+      );
+    });
+
+    const sidebarHost = main.document.createElement('div');
+    sidebarHost.style.cssText = 'position:fixed;right:0;top:0;width:360px;height:520px;z-index:99999;display:flex;flex-direction:column';
+    main.document.documentElement.appendChild(sidebarHost);
+    const sidebarShadow = sidebarHost.attachShadow({ mode: 'open' });
+    const sidebarLink = main.document.createElement('link');
+    sidebarLink.rel = 'stylesheet';
+    sidebarLink.href = chatContentUrl + 'scripts/ui.css';
+    const sidebarContainer = main.document.createElement('div');
+    sidebarContainer.style.cssText = 'display:flex;flex:1;min-height:0';
+    sidebarShadow.append(sidebarLink, sidebarContainer);
+
+    const winContainer = standalone.document.createElement('div');
+    winContainer.style.cssText = 'display:flex;flex:1;height:100vh;min-height:0';
+    standalone.document.getElementById('ai-bar-window-root')!.append(winContainer);
+
+    const sidebarPage = getChatUI(main.document).sessionPage(sidebarContainer, {
+      sidebar: true,
+      t: getString,
+      turnLabel: String,
+      translationLabel: String,
+      commands: createChatViewCommands({ sessionId: id, getContainer: () => sidebarPage.messageContainer }),
+    });
+    const winPage = getChatUI(standalone.document).sessionPage(winContainer, {
+      sidebar: false,
+      t: getString,
+      turnLabel: String,
+      translationLabel: String,
+      commands: createChatViewCommands({ sessionId: id, getContainer: () => winPage.messageContainer }),
+    });
+
+    const sidebarBinding = bindSessionPageToStore(id, sidebarPage);
+    let winBinding: ReturnType<typeof bindSessionPageToStore> | undefined = bindSessionPageToStore(id, winPage);
+    const session = addon.chatManager.getOrCreateSession({ sessionId: id, kind: 'article' });
+    session.pending = { abortController: new AbortController(), isAgentMode: true };
+
+    try {
+      assert.equal(chatStreamStore.subscriberCount(id), 2);
+      const display = beginTurnDisplay(session, 'api');
+      const { chunks } = display.runner;
+
+      chunks.pushTextDelta('pre', '先读取第一页。', 'commentary');
+      chunks.endText('pre');
+      chunks.push({ type: 'tool-input-available', toolCallId: 'tc-1', toolName: 'read', input: { pageNumber: 1 }, dynamic: true });
+      chunks.push({ type: 'tool-output-available', toolCallId: 'tc-1', output: { text: 'Page 1 findings' }, dynamic: true });
+
+      const waitEl = async <T>(fn: () => T | null | undefined) => {
+        for (let i = 0; i < 80; i++) {
+          const val = fn();
+          if (val) return val;
+          await wait(10);
+        }
+        throw new Error('Timed out waiting for DOM element');
+      };
+
+      const sidebarTool1 = await waitEl(() => sidebarPage.messageContainer.querySelector<HTMLElement>('.tool-call-box'));
+      const winTool1 = await waitEl(() => winPage.messageContainer.querySelector<HTMLElement>('.tool-call-box'));
+      // Manually expand tool 1 in sidebar; verify expansion survives a second tool + final answer without remounting tool 1.
+      sidebarTool1.querySelector<HTMLElement>('.tool-call-header')!.click();
+      assert.isFalse(sidebarTool1.querySelector('.tool-call-details')!.classList.contains('max-h-0'));
+      assert.isTrue(winTool1.querySelector('.tool-call-details')!.classList.contains('max-h-0'), 'window-local collapse state stays isolated');
+
+      // Start an ask_user prompt, verify BOTH windows see it, then close the standalone window mid-ask.
+      const askPromise = requestAskUser(
+        session,
+        {
+          questions: [
+            {
+              question: 'Confirm scope',
+              options: [
+                { label: 'Paper only', description: 'Current PDF' },
+                { label: 'Full library', description: 'All items' },
+              ],
+              isOther: false,
+              isSecret: false,
+            },
+          ],
+        },
+        session.pending.abortController?.signal
+      );
+
+      await waitEl(() => sidebarPage.messageContainer.querySelector('.agent-ask-user'));
+      await waitEl(() => winPage.messageContainer.querySelector('.agent-ask-user'));
+
+      // Unmount and close the standalone window: background turn & ask_user must NOT cancel!
+      winBinding.dispose();
+      winBinding = undefined;
+      winPage.destroy();
+      standalone.close();
+      assert.equal(chatStreamStore.subscriberCount(id), 1);
+
+      // Submit the pending ask_user from the remaining sidebar window.
+      const sidebarForm = sidebarPage.messageContainer.querySelector('.agent-ask-user')!;
+      sidebarForm.querySelector<HTMLInputElement>('input[type=radio]')!.click();
+      sidebarForm.querySelector<HTMLButtonElement>('button')!.click();
+      const answers = await askPromise;
+      assert.deepEqual(answers[0].selectedOptions, ['Paper only']);
+
+      // Emit duplicate + unsafe sources and final answer.
+      chunks.push({ type: 'source-url', sourceId: 's1', url: 'https://example.org/paper', title: 'Example Paper' });
+      chunks.push({ type: 'source-url', sourceId: 's2', url: 'https://example.org/paper', title: 'Example Paper Dup' });
+      chunks.push({ type: 'source-url', sourceId: 's3', url: 'file:///etc/passwd', title: 'Unsafe File' });
+      chunks.push({ type: 'source-document', sourceId: 'd1', mediaType: 'application/pdf', title: 'Local Attachment', filename: 'a.pdf' });
+      chunks.pushTextDelta('final', '最终结论如下。', 'final_answer');
+      chunks.endText('final');
+      await display.finish({});
+
+      await waitEl(() => sidebarPage.messageContainer.querySelector('.chat-sources'));
+      await waitEl(() => sidebarPage.messageContainer.querySelector('[data-chat-role="assistant"]')?.textContent?.includes('最终结论如下。'));
+
+      // Verify tool 1 kept its EXACT DOM element reference and manual expansion state!
+      const sidebarTool1After = sidebarPage.messageContainer.querySelector<HTMLElement>('.tool-call-box')!;
+      assert.strictEqual(sidebarTool1After, sidebarTool1, 'completed tool card must never remount when subsequent parts stream');
+      assert.isFalse(sidebarTool1After.querySelector('.tool-call-details')!.classList.contains('max-h-0'), 'manual expansion preserved');
+
+      // Verify deduplicated safe sources only.
+      const chips = [...sidebarPage.messageContainer.querySelectorAll('.chat-source-chip')];
+      assert.lengthOf(chips, 2);
+      assert.deepEqual(
+        chips.map((c) => c.textContent?.trim()),
+        ['Example Paper', 'Local Attachment']
+      );
+      assert.equal(sidebarPage.messageContainer.querySelector<HTMLElement>('[data-chat-role="assistant"]')!.dataset.markdown, '最终结论如下。');
+    } finally {
+      winBinding?.dispose();
+      sidebarBinding.dispose();
+      sidebarPage.destroy();
+      sidebarHost.remove();
+      if (!standalone.closed) standalone.close();
+      chatStreamStore.deleteSession(id);
+      addon.chatManager.sessionsMap.delete(id);
+      assert.equal(chatStreamStore.subscriberCount(id), 0, 'no leaked store subscribers after window teardown');
+    }
   });
 });

@@ -1,12 +1,29 @@
 <script lang="ts">
   import type { TranslationData } from './contract';
+  import type { MarkdownRenderContext } from '../../types/chatUIMessage';
+  import MarkdownBlock from './MarkdownBlock.svelte';
+
   const {
     data,
     isToolTranslation = false,
+    final = false,
+    itemId,
+    renderContext,
+    renderMarkdown,
+    patchMarkdown,
+    releaseMarkdownTree,
+    onRendered,
     onElement,
   }: {
     data: TranslationData;
     isToolTranslation?: boolean;
+    final?: boolean;
+    itemId?: number;
+    renderContext?: MarkdownRenderContext;
+    renderMarkdown?: (text: string, itemId?: number, context?: MarkdownRenderContext) => Promise<string>;
+    patchMarkdown?: (root: HTMLElement, html: string) => void;
+    releaseMarkdownTree?: (root: HTMLElement) => void;
+    onRendered?: () => void;
     onElement?: (el: HTMLElement) => void;
   } = $props();
 
@@ -49,7 +66,21 @@
     {/each}
     {#each data.examples as example}<div class="translation-example text-sm">{example}</div>{/each}
   {:else if data.textType === 'text'}
-    <div class="translation-markdown whitespace-pre-wrap text-lg leading-relaxed text-skin-base">{data.translatedText ?? ''}</div>
+    {#if final && renderMarkdown && patchMarkdown && releaseMarkdownTree && data.translatedText}
+      <MarkdownBlock
+        text={data.translatedText}
+        streaming={false}
+        extraClass="translation-markdown text-lg leading-relaxed text-skin-base"
+        {itemId}
+        {renderContext}
+        {renderMarkdown}
+        {patchMarkdown}
+        {releaseMarkdownTree}
+        {onRendered}
+      />
+    {:else}
+      <div class="translation-markdown whitespace-pre-wrap text-lg leading-relaxed text-skin-base">{data.translatedText ?? ''}</div>
+    {/if}
   {/if}
 </div>
 

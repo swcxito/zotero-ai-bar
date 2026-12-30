@@ -565,12 +565,12 @@ test('Agent turn rejects control requests for other servers or purposes', async 
 });
 
 test('all new TypeScript modules parse', async () => {
-  for (const name of ['protocol', 'runtime', 'backend', 'settings', 'tools']) assert.ok(stripTypeScriptTypes(await source(name)));
+  for (const name of ['protocol', 'runtime', 'backend', 'settings', '../subscriptionTools']) assert.ok(stripTypeScriptTypes(await source(name)));
 });
 
 // Exercise the backend-to-UI contract without needing a running Zotero window.
 let uiEvents = [];
-let renderContexts = [];
+
 let fakeResponse;
 let capturedModel;
 let capturedInput;
@@ -627,29 +627,140 @@ globalThis.__claudeBackendFixture = {
     globalThis.__claudeBackendFixture.toolHooks.push(beforeTool);
     return { tools: [{ name: 'read' }], call: async () => ({ content: [] }) };
   },
-  start: () => uiEvents.push('start'),
-  update: async (data) => {
-    renderContexts.push(data.renderContext);
-    uiEvents.push(['update', data.fullText, data.segmentText, data.force]);
+  beginTurnDisplay: (session, _backend, token) => {
+    uiEvents.push('start');
+    const segments = [];
+    const active = new Map();
+    const chunks = {
+      closed: false,
+      push(chunk) {
+        if (this.closed) return;
+        if (chunk.type === 'text-start') {
+          active.set(chunk.id, '');
+        } else if (chunk.type === 'text-delta') {
+          const prev = active.get(chunk.id) ?? '';
+          const next = prev + chunk.delta;
+          active.set(chunk.id, next);
+          const idx = segments.findIndex((s) => s.id === chunk.id);
+          if (idx >= 0) segments[idx].text = next;
+          else segments.push({ id: chunk.id, text: next });
+          uiEvents.push(['update', segments.map((s) => s.text).join('\n\n'), next, false]);
+        } else if (chunk.type === 'text-end') {
+          const cur = active.get(chunk.id);
+          active.delete(chunk.id);
+          if (cur) {
+            uiEvents.push(['update', segments.map((s) => s.text).join('\n\n'), cur, true]);
+          }
+        } else if (chunk.type === 'tool-input-available') {
+          uiEvents.push(['toolStart', chunk.toolName, chunk.toolCallId]);
+        } else if (chunk.type === 'tool-output-available' || chunk.type === 'tool-output-error') {
+          uiEvents.push(['toolEnd', chunk.toolName ?? '', chunk.toolCallId]);
+        }
+      },
+      pushTranslation(_id, payload) {
+        uiEvents.push(['translation', payload.data]);
+      },
+      flushBuffered() {},
+      finish() {
+        this.closed = true;
+      },
+      abort() {
+        this.closed = true;
+      },
+      fail() {
+        this.closed = true;
+      },
+    };
+    const runner = { chunks, done: Promise.resolve({}), getLatestSnapshot: () => ({}) };
+    if (session?.pending) session.pending.streamRunner = runner;
+    return {
+      messageId: 'msg-1',
+      token,
+      runner,
+      async finish(opts = {}) {
+        if (!chunks.closed) {
+          for (const [id, text] of active.entries()) {
+            if (text) uiEvents.push(['update', segments.map((s) => s.text).join('\n\n'), text, true]);
+            active.delete(id);
+          }
+          chunks.closed = true;
+        }
+        if (opts.error !== undefined) {
+          uiEvents.push(['error', opts.error]);
+        } else {
+          uiEvents.push(['end', opts.usage, opts.aborted]);
+          globalThis.__claudeBackendFixture.onEnd?.(session, opts.usage, opts.aborted);
+        }
+        return { answerMarkdown: segments.map((s) => s.text).join('\n\n') };
+      },
+    };
   },
-  end: (session, usage, aborted) => {
-    uiEvents.push(['end', usage, aborted]);
-    globalThis.__claudeBackendFixture.onEnd?.(session, usage, aborted);
+  CumulativeTextAdapter: class {
+    constructor(chunks, prefix = 'seg') {
+      this.chunks = chunks;
+      this.prefix = prefix;
+      this.seq = 0;
+      this.id = undefined;
+      this.emitted = '';
+    }
+    pushSnapshot(snapshot) {
+      if (!snapshot || snapshot === this.emitted) return;
+      if (!this.id) {
+        this.id = `${this.prefix}:${++this.seq}`;
+        this.chunks.push({ type: 'text-start', id: this.id });
+      }
+      if (snapshot.startsWith(this.emitted)) {
+        const delta = snapshot.slice(this.emitted.length);
+        if (delta) {
+          this.emitted = snapshot;
+          this.chunks.push({ type: 'text-delta', id: this.id, delta });
+        }
+        return;
+      }
+      this.chunks.push({ type: 'text-end', id: this.id });
+      this.id = `${this.prefix}:${++this.seq}`;
+      this.emitted = snapshot;
+      this.chunks.push({ type: 'text-start', id: this.id });
+      this.chunks.push({ type: 'text-delta', id: this.id, delta: snapshot });
+    }
+    splitSegment() {
+      if (this.id) {
+        this.chunks.push({ type: 'text-end', id: this.id });
+        this.id = undefined;
+        this.emitted = '';
+      }
+    }
   },
-  error: (data) => uiEvents.push(['error', data.error]),
-  toolStart: (_session, info) => uiEvents.push(['toolStart', info.toolName, info.toolCallId]),
-  toolEnd: (_session, info) => uiEvents.push(['toolEnd', info.toolName, info.toolCallId]),
-  translation: (_session, value) => uiEvents.push(['translation', value]),
+  toTranslationData: (value) => ({
+    textType: value.textType,
+    originalText: value.originalText,
+    translatedText: value.translatedText,
+    pos: value.pos,
+    pronunciation: value.pronunciation,
+    explanation: value.explanation,
+    fullForm: value.fullForm,
+    otherMeanings: value.otherMeanings ?? [],
+    examples: value.examples ?? [],
+  }),
   normalize: (value) => (value?.textType && value?.translatedText ? value : undefined),
 };
 let backendCode = stripTypeScriptTypes(await source('backend'));
+backendCode = backendCode.replace(
+  /import \{ publishSubscriptionTranslation, isCancelledTurn \} from '[^']+';/,
+  stripTypeScriptTypes(await source('../subscriptionTurn'))
+);
 backendCode = backendCode.replace(
   /import \{ normalizeTranslationResultCandidate[^;]+;/,
   'const normalizeTranslationResultCandidate = globalThis.__claudeBackendFixture.normalize;'
 );
 backendCode = backendCode.replace(
-  /import \{\s*onLLMStreamStartV2[\s\S]+?\} from '[^']+';/,
-  'const { start: onLLMStreamStartV2, update: onLLMStreamUpdateV2, end: onLLMStreamEndV2, error: onLLMStreamErrorV2, toolStart: onToolCallStartV2, toolEnd: onToolCallEndV2, translation: onTranslationResultV2 } = globalThis.__claudeBackendFixture;'
+  /import \{ toTranslationData [^;]+;/,
+  'const toTranslationData = globalThis.__claudeBackendFixture.toTranslationData;'
+);
+backendCode = backendCode.replace(/import \{ beginTurnDisplay[^;]+;/, 'const beginTurnDisplay = globalThis.__claudeBackendFixture.beginTurnDisplay;');
+backendCode = backendCode.replace(
+  /import \{ CumulativeTextAdapter \} from '[^']+';/,
+  'const { CumulativeTextAdapter } = globalThis.__claudeBackendFixture;'
 );
 backendCode = backendCode.replace("from './protocol'", `from '${protocolUrl}'`);
 backendCode = backendCode.replace(
@@ -669,6 +780,9 @@ backendCode = backendCode.replace(
 const { streamClaudeCode, stopClaudeLiveProcesses } = await import(dataUrl(backendCode));
 let sessionCount = 0;
 const session = (mode = 'normal', extra = {}) => ({
+  ensureRequestToken() {
+    return { sessionId: this.id, requestId: this.pending.requestId ?? 1, pending: this.pending, abortController: this.pending.abortController };
+  },
   id: `chat-${++sessionCount}`,
   conversationHistory: [],
   pending: { abortController: new AbortController() },
@@ -749,26 +863,23 @@ test('translation uses the lowest level unless it follows the chat, and Haiku se
   assert.equal(capturedEffort, undefined);
 });
 
-test('streaming text renders every delta with one render cache, so a slow answer does not arrive in jumps', async () => {
+test('forwards every short text delta to the shared stream renderer', async () => {
   const fixture = globalThis.__claudeBackendFixture;
   fixture.agentRun = async (onText) => {
     for (const text of ['The', 'The method', 'The method uses', 'The method uses EEG.']) await onText(text, text);
     return { text: 'The method uses EEG.', segment: 'The method uses EEG.', path: '/bin/claude', version: '1.0.0' };
   };
-  renderContexts = [];
+
   try {
     await streamClaudeCode([{ role: 'user', content: 'q' }], session('normal'));
   } finally {
     fixture.agentRun = undefined;
   }
   const updates = uiEvents.filter((event) => event[0] === 'update');
-  // Each delta is shorter than the chat's 20-character gate, so every update must be forced.
   assert.deepEqual(
-    updates.slice(0, 4).map((update) => [update[1], update[3]]),
-    ['The', 'The method', 'The method uses', 'The method uses EEG.'].map((text) => [text, true])
+    updates.filter((event) => !event[3]).map((event) => event[1]),
+    ['The', 'The method', 'The method uses', 'The method uses EEG.']
   );
-  assert.ok(renderContexts[0] instanceof Map);
-  assert.ok(renderContexts.every((context) => context === renderContexts[0]));
 });
 
 test('Agent mode runs with the Zotero tools and renders text after a tool below its card', async () => {
@@ -1168,23 +1279,35 @@ globalThis.__claudeToolsFixture = {
   start: (_session, ui) => toolEvents.push(['start', ui.toolName, ui.toolCallId]),
   end: (_session, ui) => toolEvents.push(['end', ui.toolName, ui.output?.error ? 'error' : (ui.output?.translatedText ?? 'ok')]),
 };
-let toolsCode = stripTypeScriptTypes(await source('tools'));
+let toolsCode = stripTypeScriptTypes(await source('../subscriptionTools'));
 toolsCode = toolsCode.replace(/import \{ asSchema[^;]+;/, 'const asSchema = (...a) => globalThis.__claudeToolsFixture.asSchema(...a);');
 toolsCode = toolsCode.replace(
-  /import \{ getSharedToolDefinitions \} from '[^']+';/,
-  'const getSharedToolDefinitions = () => globalThis.__claudeToolsFixture.definitions();'
+  /import \{ createAgentToolsContext, executeSharedTool, getSharedToolDefinitions \} from '[^']+';/,
+  `const getSharedToolDefinitions = () => globalThis.__claudeToolsFixture.definitions();
+const createAgentToolsContext = (session, opts) => ({
+  read: { sessionKind: session?.kind ?? 'article', defaultItemId: session?.itemId },
+  grep: { sessionKind: session?.kind ?? 'article', defaultItemId: session?.itemId },
+  capture_page: { sessionKind: session?.kind ?? 'article', defaultItemId: session?.itemId, imageSupport: opts?.imageSupport ?? true },
+  ask_user: { askUser: async () => [] },
+  add_paper: {},
+});
+const executeSharedTool = async (def, raw, opts) => def.execute(def.inputSchema.parse(raw), { context: opts.context, abortSignal: opts.abortSignal, toolCallId: opts.toolCallId, messages: opts.messages });`
 );
-toolsCode = toolsCode.replace(
-  /import \{ onToolCallEndV2[^;]+;/,
-  'const { start: onToolCallStartV2, end: onToolCallEndV2 } = globalThis.__claudeToolsFixture;'
-);
+toolsCode = toolsCode.replace(/import type \{ ChatUIMessageChunk \} from '[^']+';/, '');
 const tools = await import(dataUrl(toolsCode));
+
+const recordToolChunk = (chunk) => {
+  if (chunk.type === 'tool-input-available') toolEvents.push(['start', chunk.toolName, chunk.toolCallId]);
+  else if (chunk.type === 'tool-output-available')
+    toolEvents.push(['end', chunk.toolName, chunk.output?.error ? 'error' : (chunk.output?.translatedText ?? 'ok')]);
+  else if (chunk.type === 'tool-output-error') toolEvents.push(['end', chunk.toolName ?? 'tool', 'error']);
+};
 
 test('tool server lists the shared Zotero tools and validates arguments before running them', async () => {
   toolEvents.length = 0;
   executions = [];
   const flushes = [];
-  const server = tools.zoteroToolServer({}, undefined, [], async () => flushes.push('flush'));
+  const server = tools.zoteroToolServer({}, undefined, [], async () => flushes.push('flush'), recordToolChunk);
   assert.deepEqual(
     server.tools.map((t) => t.name),
     ['read', 'ask_user', 'translate', 'capture_page', 'add_paper']
@@ -1207,7 +1330,7 @@ test('tool server lists the shared Zotero tools and validates arguments before r
 
 test('tool server: ask_user shows no tool box, translate forwards its result to the UI, capture_page returns the image', async () => {
   toolEvents.length = 0;
-  const server = tools.zoteroToolServer({}, undefined, []);
+  const server = tools.zoteroToolServer({}, undefined, [], async () => {}, recordToolChunk);
   assert.match((await server.call('ask_user', { questions: [] }, 'a')).content[0].text, /selectedOptions/);
   await server.call('translate', { translatedText: '对比学习' }, 't');
   const page = await server.call('capture_page', { pageNumber: 2 }, 'c');

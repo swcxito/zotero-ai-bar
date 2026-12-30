@@ -1,8 +1,11 @@
 import { assert } from 'chai';
 import { getChatUI } from '../../../src/runtime/chatRuntime';
 import { getString } from '../../../src/utils/locale';
-import { appendChatMessage, clearChatMessages, getChatMessageView, registerChatMessageList } from '../../../src/ui/hosts/chat/messages';
-import { Session } from '../../../src/modules/chatManager';
+import { bindSessionPageToStore, clearChatMessages, copyTranscriptEntry } from '../../../src/ui/hosts/chat/messages';
+import { createChatViewCommands } from '../../../src/ui/hosts/chat/chatUI';
+import { commitTurnHistory } from '../../../src/modules/turnHistory';
+import { chatStreamStore } from '../../../src/modules/chatStreamStore';
+import { ChatManager, Session } from '../../../src/modules/chatManager';
 import { renderPersistedTranscript } from '../../../src/ui/hosts/chat/chatUI';
 import { ChatHistoryStore, type PersistedTurn } from '../../../src/modules/chatHistoryStore';
 
@@ -26,6 +29,7 @@ describe('History transcript rendering in real Zotero', function () {
   });
 
   afterEach(function () {
+    chatStreamStore.deleteSession(session.id);
     container.remove();
   });
 
@@ -95,23 +99,26 @@ describe('History transcript rendering in real Zotero', function () {
     let batches: number[];
 
     beforeEach(function () {
+      const commands = createChatViewCommands({ getSession: () => session, getContainer: () => messages });
       const page = getChatUI(container.ownerDocument).sessionPage(container, {
         sidebar: true,
+        commands,
+        copyEntry: (entry, element, markdown) => copyTranscriptEntry(entry, element, markdown, commands.copyText),
         t: getString,
         turnLabel: String,
         translationLabel: String,
       });
       messages = page.messageContainer;
       batches = [];
-      const release = registerChatMessageList(messages, {
+      const release = bindSessionPageToStore(session.id, {
         ...page,
-        insertMessages(batch, position) {
-          batches.push(batch.length);
-          return page.insertMessages(batch, position);
+        setEntries(batch, position) {
+          if (batch.length) batches.push(batch.length);
+          return page.setEntries(batch, position);
         },
       });
       cleanup = () => {
-        release();
+        release.dispose();
         page.destroy();
       };
     });
@@ -123,25 +130,30 @@ describe('History transcript rendering in real Zotero', function () {
     it('mounts one historical batch before a live reply without losing its view or content', async function () {
       session.persistedTurns = Array.from({ length: 40 }, (_, i) => turn(String(i)));
       const restoring = renderPersistedTranscript(session, messages);
-      const live = appendChatMessage(messages, { response: 'streaming' });
-      const view = getChatMessageView(live);
-      live.querySelector('.chat-message-content')!.textContent = 'live answer';
-      session.persistedTurns.push(turn('live'));
+      const { messageId, snapshot } = chatStreamStore.startAssistantTurn({ sessionId: session.id, requestId: 1, backend: 'api' });
+      const live = messages.lastElementChild!;
+      chatStreamStore.updateAssistantSnapshot(session.id, 1, {
+        ...snapshot,
+        revision: 1,
+        started: true,
+        answerMarkdown: 'live answer',
+        message: { ...snapshot.message, parts: [{ type: 'text', text: 'live answer', state: 'streaming' }] },
+      });
       await restoring;
-      assert.deepEqual(batches, [1, 80]);
+      await Zotero.Promise.delay(100);
+      assert.deepEqual(batches, [80, 81, 81]);
       assert.strictEqual(messages.lastElementChild, live);
-      assert.isDefined(view);
-      assert.strictEqual(getChatMessageView(live), view);
+      assert.equal(chatStreamStore.getState(session.id).entries.at(-1)?.id, messageId);
       assert.include(live.textContent, 'live answer');
       const replies = Array.from(messages.querySelectorAll<HTMLElement>('[data-markdown]'));
       assert.deepEqual(
-        replies.map((el) => el.dataset.markdown),
+        replies.filter((el) => el !== live).map((el) => el.dataset.markdown),
         Array.from({ length: 40 }, (_, i) => 'Answer ' + i)
       );
-      assert.isNull(messages.querySelector('[data-markdown] .chat-actions.hidden'));
+      assert.isNull(replies[0].querySelector('.chat-actions.hidden'));
       clearChatMessages(messages);
-      assert.isUndefined(getChatMessageView(live));
-      assert.isUndefined(getChatMessageView(replies[0]));
+      assert.isFalse(live.isConnected);
+      assert.isFalse(replies[0].isConnected);
       assert.equal(messages.childElementCount, 0);
     });
 
@@ -161,7 +173,8 @@ describe('History transcript rendering in real Zotero', function () {
         { id: 'translation', createdAt: 2, referenceText: 'Original text', assistantMarkdown: 'Translation' },
       ];
       await Promise.all([stale, renderPersistedTranscript(session, messages)]);
-      assert.deepEqual(batches, [3]);
+      assert.deepEqual(batches, [4, 3]);
+      await Zotero.Promise.delay(100);
       const [user, reply, translation] = Array.from(messages.children) as HTMLElement[];
       assert.include(user.querySelector('.chat-reference-card')?.textContent, 'Selected text');
       assert.include(user.querySelector<HTMLElement>('.chat-reference-text')!.title, 'iv');
@@ -210,13 +223,17 @@ describe('History transcript rendering in real Zotero', function () {
         contextMessages: [],
       });
       await store.flush();
-      const restored = new ChatHistoryStore();
-      await restored.initialize();
-      session.conversationId = id;
-      session.persistedTurns = restored.get(id)!.turns;
+      const manager = new ChatManager('history-roundtrip-tab');
+      await manager.initializeHistory();
+      manager.sessionsMap.set(session.id, session);
+      assert.isTrue(manager.activateConversation(session, id));
+      const prior = ['Question first', 'Answer first', 'Question second', 'Answer second'];
+      assert.deepEqual(
+        session.conversationHistory.map((message) => message.content),
+        prior
+      );
       await Promise.all([renderPersistedTranscript(session, container), renderPersistedTranscript(session, container, true)]);
       assert.deepEqual(answers(), ['Answer first', 'Answer second']);
-      assert.lengthOf(restored.get(id)!.turns, 2);
       const badges = container.querySelectorAll<HTMLElement>('.chat-token-usage');
       assert.lengthOf(badges, 1, 'the older reply has no saved usage');
       assert.equal(badges[0].closest('[data-markdown]')?.getAttribute('data-markdown'), 'Answer second');
@@ -224,6 +241,21 @@ describe('History transcript rendering in real Zotero', function () {
       assert.equal(badges[0].textContent, `↑400 (${cachedShare}) ↓120`);
       assert.include(badges[0].title, `${getString('token-usage-cache-read')}: 300`);
       assert.include(badges[0].title, `${getString('token-usage-cache-write')}: 40`);
+      session.pending = { userMessage: { role: 'user', content: 'Follow-up' }, displayUserText: 'Follow-up' };
+      assert.isTrue(commitTurnHistory(session, { token: session.ensureRequestToken(), assistantText: 'Continued' }));
+      manager.recordCompletedTurn(session, 'Continued');
+      await manager.flushHistory();
+      const restored = new ChatHistoryStore();
+      await restored.initialize();
+      const saved = restored.get(id)!;
+      assert.deepEqual(
+        saved.turns.map((turn) => turn.assistantMarkdown),
+        ['Answer first', 'Answer second', 'Continued']
+      );
+      assert.deepEqual(
+        saved.contextMessages.map((message) => message.content),
+        [...prior, 'Follow-up', 'Continued']
+      );
     } finally {
       store.delete(id);
       await store.flush();

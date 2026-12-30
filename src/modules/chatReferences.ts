@@ -1,4 +1,4 @@
-import type { ReferenceLocation } from './referenceLocation';
+import type { ReferenceLocation } from '../types/referenceLocation';
 
 export interface ChatReference {
   text: string;

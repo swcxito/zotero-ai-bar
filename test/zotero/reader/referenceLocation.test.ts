@@ -1,6 +1,7 @@
 import { assert } from 'chai';
 import { config } from '../../../package.json';
-import { appendUserMessageBubble, disposeChatMessage } from '../../../src/ui/hosts/chat/messages';
+import { createChatViewCommands } from '../../../src/ui/hosts/chat/chatUI';
+import { ChatBox, disposeChatMessage } from '../../../src/ui/hosts/chat/messages';
 import { getCurrentSelectionSnapshot } from '../../../src/ui/hosts/chat/selectionHint';
 import type { ReferenceLocation } from '../../../src/modules/referenceLocation';
 
@@ -71,7 +72,12 @@ describe('quoted passage location', function () {
 
   beforeEach(function () {
     const doc = Zotero.getMainWindow().document;
-    card = appendUserMessageBubble(doc.documentElement!, 'question', [], () => undefined, 'Quoted passage fixture', location);
+    card = ChatBox({
+      doc,
+      isUser: true,
+      message: { text: 'question', reference: 'Quoted passage fixture', locate: createChatViewCommands({}).locateReference?.(location) },
+    });
+    doc.documentElement!.appendChild(card);
     quote = card.querySelector('.chat-reference-text') as HTMLElement;
   });
 
@@ -136,7 +142,7 @@ describe('quoted passage location', function () {
   });
 
   it('leaves quotes without a location as plain text', function () {
-    const plain = appendUserMessageBubble(Zotero.getMainWindow().document.createElement('div'), 'question', [], () => undefined, 'Old quote');
+    const plain = ChatBox({ doc: Zotero.getMainWindow().document, isUser: true, message: { text: 'question', reference: 'Old quote' } });
     assert.equal((plain.querySelector('.chat-reference-text') as HTMLElement).title, '');
     disposeChatMessage(plain);
   });

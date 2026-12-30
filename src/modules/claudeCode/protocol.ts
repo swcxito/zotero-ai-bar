@@ -1,3 +1,6 @@
+import type { SubscriptionToolServer } from '../subscriptionTools';
+export type { SubscriptionToolServer as ClaudeToolServer };
+
 /** Pure CLI protocol helpers. Never read or handle login credentials here. */
 export const CLAUDE_CODE_PROVIDER_ID = 'claude-code-local';
 
@@ -110,6 +113,30 @@ function userLine(content: any[]): string {
   return input;
 }
 
+function extractClaudeImageBlock(part: any): { type: 'image'; source: { type: 'base64'; media_type: string; data: string } } | null {
+  const dataUrlRegex = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=\r\n]+)$/;
+  if (part.type === 'image') {
+    const match = typeof part.image === 'string' && dataUrlRegex.exec(part.image);
+    if (!match) return null;
+    return { type: 'image', source: { type: 'base64', media_type: match[1], data: match[2].replace(/[\r\n]/g, '') } };
+  }
+  if (part.type === 'file') {
+    if (typeof part.data === 'string') {
+      const match = dataUrlRegex.exec(part.data);
+      if (match) return { type: 'image', source: { type: 'base64', media_type: match[1], data: match[2].replace(/[\r\n]/g, '') } };
+      return null;
+    }
+    if (part.data && typeof part.data === 'object' && part.data.type === 'data' && typeof part.data.data === 'string') {
+      const mediaType = typeof part.mediaType === 'string' ? part.mediaType.toLowerCase() : '';
+      if (/^image\/(?:png|jpeg|webp|gif)$/.test(mediaType) && /^[A-Za-z0-9+/=\r\n]+$/.test(part.data.data)) {
+        return { type: 'image', source: { type: 'base64', media_type: mediaType, data: part.data.data.replace(/[\r\n]/g, '') } };
+      }
+    }
+    return null;
+  }
+  return null;
+}
+
 function messageContent(message: ClaudeInputMessage): any[] {
   const content: any[] = [];
   if (typeof message.content === 'string') {
@@ -119,15 +146,15 @@ function messageContent(message: ClaudeInputMessage): any[] {
   if (!Array.isArray(message.content)) throw new Error('Unsupported message content.');
   for (const part of message.content) {
     if (part.type === 'text' && typeof part.text === 'string') content.push({ type: 'text', text: part.text });
-    else if (part.type === 'image') {
-      const match = typeof part.image === 'string' && /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=\r\n]+)$/.exec(part.image);
-      if (!match) throw new Error('Claude Code requires attached image data. Reattach the image; local paths and remote URLs are not sent.');
-      content.push({ type: 'image', source: { type: 'base64', media_type: match[1], data: match[2].replace(/[\r\n]/g, '') } });
+    else if (part.type === 'image' || (part.type === 'file' && (!part.mediaType || String(part.mediaType).toLowerCase().startsWith('image')))) {
+      const imageBlock = extractClaudeImageBlock(part);
+      if (!imageBlock) throw new Error('Claude Code requires attached image data. Reattach the image; local paths and remote URLs are not sent.');
+      content.push(imageBlock);
     } else if (part.type === 'tool-result') {
       content.push({ type: 'text', text: `[Historical tool result] ${JSON.stringify(part.output ?? part.result)}` });
     } else if (part.type === 'tool-call') {
       content.push({ type: 'text', text: `[Historical tool call, do not execute] ${part.toolName}` });
-    } else if (part.type !== 'reasoning') {
+    } else if (part.type !== 'reasoning' && part.type !== 'reasoning-file') {
       throw new Error(`Unsupported attachment type: ${String(part.type)}. Use text or a page screenshot.`);
     }
   }
@@ -214,23 +241,6 @@ function isolationArguments(agent = false, webSearch = false, allowCustomSetting
   ];
 }
 
-export interface ClaudeTool {
-  name: string;
-  description: string;
-  inputSchema: unknown;
-}
-
-export interface ClaudeToolResult {
-  content: Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }>;
-  isError?: boolean;
-}
-
-/** Host side of the in-process MCP server: AI Bar lists and runs the tools. */
-export interface ClaudeToolServer {
-  tools: ClaudeTool[];
-  call(name: string, args: unknown, toolUseId: string | undefined): Promise<ClaudeToolResult>;
-}
-
 /** The SDK's initialize request; it also tells the CLI which "sdk" MCP servers this host serves. */
 export function claudeInitializeRequest(requestId: string, sdkMcpServers: string[] = []): string {
   return (
@@ -251,7 +261,7 @@ export function claudeControlError(requestId: string, error: string): string {
 }
 
 /** Answers one JSON-RPC message the CLI sends to the in-process MCP server. */
-export async function claudeMcpReply(message: any, server: ClaudeToolServer): Promise<object> {
+export async function claudeMcpReply(message: any, server: SubscriptionToolServer): Promise<object> {
   const id = message?.id;
   // Notifications (no id) still get a reply so the control request completes.
   if (id === undefined || id === null) return { jsonrpc: '2.0', result: {}, id: 0 };

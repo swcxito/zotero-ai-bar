@@ -139,7 +139,7 @@ describe('Codex chat backend', function () {
     assert.include(state.errors[0], '没有返回文字');
   });
 
-  it('coalesces separate text items around reasoning and tools while saving the complete reply', async function () {
+  it('coalesces separate text items around reasoning and tools while saving only the native final reply', async function () {
     const prefix = 'prefix '.repeat(100);
     state.server.prefixReply = prefix;
     state.server.reasoningSummary = 'Reasoning';
@@ -157,7 +157,7 @@ describe('Codex chat backend', function () {
     assert.isFalse(state.events[0].isFinalAnswer);
     assert.equal(state.events.at(-1).text, 'Hello');
     assert.isTrue(state.events.at(-1).isFinalAnswer);
-    assert.equal(session.conversationHistory.at(-1).content, `${prefix}\n\nHello`);
+    assert.equal(session.conversationHistory.at(-1).content, 'Hello');
     assert.isBelow(state.updates.length, 10, 'a burst must not enqueue a render for every delta');
   });
 
@@ -463,6 +463,42 @@ describe('Codex chat backend', function () {
       'turn/start'
     );
   });
+
+  it('does not bind a cancelled Codex thread while the last SDK chunks drain', async function () {
+    const session = sessionFixture();
+    state.onDrain = () => session.pending.abortController.abort();
+    await streamCodex(messagesFor(session), session);
+    assert.isUndefined(session.codex);
+    assert.isEmpty(session.conversationHistory);
+    assert.isTrue(state.ends[0].aborted);
+  });
+
+  for (const phase of ['drain', 'abort']) {
+    const title = 'preserves the replacement request and its Codex thread during ' + phase;
+
+    it(title, async function () {
+      const session = sessionFixture();
+      const old = session.pending.abortController;
+      const binding = { threadId: 'new-thread' };
+      let replacement: any;
+      const replace = () => {
+        prepareTurn(session);
+        replacement = session.pending;
+        session.codex = binding;
+      };
+      if (phase === 'drain') state.onDrain = replace;
+      else
+        state.server.onTurn = () => {
+          replace();
+          old.abort();
+        };
+      await streamCodex(messagesFor(session), session);
+      assert.isDefined(replacement);
+      assert.strictEqual(session.codex, binding);
+      assert.strictEqual(session.pending, replacement);
+      assert.isEmpty(session.conversationHistory);
+    });
+  }
 
   it('cancellation interrupts without persisting partial output or executing queued writes', async function () {
     const session = sessionFixture();

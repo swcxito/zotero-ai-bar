@@ -1,3 +1,6 @@
+import type { SubscriptionToolServer } from '../subscriptionTools';
+export type { SubscriptionToolServer as AgyToolServer };
+
 /** Pure Antigravity CLI (ACP) protocol helpers. Never read or handle login credentials here. */
 export const AGY_PROVIDER_ID = 'agy-local';
 export const AGY_TOOL_SERVER = 'zotero';
@@ -38,23 +41,6 @@ export interface AgyUsage {
   cachedWriteTokens?: number;
   thoughtTokens?: number;
   totalTokens?: number;
-}
-
-export interface AgyTool {
-  name: string;
-  description: string;
-  inputSchema: unknown;
-}
-
-export interface AgyToolResult {
-  content: Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }>;
-  isError?: boolean;
-}
-
-/** Host side of the loopback MCP server for Agent mode: AI Bar lists and runs Zotero tools. */
-export interface AgyToolServer {
-  tools: AgyTool[];
-  call(name: string, args: unknown, toolUseId: string | undefined): Promise<AgyToolResult>;
 }
 
 export const REQUIRED_AGY_ACP_FLAGS = ['--stdio', '--sandbox', '--include-default-customizations'];
@@ -146,6 +132,30 @@ export function agyEffort(efforts: string[], desired: string | undefined): strin
   return desired && efforts.includes(desired) ? desired : undefined;
 }
 
+function extractAgyImageBlock(part: any): { type: 'image'; mimeType: string; data: string } | null {
+  const dataUrlRegex = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=\r\n]+)$/;
+  if (part.type === 'image') {
+    const match = typeof part.image === 'string' && dataUrlRegex.exec(part.image);
+    if (!match) return null;
+    return { type: 'image', mimeType: match[1], data: match[2].replace(/[\r\n]/g, '') };
+  }
+  if (part.type === 'file') {
+    if (typeof part.data === 'string') {
+      const match = dataUrlRegex.exec(part.data);
+      if (match) return { type: 'image', mimeType: match[1], data: match[2].replace(/[\r\n]/g, '') };
+      return null;
+    }
+    if (part.data && typeof part.data === 'object' && part.data.type === 'data' && typeof part.data.data === 'string') {
+      const mediaType = typeof part.mediaType === 'string' ? part.mediaType.toLowerCase() : '';
+      if (/^image\/(?:png|jpeg|webp|gif)$/.test(mediaType) && /^[A-Za-z0-9+/=\r\n]+$/.test(part.data.data)) {
+        return { type: 'image', mimeType: mediaType, data: part.data.data.replace(/[\r\n]/g, '') };
+      }
+    }
+    return null;
+  }
+  return null;
+}
+
 /** Every turn uses AI Bar's current history, so clear/retry/edit never resumes a stale CLI session. */
 export function buildAgyPrompt(messages: AgyInputMessage[], translation = false, agentToolNames?: string[]): AgyPromptBlock[] {
   const toolGuidance = translation
@@ -170,15 +180,15 @@ export function buildAgyPrompt(messages: AgyInputMessage[], translation = false,
     if (!Array.isArray(message.content)) throw new Error('Unsupported message content.');
     for (const part of message.content) {
       if (part.type === 'text' && typeof part.text === 'string') blocks.push({ type: 'text', text: part.text });
-      else if (part.type === 'image') {
-        const match = typeof part.image === 'string' && /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=\r\n]+)$/.exec(part.image);
-        if (!match) throw new Error('Antigravity requires attached image data. Reattach the image; local paths and remote URLs are not sent.');
-        blocks.push({ type: 'image', mimeType: match[1], data: match[2].replace(/[\r\n]/g, '') });
+      else if (part.type === 'image' || (part.type === 'file' && (!part.mediaType || String(part.mediaType).toLowerCase().startsWith('image')))) {
+        const imageBlock = extractAgyImageBlock(part);
+        if (!imageBlock) throw new Error('Antigravity requires attached image data. Reattach the image; local paths and remote URLs are not sent.');
+        blocks.push(imageBlock);
       } else if (part.type === 'tool-result') {
         blocks.push({ type: 'text', text: `[Historical tool result] ${JSON.stringify(part.output ?? part.result)}` });
       } else if (part.type === 'tool-call') {
         blocks.push({ type: 'text', text: `[Historical tool call, do not execute] ${part.toolName}` });
-      } else if (part.type !== 'reasoning') {
+      } else if (part.type !== 'reasoning' && part.type !== 'reasoning-file') {
         throw new Error(`Unsupported attachment type: ${String(part.type)}. Use text or a page screenshot.`);
       }
     }
@@ -350,17 +360,40 @@ export function agyEmailFromLoginStatus(output: string): string | undefined {
 }
 
 /**
+ * Checks whether an ACP `toolCall` matches the turn's allowlisted Zotero MCP tools.
+ * Supports both direct tool names (`mcp_zotero_<name>`) and `agy` 1.6+ lazy MCP calls
+ * (`call_mcp_tool` with `ServerName === "zotero"` and an allowlisted `ToolName`).
+ * Every other MCP server and every built-in CLI tool (filesystem, shell, browser, web)
+ * is strictly rejected.
+ */
+export function isAllowedAgyToolCall(toolCall: any, allowedToolNames?: ReadonlySet<string>): boolean {
+  if (!allowedToolNames?.size || !toolCall || typeof toolCall !== 'object') return false;
+  const toolName = typeof toolCall.name === 'string' ? toolCall.name : '';
+  if (!toolName) return false;
+  if (allowedToolNames.has(toolName)) return true;
+  if (toolName === 'call_mcp_tool') {
+    const input = toolCall.args && typeof toolCall.args === 'object' ? toolCall.args : toolCall.rawInput;
+    const serverName = typeof input?.ServerName === 'string' ? input.ServerName : '';
+    const mcpTool = typeof input?.ToolName === 'string' ? input.ToolName : '';
+    if (serverName === AGY_TOOL_SERVER && mcpTool && allowedToolNames.has(`mcp_${AGY_TOOL_SERVER}_${mcpTool}`)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Resolves an ACP `session/request_permission` request.
- * Only explicitly allowlisted Zotero MCP tools (`mcp_zotero_<name>`) are permitted in Agent mode;
- * every built-in CLI tool (filesystem, shell, browser, web) is always denied.
+ * Only explicitly allowlisted Zotero MCP tools (`mcp_zotero_<name>` or `call_mcp_tool`
+ * targeting `ServerName: "zotero"` with an allowlisted `ToolName`) are permitted in
+ * Agent mode; every built-in CLI tool (filesystem, shell, browser, web) is always denied.
  */
 export function agyPermissionResult(
   params: any,
   allowedToolNames?: ReadonlySet<string>
 ): { outcome: { outcome: 'selected'; optionId: string } | { outcome: 'cancelled' } } {
   const options = Array.isArray(params?.options) ? params.options : [];
-  const toolName = typeof params?.toolCall?.name === 'string' ? params.toolCall.name : '';
-  if (allowedToolNames && toolName && allowedToolNames.has(toolName)) {
+  if (isAllowedAgyToolCall(params?.toolCall, allowedToolNames)) {
     const allow = options.find((option: any) => option?.kind === 'allow_once' || option?.optionId === 'allow');
     if (typeof allow?.optionId === 'string' && allow.optionId) {
       return { outcome: { outcome: 'selected', optionId: allow.optionId } };
@@ -378,7 +411,7 @@ export function agyDenyPermissionResult(params: any): { outcome: { outcome: 'sel
 }
 
 /** Answers one JSON-RPC message `agy` sends to the ephemeral loopback Zotero MCP server. */
-export async function agyMcpReply(message: any, server: AgyToolServer): Promise<object | undefined> {
+export async function agyMcpReply(message: any, server: SubscriptionToolServer): Promise<object | undefined> {
   const id = message?.id;
   if (id === undefined || id === null) return undefined;
   if (message.method === 'initialize') {
@@ -486,7 +519,11 @@ export class AgyAcpClient {
         clearTimeout(pending.timer);
         this.pending.delete(message.id);
         if (message.error) {
-          const detail = redactAgyError(String(message.error.message || 'Antigravity request failed.'));
+          const fallback =
+            message.error.data !== undefined
+              ? `${message.error.code ?? 'error'}: ${typeof message.error.data === 'string' ? message.error.data : JSON.stringify(message.error.data)}`
+              : `Antigravity request failed (code ${String(message.error.code ?? 'unknown')}).`;
+          const detail = redactAgyError(String(message.error.message || fallback));
           pending.reject(Object.assign(new Error(detail), { rpcError: message.error }));
         } else {
           pending.resolve(message.result);

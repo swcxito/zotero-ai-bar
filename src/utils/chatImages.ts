@@ -14,13 +14,14 @@ export function asChatImage(image: string | ChatImage): ChatImage {
 export function imageMessageParts(images: (string | ChatImage)[]) {
   const attachments = images.map(asChatImage);
   const numbered = attachments.some((image) => image.caption);
-  const parts: ({ type: 'image'; image: string } | { type: 'text'; text: string })[] = [];
+  const parts: ({ type: 'file'; data: string; mediaType: string } | { type: 'text'; text: string })[] = [];
   for (const [index, { src, caption }] of attachments.entries()) {
     if (numbered) {
       const label = caption ? ' PDF caption (quoted source): ' + JSON.stringify(caption) : '';
       parts.push({ type: 'text', text: '\n[Image ' + (index + 1) + ']' + label + '\n' });
     }
-    parts.push({ type: 'image', image: src });
+    const mediaType = /^data:([^;,]+);base64,/i.exec(src)?.[1].toLowerCase() ?? 'image/png';
+    parts.push({ type: 'file', data: src, mediaType });
   }
   return parts;
 }

@@ -70,8 +70,8 @@
     return {
       ...app.elements(),
       refreshEmpty: app.refreshEmpty,
-      insertMessages: app.insertMessages,
-      removeMessage: app.removeMessage,
+      setEntries: app.setEntries,
+      getEntryElement: app.getEntryElement,
       clearMessages: app.clearMessages,
       destroy() {},
     };

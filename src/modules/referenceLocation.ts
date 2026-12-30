@@ -18,14 +18,8 @@
 
 import { openAttachment } from './citationAction';
 
-/** Where a quoted passage sits in its PDF, in the position format Zotero uses for annotations. */
-export interface ReferenceLocation {
-  /** Item key and group id stay valid on other devices, unlike local item ids. */
-  attachmentKey: string;
-  groupId?: number;
-  pageLabel?: string;
-  position: { pageIndex: number; rects: number[][]; nextPageRects?: number[][] };
-}
+import type { ReferenceLocation } from '../types/referenceLocation';
+export type { ReferenceLocation } from '../types/referenceLocation';
 
 function sanitizeRects(value: any): number[][] | undefined {
   if (!Array.isArray(value) || !value.length) return undefined;
@@ -102,7 +96,9 @@ export function highlightReference(location: ReferenceLocation): () => void {
     for (const reader of readers) {
       const internal = reader._internalReader;
       for (const view of [internal?._primaryView, internal?._secondaryView]) {
-        if (!view || !('_highlightedPosition' in view) || typeof view._render !== 'function') continue;
+        // Zotero 7 initializes the position lazily on the first navigation.
+        if (!view || typeof view._render !== 'function') continue;
+        if (!('_highlightedPosition' in view) && typeof view._highlightPosition !== 'function') continue;
         view._highlightedPosition = Components.utils.cloneInto(location.position, reader._iframeWindow);
         marked.push({ view, position: view._highlightedPosition });
         view._render();

@@ -1,30 +1,35 @@
+import { publishSubscriptionTranslation, isCancelledTurn } from '../subscriptionTurn';
 import type { ModelMessage } from 'ai';
 import type { Session, TokenUsage } from '../chatManager';
-import { normalizeTranslationResultCandidate, type TranslationRequestMeta } from '../../utils/translation';
-import { onLLMStreamStartV2, onLLMStreamUpdateV2, onLLMStreamEndV2, onLLMStreamErrorV2, onTranslationResultV2 } from '../../ui/hosts/chat/chatUI';
+import type { TranslationRequestMeta } from '../../utils/translation';
+import { beginTurnDisplay, type TurnDisplayHandle } from '../../ui/hosts/chat/chatUI';
+import { CumulativeTextAdapter } from '../uiMessageStream';
 import { getPref } from '../../utils/prefs';
-import type { MarkdownRenderContext } from '../../utils/markdown';
 import { agyEffort, agyModelSelection, buildAgyPrompt, redactAgyError } from './protocol';
 import { runAgy } from './runtime';
 import { agyEfforts, refreshAgyModels, updateAgyModelContextWindow } from './settings';
-import { zoteroAgyToolServer } from './tools';
+import { zoteroAgyToolServer } from '../subscriptionTools';
 
 export async function streamAgy(
   messagesPromise: ModelMessage[] | Promise<ModelMessage[]>,
   session: Session,
   translation?: TranslationRequestMeta
 ): Promise<void> {
-  const controller = session.pending.abortController;
-  const signal = controller?.signal;
+  const token = session.ensureRequestToken();
+  const signal = token.abortController?.signal;
+
+  let display: TurnDisplayHandle | undefined;
   let usage: TokenUsage | undefined;
+
   try {
-    onLLMStreamStartV2(session);
+    display = beginTurnDisplay(session, 'agy', token);
+    const chunks = display.runner.chunks;
+    const textAdapter = new CumulativeTextAdapter(chunks, 'agy-seg');
     const messages = await messagesPromise;
     if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
     const agent = !translation && session.effectiveChatMode === 'agent';
     const model = agyModelSelection(translation?.modelKey, addon.data.userProviderConfigV2?.active);
     if (!model) throw new Error('Select an Antigravity model first.');
-    // Same rule as Codex and Claude Code: translation uses the lowest level unless it follows the chat.
     const efforts = agyEfforts(model);
     const effort = agyEffort(
       efforts,
@@ -32,18 +37,20 @@ export async function streamAgy(
         ? efforts[0]
         : (session.pending.thinkingEffortOverride ?? session.agyThinkingEffort ?? session.thinkingEffort)
     );
-    // Agent mode: each assistant segment renders in its own text block so text written
-    // after a tool call renders below that tool's card.
-    // Render every delta with a render cache, as the Claude Code, API and Codex paths do.
-    const renderContext: MarkdownRenderContext = new Map();
-    let unflushed: { fullText: string; segmentText: string } | undefined;
+
     const server = agent
-      ? zoteroAgyToolServer(session, signal, messages, async () => {
-          const pending = unflushed;
-          unflushed = undefined;
-          if (pending?.segmentText.trim() && !signal?.aborted) await onLLMStreamUpdateV2({ session, ...pending, force: true, renderContext });
-        })
+      ? zoteroAgyToolServer(
+          session,
+          signal,
+          messages,
+          async () => {
+            textAdapter.splitSegment();
+            chunks.flushBuffered();
+          },
+          (chunk) => chunks.push(chunk)
+        )
       : undefined;
+
     const result = await runAgy(
       model,
       buildAgyPrompt(
@@ -54,18 +61,17 @@ export async function streamAgy(
       signal,
       async (fullText, segmentText) => {
         if (translation || signal?.aborted) return;
-        if (!agent) return onLLMStreamUpdateV2({ session, fullText, force: true, renderContext });
-        unflushed = { fullText, segmentText };
-        if (!segmentText.trim()) return;
-        await onLLMStreamUpdateV2({ session, fullText, segmentText, force: true, renderContext });
-        // Already shown in full, so the flush before the next tool card has nothing to add.
-        if (unflushed?.fullText === fullText && unflushed.segmentText === segmentText) unflushed = undefined;
+        if (!agent) {
+          textAdapter.pushSnapshot(fullText);
+          return;
+        }
+        if (segmentText.trim()) textAdapter.pushSnapshot(segmentText);
       },
       effort,
       server
     );
+
     if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-    // Refresh the model list in the background when the CLI version changes.
     void refreshAgyModels(result.version).catch(() => undefined);
     if (result.contextWindow > 0) void updateAgyModelContextWindow(model, result.contextWindow).catch(() => undefined);
     if (result.usage) {
@@ -74,32 +80,29 @@ export async function streamAgy(
       const totalTokens = result.usage.totalTokens || promptTokens + completionTokens;
       usage = { promptTokens, completionTokens, totalTokens };
     }
+
     if (translation) {
-      const text = result.text
-        .trim()
-        .replace(/^```(?:json)?\s*\n?/, '')
-        .replace(/\n?```$/, '');
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        throw new Error('Antigravity returned invalid translation JSON. Please retry.');
-      }
-      const normalized = normalizeTranslationResultCandidate(parsed, translation.selectedText);
-      if (!normalized) throw new Error('Antigravity returned an incomplete translation. Please retry.');
-      onTranslationResultV2(session, normalized);
+      publishSubscriptionTranslation(chunks, token.requestId, result.text, translation.selectedText, {
+        invalid: 'Antigravity returned invalid translation JSON. Please retry.',
+        incomplete: 'Antigravity returned an incomplete translation. Please retry.',
+      });
     } else if (!agent) {
-      await onLLMStreamUpdateV2({ session, fullText: result.text, force: true, renderContext });
+      textAdapter.pushSnapshot(result.text);
     } else if (result.segment.trim()) {
-      await onLLMStreamUpdateV2({ session, fullText: result.text, segmentText: result.segment, force: true, renderContext });
+      textAdapter.pushSnapshot(result.segment);
     }
-    onLLMStreamEndV2(session, usage);
+
+    await display.finish({ usage });
   } catch (error) {
-    if (signal?.aborted || (error as Error).name === 'AbortError' || (error as Error).name === 'FullTextRequestCancelledError')
-      onLLMStreamEndV2(session, usage, true);
-    else {
-      controller?.abort();
-      onLLMStreamErrorV2({ session, error: redactAgyError((error as Error).message || 'Antigravity request failed.') });
+    if (isCancelledTurn(signal, error)) {
+      if (display) await display.finish({ usage, aborted: true });
+    } else {
+      token.abortController?.abort();
+      const target = display ?? beginTurnDisplay(session, 'agy', token);
+      const rawMessage =
+        (error as Error)?.message ||
+        (typeof error === 'string' ? error : error != null ? `${(error as any)?.name || typeof error}: ${String(error)}` : '');
+      await target.finish({ error: redactAgyError(rawMessage || 'Antigravity request failed.') });
     }
   }
 }

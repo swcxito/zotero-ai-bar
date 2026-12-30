@@ -1,51 +1,106 @@
+import { createTurnFinisher } from '../../../src/modules/turnLifecycle';
 import { z } from 'zod';
 import { CodexRpc } from '../../../src/modules/codex/protocol';
+import { createUnifiedStreamRunner } from '../../../src/modules/uiMessageStream';
+import type { ChatBackendKind, ChatMessageSnapshot, ChatUIMessageChunk } from '../../../src/types/chatUIMessage';
 
 export const state: any = { errors: [], ends: [], updates: [], calls: [], outputs: [], reasoning: [], events: [], writes: 0 };
-export function onLLMStreamStartV2(session: any) {
-  session._text = '';
-}
-export async function onLLMStreamUpdateV2({ session, fullText, segmentText, isCurrent, isToolCommentary, isFinalAnswer }: any) {
-  if (isCurrent && !isCurrent()) return;
-  session._text = fullText;
-  state.updates.push(fullText);
-  state.events.push({ type: 'text', text: segmentText, isToolCommentary, isFinalAnswer });
-}
+
 export function onTokenUsageUpdateV2(session: any, usage: any) {
   session.lastUsage = usage;
 }
-export function onLLMStreamEndV2(session: any, usage?: any, aborted?: boolean) {
-  if (!aborted) session.conversationHistory.push(session.pending.userMessage, { role: 'assistant', content: session._text });
-  state.ends.push({ aborted, usage });
-  session.pending = {};
+
+export function beginTurnDisplay(session: any, backend: ChatBackendKind, token?: any) {
+  const requestId = token?.requestId ?? session.pending?.requestId ?? 1;
+  const messageId = `msg:${session.id}:${requestId}`;
+  let lastAnswer = '';
+  const runner = createUnifiedStreamRunner({
+    sessionId: session.id,
+    requestId,
+    messageId,
+    backend,
+    onSnapshot(snapshot: ChatMessageSnapshot) {
+      if (snapshot.answerMarkdown && snapshot.answerMarkdown !== lastAnswer) {
+        lastAnswer = snapshot.answerMarkdown;
+        state.updates.push(snapshot.answerMarkdown);
+      }
+    },
+  });
+
+  // Intercept raw chunks pushed by the backend to observe tool/reasoning/translation payloads
+  // before DisplayPayloadStore compaction, while still flowing every chunk through the real
+  // AI SDK 7 `createOrderedUIChunkStream -> readUIMessageStream` pipeline.
+  const origPush = runner.chunks.push.bind(runner.chunks);
+  const origPushTranslation = runner.chunks.pushTranslation.bind(runner.chunks);
+  const origPushReasoningStart = runner.chunks.pushReasoningStart.bind(runner.chunks);
+  const origPushReasoningDelta = runner.chunks.pushReasoningDelta.bind(runner.chunks);
+  const origPushReasoningEnd = runner.chunks.pushReasoningEnd.bind(runner.chunks);
+
+  runner.chunks.push = (chunk: ChatUIMessageChunk) => {
+    if (runner.chunks.closed) return;
+    if (chunk.type === 'tool-input-available') {
+      state.calls.push({ toolCallId: chunk.toolCallId, toolName: chunk.toolName, input: chunk.input });
+    } else if (chunk.type === 'tool-output-available') {
+      state.outputs.push({ toolCallId: chunk.toolCallId, output: chunk.output });
+    } else if (chunk.type === 'tool-output-error') {
+      state.outputs.push({ toolCallId: chunk.toolCallId, output: { error: chunk.errorText } });
+    } else if (chunk.type === 'reasoning-start') {
+      state.reasoning.push({ type: 'start' });
+    } else if (chunk.type === 'reasoning-delta') {
+      state.reasoning.push({ type: 'delta', text: chunk.delta });
+    } else if (chunk.type === 'reasoning-end') {
+      state.reasoning.push({ type: 'end' });
+    } else if (chunk.type === 'data-translation') {
+      state.translation = chunk.data.data;
+    }
+    origPush(chunk);
+  };
+  runner.chunks.pushTranslation = (id, data) => {
+    if (!runner.chunks.closed) state.translation = data.data;
+    origPushTranslation(id, data);
+  };
+  runner.chunks.pushReasoningStart = (id) => {
+    if (!runner.chunks.closed) state.reasoning.push({ type: 'start' });
+    origPushReasoningStart(id);
+  };
+  runner.chunks.pushReasoningDelta = (id, delta) => {
+    if (!runner.chunks.closed) state.reasoning.push({ type: 'delta', text: delta });
+    origPushReasoningDelta(id, delta);
+  };
+  runner.chunks.pushReasoningEnd = (id) => {
+    if (!runner.chunks.closed) state.reasoning.push({ type: 'end' });
+    origPushReasoningEnd(id);
+  };
+
+  const finish = runner.chunks.finish;
+  runner.chunks.finish = (metadata) => {
+    finish(metadata);
+    state.onDrain?.();
+  };
+  session.pending.streamRunner = runner;
+  const finishTurn = createTurnFinisher(session, token, runner, (snapshot, usage) => {
+    for (const part of snapshot.message.parts) {
+      if (part.type === 'text' && part.text) {
+        const meta = part.providerMetadata?.zaibarUI;
+        const phase = snapshot.message.metadata?.textEdits?.[String(meta?.segment)] ?? meta?.phase;
+        state.events.push({ type: 'text', text: part.text, isToolCommentary: phase === 'commentary', isFinalAnswer: phase === 'final_answer' });
+      } else if (part.type === 'reasoning') state.events.push({ type: 'reasoning' });
+      else if (part.type === 'dynamic-tool') state.events.push({ type: 'tool', name: part.toolName });
+    }
+    if (snapshot.error !== undefined) {
+      state.errors.push(snapshot.error);
+    } else {
+      state.ends.push({ aborted: snapshot.aborted, usage });
+      if (usage) onTokenUsageUpdateV2(session, usage);
+    }
+    session.pending = {};
+  });
+  return { messageId, token, runner, finish: finishTurn };
 }
-export function onLLMStreamErrorV2({ session, error }: any) {
-  state.errors.push(error);
-  session.pending = {};
-}
-export function onReasoningStartV2() {
-  state.events.push({ type: 'reasoning' });
-  state.reasoning.push({ type: 'start' });
-}
-export function onReasoningDeltaV2(_session: any, text: string) {
-  state.reasoning.push({ type: 'delta', text });
-}
-export function onReasoningEndV2() {
-  state.reasoning.push({ type: 'end' });
-}
-export function onToolCallStartV2(_session: any, call: any) {
-  state.events.push({ type: 'tool', name: call.toolName });
-  state.calls.push(call);
-}
-export function onToolCallEndV2(_session: any, output: any) {
-  state.outputs.push(output);
-}
-export function onTranslationResultV2(session: any, output: any) {
-  session._text = output.translatedText;
-  state.translation = output;
-}
-export function onAgentAskUser(session: any, payload: any) {
+
+export function requestAskUser(_session: any, payload: any, signal?: AbortSignal) {
   state.userInputQuestions = payload.questions;
+  if (signal?.aborted) return Promise.reject(new DOMException('Cancelled', 'AbortError'));
   const answers =
     state.userInputAnswers ||
     payload.questions.map((question: any) => ({
@@ -53,7 +108,7 @@ export function onAgentAskUser(session: any, payload: any) {
       selectedOptions: question.options?.length ? [question.options[0].label] : [],
       customInput: question.options === null ? 'Free-text answer' : undefined,
     }));
-  queueMicrotask(() => session.pending.userAnswerResolve?.(answers));
+  return Promise.resolve(answers);
 }
 
 export function getSharedToolDefinitions() {
@@ -67,6 +122,28 @@ export function getSharedToolDefinitions() {
       execute: async () => ({ pageNumber: 1, dataUrl: 'data:image/png;base64,AAAA' }),
     },
   };
+}
+
+export function createAgentToolsContext(session: any, options?: { imageSupport?: boolean }) {
+  const doc = { sessionKind: session.kind ?? 'article', ...(session.itemId ? { defaultItemId: session.itemId } : {}) };
+  return {
+    ask_user: { askUser: async () => [] },
+    grep: doc,
+    read: { ...doc, sessionId: session.id },
+    capture_page: { ...doc, imageSupport: options?.imageSupport ?? true },
+    add_paper: {},
+  };
+}
+
+export async function executeSharedTool(definition: any, rawInput: unknown, options: any) {
+  const input = definition.inputSchema.parse(rawInput);
+  const context = definition.contextSchema ? definition.contextSchema.parse(options.context) : options.context;
+  return definition.execute(input, {
+    context,
+    abortSignal: options.abortSignal,
+    toolCallId: options.toolCallId ?? '',
+    messages: options.messages ?? [],
+  });
 }
 
 export class FakeServer {
@@ -225,6 +302,7 @@ export function resetFixture() {
     userInputAnswers: undefined,
     userInputQuestions: undefined,
     selectedApps: [],
+    onDrain: undefined,
     server: new FakeServer(),
   });
   Object.assign(globalThis, {
@@ -244,6 +322,15 @@ export function resetFixture() {
 export function sessionFixture() {
   const session: any = {
     id: 'session',
+    sequence: 0,
+    ensureRequestToken() {
+      return {
+        sessionId: this.id,
+        requestId: (this.pending.requestId ??= ++this.sequence),
+        pending: this.pending,
+        abortController: this.pending.abortController,
+      };
+    },
     conversationHistory: [],
     effectiveChatMode: 'agent',
     thinkingEffort: 'none',
@@ -254,7 +341,11 @@ export function sessionFixture() {
   return session;
 }
 export function prepareTurn(session: any, retry = false) {
-  session.pending = { userMessage: { role: 'user', content: 'Question' }, abortController: new AbortController(), codexRetry: retry };
+  session.pending = {
+    userMessage: { role: 'user', content: 'Question' },
+    abortController: new AbortController(),
+    codexRetry: retry,
+  };
   if (!retry) session.lastTurnSnapshot = {};
 }
 export function messagesFor(session: any): any[] {

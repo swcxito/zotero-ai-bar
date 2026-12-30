@@ -4,13 +4,39 @@
   import ToolCard from './ToolCard.svelte';
   import { PREVIEW_ANSWER } from './previewAnswer';
   import type { PreviewProps } from './contract';
+  import type { ChatMessageSnapshot } from '../../types/chatUIMessage';
+
   const { root, t, markdown, copy }: PreviewProps & { root: HTMLElement } = $props();
   const question = 'Transformer 为什么不需要循环结构？请结合论文解释它处理长距离依赖的优势，并给我一个直观例子。';
   const followup = '再简短总结一下。';
+
+  const previewSnapshot: ChatMessageSnapshot = {
+    revision: 1,
+    message: {
+      id: 'skin-preview-reply',
+      role: 'assistant',
+      parts: [{ type: 'text', text: PREVIEW_ANSWER, state: 'done' }],
+      metadata: {
+        sessionId: '__skin-preview__',
+        requestId: 0,
+        messageId: 'skin-preview-reply',
+        backend: 'saved',
+        completed: true,
+      },
+    },
+    answerMarkdown: PREVIEW_ANSWER,
+    previewText: PREVIEW_ANSWER,
+    started: true,
+    complete: true,
+    aborted: false,
+    retryDisabled: true,
+  };
+
   onMount(() => {
     root.className = 'zaibar-skin-preview message-container';
     root.setAttribute('aria-label', '皮肤预览');
-    markdown(root.querySelector<HTMLElement>('.chat-message-content')!, PREVIEW_ANSWER);
+    const target = root.querySelector<HTMLElement>('[data-chat-role=assistant] .chat-message-content');
+    if (target) markdown(target, PREVIEW_ANSWER);
   });
 </script>
 
@@ -26,6 +52,7 @@
   {t}
   user={false}
   response="saved"
+  snapshot={previewSnapshot}
   copy={(raw) => copy(raw ? PREVIEW_ANSWER : (root.querySelector('[data-chat-role=assistant] .chat-message')?.textContent ?? ''))}
 />
 <Message {t} user text={followup} copy={() => copy(followup)} />

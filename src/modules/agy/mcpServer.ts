@@ -7,11 +7,25 @@ export interface LoopbackMcpHandle {
 }
 
 function loadHttpServer(): any {
-  try {
-    return (ChromeUtils.importESModule('chrome://remote/content/server/httpd.sys.mjs') as any).HttpServer;
-  } catch {
-    return (ChromeUtils.import('resource://zotero/httpd.js') as any).HttpServer;
+  const esmCandidates = ['chrome://remote/content/server/httpd.sys.mjs', 'chrome://remote/content/server/HTTPD.sys.mjs'];
+  for (const uri of esmCandidates) {
+    try {
+      const mod = ChromeUtils.importESModule(uri) as any;
+      if (mod?.HttpServer) return mod.HttpServer;
+    } catch {
+      // Try next Gecko version path.
+    }
   }
+  const jsmCandidates = ['chrome://remote/content/server/HTTPD.jsm', 'resource://zotero/httpd.js'];
+  for (const uri of jsmCandidates) {
+    try {
+      const mod = ChromeUtils.import(uri) as any;
+      if (mod?.HttpServer) return mod.HttpServer;
+    } catch {
+      // Try next fallback path.
+    }
+  }
+  throw new Error('Unable to load Gecko HttpServer for Antigravity MCP server.');
 }
 
 function loadNetUtil(): any {

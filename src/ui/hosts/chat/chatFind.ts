@@ -203,15 +203,17 @@ export function installChatFindShortcut(scope: Element, getContainer: () => HTML
     if (event.composedPath().includes(scope)) open(event);
   };
   // On macOS the Edit menu can run Zotero's find command without a key event reaching the page.
-  const onCommand = (event: Event) => {
-    if (scope.contains(doc.activeElement)) open(event);
-  };
+  // Gecko 115 runs the inline command handler before capture listeners on the
+  // command itself. Intercept upstream while the chat still has focus.
   const command = doc.getElementById('cmd_find');
+  const onCommand = (event: Event) => {
+    if (event.target === command && scope.contains(doc.activeElement)) open(event);
+  };
   eventRoot.addEventListener('keydown', onKeyDown, true);
-  command?.addEventListener('command', onCommand, true);
+  eventRoot.addEventListener('command', onCommand, true);
   return () => {
     eventRoot.removeEventListener('keydown', onKeyDown, true);
-    command?.removeEventListener('command', onCommand, true);
+    eventRoot.removeEventListener('command', onCommand, true);
     closeChatFind(doc);
   };
 }

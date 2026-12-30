@@ -1,3 +1,7 @@
+import { getChatUI } from '../../../src/runtime/chatRuntime';
+import { getString } from '../../../src/utils/locale';
+import { bindSessionPageToStore } from '../../../src/ui/hosts/chat/messages';
+import { chatStreamStore } from '../../../src/modules/chatStreamStore';
 import { assert } from 'chai';
 import { mountInputArea } from '../../../src/ui/hosts/chat/inputArea';
 import { config } from '../../../package.json';
@@ -338,8 +342,11 @@ describe('readerBarPopup', function () {
       const win = doc.defaultView!;
       const id = 'article:' + reader.tabID;
       const container = doc.createElement('div');
-      const messages = doc.createElement('div');
-      doc.documentElement.append(container, messages);
+      const pageHost = doc.createElement('div');
+      doc.documentElement.append(container, pageHost);
+      const page = getChatUI(doc).sessionPage(pageHost, { sidebar: true, t: getString, turnLabel: String, translationLabel: String });
+      const messages = page.messageContainer;
+      const binding = bindSessionPageToStore(id, page);
       const api = mountInputArea(container, id, { sourceTabId: reader.tabID, resolveMessageContainer: () => messages });
       const original = addon.chatManager.sendChatRequest;
       const show = addon.chatManager.showArticleChat;
@@ -416,7 +423,10 @@ describe('readerBarPopup', function () {
         addon.chatManager.sendChatRequest = original;
         api.dispose();
         container.remove();
-        messages.remove();
+        binding.dispose();
+        chatStreamStore.deleteSession(id);
+        page.destroy();
+        pageHost.remove();
         addon.chatManager.sessionsMap.delete(id);
       }
     });
