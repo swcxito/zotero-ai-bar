@@ -16,13 +16,12 @@ import { MockLanguageModelV4 } from 'ai/test';
 import { z } from 'zod';
 import { executeApiTurn } from '../../../src/modules/llm/execution';
 import { chatStreamStore } from '../../../src/modules/chatStreamStore';
-import { ChatManager, Session } from '../../../src/modules/chatManager';
+import { ChatManager } from '../../../src/modules/chatManager';
 import {
   buildPromptTransportOptions,
   buildRequestSettings,
   buildTimeoutConfig,
   classifyLLMError,
-  clearStructuredOutputUnsupportedCache,
   consumeTranslationStream,
   createProvider,
   executeAgentTurn,
@@ -54,79 +53,17 @@ import { mergeHistoryFiles, sanitizeHistoryFile, type PersistedChatHistoryFile }
 import { buildClaudeInput } from '../../../src/modules/claudeCode/protocol';
 import { buildAgyPrompt } from '../../../src/modules/agy/protocol';
 
-function v4Usage(
-  inputTotal: number | undefined,
-  outputTotal: number | undefined,
-  details?: { cacheRead?: number; cacheWrite?: number; reasoning?: number }
-) {
-  return {
-    inputTokens: {
-      total: inputTotal,
-      noCache: inputTotal !== undefined && details?.cacheRead !== undefined ? Math.max(0, inputTotal - details.cacheRead) : undefined,
-      cacheRead: details?.cacheRead,
-      cacheWrite: details?.cacheWrite,
-    },
-    outputTokens: {
-      total: outputTotal,
-      text: outputTotal !== undefined && details?.reasoning !== undefined ? Math.max(0, outputTotal - details.reasoning) : undefined,
-      reasoning: details?.reasoning,
-    },
-  };
-}
-
-function createHeadlessSession(id: string, kind: 'article' | 'global-agent' | 'translation' = 'article'): Session {
-  const session = new Session(id, { kind, lockedChatMode: kind === 'global-agent' ? 'agent' : undefined });
-  session.chatMode = kind === 'translation' ? 'normal' : 'agent';
-  session.itemId = kind === 'article' ? 42 : undefined;
-  return session;
-}
+import { createHeadlessSession, installSdkTestEnvironment, v4Usage } from './aiSdk7Fixtures';
 
 describe('AI SDK 7 core migration and business logic', function () {
-  const scope = globalThis as any;
-  let originalZotero: any;
-  let originalAddon: any;
-  let originalZtoolkit: any;
-
-  before(function () {
-    originalZotero = scope.Zotero;
-    originalAddon = scope.addon;
-    originalZtoolkit = scope.ztoolkit;
-    scope.Zotero = {
-      debug() {},
-      Prefs: {
-        get() {
-          return undefined;
-        },
-      },
-      Utilities: {
-        randomString: () => 'fixture123',
-      },
-    };
-    scope.ztoolkit = {
-      log() {},
-    };
-    scope.addon = {
-      data: {
-        config: { addonRef: 'zaibar', prefsPrefix: 'extensions.zotero.zaibar' },
-        userProviderConfigV2: { active: { providerId: 'openai', modelId: 'gpt-5' }, env: {}, recentUsed: [], addedModels: [], addedProviders: {} },
-        commonProviders: {},
-      },
-      chatManager: {
-        persistActiveContext() {},
-        recordCompletedTurn() {},
-        notifyHistoryStateChanged() {},
-      },
-    };
-  });
-
-  after(function () {
-    scope.Zotero = originalZotero;
-    scope.addon = originalAddon;
-    scope.ztoolkit = originalZtoolkit;
-  });
+  let restoreEnvironment: () => void;
 
   beforeEach(function () {
-    clearStructuredOutputUnsupportedCache();
+    restoreEnvironment = installSdkTestEnvironment();
+  });
+
+  afterEach(function () {
+    restoreEnvironment();
   });
 
   describe('two-step Agent history, separated usage, next turn, and retry deduplication', function () {

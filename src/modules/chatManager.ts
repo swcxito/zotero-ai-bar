@@ -84,6 +84,8 @@ if (typeof Zotero !== 'undefined') Zotero.debug?.('[zaibar-chatManager] module l
 
 export type ChatHostMode = 'sidebar' | 'window';
 
+const MAX_READER_SOURCES = 12;
+
 /** Per-section (per-document tab) state for sidebar chat */
 export class Session {
   id: string;
@@ -112,7 +114,6 @@ export class Session {
   replyStyleId = '';
   thinkingEffort: 'none' | 'low' | 'medium' | 'high' | 'xhigh' = 'none';
   itemId?: number;
-  capturedPageImages?: string[];
   /** The currently executing stream, kept outside pending so superseding
    * popup actions can wait for the old stream's cleanup to finish. */
   activeRequestPromise?: Promise<void>;
@@ -831,6 +832,41 @@ export class ChatManager {
     return sessionMessageContainer(sessionId);
   }
 
+  private makeRoomForReader(sourceTabId: string): void {
+    const sources = new Map<string, Session[]>();
+    for (const session of this.sessionsMap.values()) {
+      const id = session.sourceTabId;
+      if (!id) continue;
+      const sessions = sources.get(id) ?? [];
+      sessions.push(session);
+      sources.set(id, sessions);
+    }
+    if (sources.has(sourceTabId)) return;
+    // Keep a reader's article and translation together. A background request
+    // may still be awaiting a tool or host, so temporarily allow extra readers.
+    for (const [id, sessions] of sources) {
+      if (sources.size < MAX_READER_SOURCES) break;
+      if (sessions.some((session) => session.activeRequestPromise || session.pending.abortController)) continue;
+      for (const session of sessions) this.disposeReaderSession(session);
+      removeWorkspaceSource(id, false);
+      sources.delete(id);
+    }
+  }
+
+  private disposeReaderSession(session: Session): void {
+    const { id } = session;
+    this.sessionsMap.delete(id);
+    sharedAskUserRegistry.cancelForSession(id);
+    sharedDisplayPayloadStore.deleteByPrefix(`${id}:`);
+    const body = addon.data.sidePaneBodyMap?.get(id);
+    try {
+      if (body) releaseChatView(body);
+    } finally {
+      addon.data.sidePaneBodyMap?.delete(id);
+      this.streamStore.deleteSession(id);
+    }
+  }
+
   getOrCreateSession(params: { sessionId: string; kind: ChatSessionKind; sourceTabId?: string; itemId?: number }): Session {
     const existing = this.sessionsMap.get(params.sessionId);
     if (existing) {
@@ -843,24 +879,7 @@ export class ChatManager {
       return existing;
     }
 
-    if (params.sourceTabId) {
-      const sourceIds = Array.from(this.sessionsMap.values())
-        .map((session) => session.sourceTabId)
-        .filter((sourceId): sourceId is string => !!sourceId);
-      const uniqueSourceIds = Array.from(new Set(sourceIds));
-      if (!uniqueSourceIds.includes(params.sourceTabId) && uniqueSourceIds.length >= 12) {
-        const oldestSourceId = uniqueSourceIds[0];
-        for (const [sessionId, session] of Array.from(this.sessionsMap.entries())) {
-          if (session.sourceTabId === oldestSourceId) {
-            this.sessionsMap.delete(sessionId);
-            const body = addon.data.sidePaneBodyMap?.get(sessionId);
-            if (body) releaseChatView(body);
-            addon.data.sidePaneBodyMap?.delete(sessionId);
-          }
-        }
-        removeWorkspaceSource(oldestSourceId, false);
-      }
-    }
+    if (params.sourceTabId) this.makeRoomForReader(params.sourceTabId);
 
     const lockedChatMode = params.kind === 'global-agent' ? 'agent' : params.kind === 'translation' ? 'normal' : undefined;
     const session = new Session(params.sessionId, {
@@ -1232,10 +1251,8 @@ export class ChatManager {
         selectionContextLength: selectionContext?.length ?? 0,
       });
 
-      // Build user message content — include images if model supports them
-      const inputImages = params.translationRequest ? [] : (params.images ?? addon.data.inputImages.get(sessionId) ?? []);
-      const capturedImages = params.translationRequest ? [] : (session.capturedPageImages ?? []);
-      const images = [...capturedImages, ...inputImages];
+      // Tool captures belong to their tool result. Only explicit attachments belong to a new user turn.
+      const images = params.translationRequest ? [] : (params.images ?? addon.data.inputImages.get(sessionId) ?? []);
       const hasImages = images.length > 0;
       const modelSupportsImage = hasImages && checkModelSupportsImage();
       // Model capability is stable per active model — drives the (cacheable)
@@ -1346,11 +1363,8 @@ export class ChatManager {
       };
 
       // Clear images for this tab after building the message
-      if (inputImages.length > 0) {
+      if (images.length > 0) {
         addon.data.inputImages.delete(sessionId);
-      }
-      if (capturedImages.length > 0) {
-        session.capturedPageImages = [];
       }
 
       // Build history slice for sidebar multi-turn

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import type { LanguageModel, ModelMessage, TimeoutConfiguration } from 'ai';
+import { wrapLanguageModel, type LanguageModel, type ModelMessage, type TimeoutConfiguration } from 'ai';
+import { compatibleToolImages } from './toolImages';
 import {
   getModelStructuredOutputSupport,
   getModelMetadata,
@@ -470,7 +471,7 @@ export async function createProvider(
     }
 
     case 'ai-gateway-provider': {
-      const { createOpenAICompatible } = (SDK_CACHE['@ai-sdk/openai-compatible'] ??= await import('@ai-sdk/openai-compatible'));
+      const createOpenAICompatible = await loadSDK('@ai-sdk/openai-compatible');
       return createOpenAICompatible({
         name: providerId,
         includeUsage: true,
@@ -547,8 +548,13 @@ async function loadSDK(npm: string): Promise<(cfg: Record<string, unknown>) => a
       return (SDK_CACHE['@openrouter/ai-sdk-provider'] ??= await import('@openrouter/ai-sdk-provider')).createOpenRouter;
     case '@ai-sdk/google':
       return (SDK_CACHE['@ai-sdk/google'] ??= await import('@ai-sdk/google')).createGoogleGenerativeAI;
-    default:
-      return (SDK_CACHE['@ai-sdk/openai-compatible'] ??= await import('@ai-sdk/openai-compatible')).createOpenAICompatible;
+    default: {
+      const { createOpenAICompatible } = (SDK_CACHE['@ai-sdk/openai-compatible'] ??= await import('@ai-sdk/openai-compatible'));
+      return (config) => {
+        const provider = createOpenAICompatible(config);
+        return (modelId: string) => wrapLanguageModel({ model: provider(modelId), middleware: compatibleToolImages });
+      };
+    }
   }
 }
 

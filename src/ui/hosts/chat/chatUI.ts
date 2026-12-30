@@ -355,10 +355,6 @@ export function beginTurnDisplay(
     sourceLabel,
     translationPreview,
     coalesceMs: options?.coalesceMs,
-    onCaptureImage(dataUrl) {
-      if (!session.capturedPageImages) session.capturedPageImages = [];
-      session.capturedPageImages.push(dataUrl);
-    },
     onSnapshot(snapshot) {
       if (!matchesRequestSession(session, token)) return;
       chatStreamStore.updateAssistantSnapshot(session.id, token.requestId, snapshot);

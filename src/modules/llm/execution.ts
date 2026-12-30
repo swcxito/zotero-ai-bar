@@ -93,7 +93,11 @@ export async function executeApiTurn(deps: ChatRunDependencies, toolsContext?: A
   const loggedToolStarts = new Set<string>();
   const loggedToolEnds = new Set<string>();
 
+  let abortReason: unknown;
   const settings = {
+    onAbort: ({ reason }: { reason?: unknown }) => {
+      abortReason = reason;
+    },
     model,
     tools,
     providerOptions,
@@ -175,6 +179,7 @@ export async function executeApiTurn(deps: ChatRunDependencies, toolsContext?: A
 
     const pumped = await runner.pumpSdkStream({
       stream: result.stream,
+      getAbortReason: () => abortReason,
       tools,
       abortSignal,
       isCurrent: current,

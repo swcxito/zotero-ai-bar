@@ -139,7 +139,9 @@ export class ChatStreamStore {
   }
 
   getState(sessionId: string): SessionTranscriptState {
-    return this.toState(this.ensure(sessionId));
+    // A late view read must not recreate an evicted transcript.
+    const record = this.records.get(sessionId);
+    return record ? this.toState(record) : { sessionId, conversationId: '', entries: [], streaming: false };
   }
 
   subscribe(sessionId: string, listener: (state: SessionTranscriptState) => void): () => void {

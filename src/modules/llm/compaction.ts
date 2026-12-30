@@ -34,6 +34,7 @@ async function summarizeCompactionHead(params: {
         toolOutputLimit,
       });
       const promptTransport = buildPromptTransportOptions(promptMessages, params.npm);
+      let streamError: unknown;
       const result = streamText({
         model: params.model,
         ...promptTransport,
@@ -42,8 +43,12 @@ async function summarizeCompactionHead(params: {
         maxOutputTokens: COMPACTION_SUMMARY_MAX_TOKENS,
         maxRetries: 1,
         streamRetries: 0,
+        onError: ({ error }) => {
+          streamError ??= error;
+        },
       });
-      const summary = (await result.text).trim();
+      // SDK 7 may resolve text with a partial response even on a failed stream.
+      const [text, reason] = await Promise.all([result.text, result.finishReason]);
       try {
         const compactionUsage = await result.usage;
         if (params.session && pending === params.session.pending && !params.abortSignal?.aborted)
@@ -51,7 +56,9 @@ async function summarizeCompactionHead(params: {
       } catch {
         // Compaction usage accounting is advisory.
       }
-      if (summary) return summary;
+      if (streamError != null) throw streamError;
+      if (reason !== 'stop') throw new Error(`Incomplete context checkpoint (finish reason: ${reason}).`);
+      if (text.trim()) return text.trim();
       lastError = new Error('Compaction returned an empty checkpoint.');
     } catch (error) {
       if (params.abortSignal?.aborted || pending !== params.session?.pending) throw error;

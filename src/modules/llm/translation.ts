@@ -14,7 +14,7 @@ import { buildApiTurnTokenUsage } from '../../utils/tokenUsage';
 import { toTranslationData, type UnifiedStreamRunner } from '../uiMessageStream';
 import { isCurrentRequest, type RequestToken } from '../turnHistory';
 import type { Session, TokenUsage } from '../chatManager';
-import { buildErrorMessage, isJsonResponseFormatCompatibilityError, classifyLLMError } from './errors';
+import { buildErrorMessage, isJsonResponseFormatCompatibilityError, classifyLLMError, sdkTimeoutError } from './errors';
 import { apiTurn, debugLog, readStepUsage, requireCurrent, type StepUsageSource, type ApiCallbacks } from './runtime';
 import {
   buildTimeoutConfig,
@@ -171,7 +171,8 @@ interface TranslationStreamSource extends StepUsageSource {
 export async function consumeTranslationStream(
   result: TranslationStreamSource,
   params: TranslationAttemptParams,
-  structured: boolean
+  structured: boolean,
+  getAbortReason?: () => unknown
 ): Promise<TranslationAttempt> {
   const controller = params.token?.abortController ?? params.session.pending.abortController;
   const signal = controller?.signal;
@@ -248,8 +249,10 @@ export async function consumeTranslationStream(
   }
   async function event(part: TextStreamPart<ToolSet>) {
     switch (part.type) {
-      case 'abort':
-        return cancel();
+      case 'abort': {
+        const timeout = sdkTimeoutError(getAbortReason?.() ?? part.reason);
+        return timeout ? fail(timeout) : cancel();
+      }
       case 'error':
         return fail(part.error ?? part);
       case 'reasoning-start':
@@ -317,6 +320,7 @@ async function createTranslationAttempt(params: TranslationAttemptParams, struct
     ? { messages: [{ role: 'user' as const, content: buildQwenMtPrompt(params.targetLanguage ?? '', params.selectedText) }] }
     : buildDedicatedTranslationPrompt(params.messages, params.strict, !structured);
   let callbackError: unknown;
+  let abortReason: unknown;
   const result = streamText({
     model: params.model,
     ...prompt,
@@ -331,11 +335,14 @@ async function createTranslationAttempt(params: TranslationAttemptParams, struct
     ...(structured
       ? { output: Output.object({ schema: translationWireSchema, name: 'translation_result', description: 'A classified translation result.' }) }
       : {}),
+    onAbort: ({ reason }) => {
+      abortReason = reason;
+    },
     onError: ({ error }) => {
       callbackError = error;
     },
   });
-  const attempt = await consumeTranslationStream(result, params, structured);
+  const attempt = await consumeTranslationStream(result, params, structured, () => abortReason);
   if (callbackError) throw callbackError;
   return attempt;
 }

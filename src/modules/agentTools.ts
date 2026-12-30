@@ -463,7 +463,8 @@ export function capturePageOutputToModelOutput(output: any): ToolResultOutput {
   const { dataUrl, ...rest } = output as Record<string, unknown>;
   const imageMatch = typeof dataUrl === 'string' && /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=\r\n]+)$/i.exec(dataUrl);
   if (!imageMatch) {
-    return { type: 'json', value: output };
+    // Never serialize an invalid or unsupported capture as model-visible text.
+    return { type: 'json', value: dataUrl == null ? output : { ...rest, error: 'Invalid PDF capture image.' } };
   }
   return {
     type: 'content',

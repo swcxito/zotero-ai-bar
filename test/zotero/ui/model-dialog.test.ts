@@ -52,9 +52,11 @@ describe('Svelte model settings in isolated Zotero', function () {
       assert.isOk(el, selector);
       return el!;
     };
-    const click = async (selector: string) => {
+    const click = async (selector: string, expected?: string) => {
       get(selector).click();
-      await Zotero.Promise.delay(10);
+      // Opening a picker or adding a card can await the provider catalog or icon.
+      if (expected) await wait(() => win.document.querySelector(expected), `missing ${expected} after clicking ${selector}`);
+      else await Zotero.Promise.delay(10);
     };
     const input = async (selector: string, value: string) => {
       const node = get(selector) as HTMLInputElement;
@@ -90,7 +92,7 @@ describe('Svelte model settings in isolated Zotero', function () {
       const name = get(original + ' button.model-row-name');
       assert.equal(name.textContent, 'Old model');
       assert.isNull(win.document.querySelector('.model-card-list input[type="text"]'));
-      await click(original + ' button.model-row-name');
+      await click(original + ' button.model-row-name', '#model-search-input');
       await input('#model-search-input', 'new');
       await wait(() => get('#model-select-list').children.length === 1, 'expected one filtered model');
       assert.equal(get('#model-select-list button').textContent?.trim(), 'New model');
@@ -99,29 +101,29 @@ describe('Svelte model settings in isolated Zotero', function () {
       const checkbox = get(original + ' input[type=checkbox]') as HTMLInputElement;
       assert.isFalse(checkbox.checked);
       assert.include(checkbox.getAttribute('aria-label'), 'New model');
-      await click(original + ' .model-card-list > button');
+      await click(original + ' .model-card-list > button', '#model-search-input');
       await input('#model-search-input', 'new MODEL');
       await wait(() => get('#model-select-list').children.length === 1, 'match the existing model by name');
       await key('#model-search-input', 'Enter');
       assert.equal(get(original).querySelectorAll('[data-model-id]').length, 1, 'models after duplicate selection');
-      await click('#add-provider-button');
+      await click('#add-provider-button', '#provider-search-input');
       await input('#provider-search-input', 'google');
       await wait(() => get('#add-provider-list').children.length === 1, 'expected one filtered provider');
       assert.equal(get('#add-provider-list button').textContent?.trim(), 'Google');
-      await click('#add-provider-list button');
+      await click('#add-provider-list button', '[data-provider-id=google]');
       assert.equal(get('[data-provider-id=google]').querySelectorAll('.env-input').length, 1, 'Google key fields');
       await click('[data-provider-id=google] button:first-child');
       assert.isNull(win.document.querySelector('[data-provider-id=google]'));
-      await click('#add-provider-button');
+      await click('#add-provider-button', '#provider-search-input');
       await key('#provider-search-input', 'Escape');
       assert.isNull(win.document.getElementById('add-provider-overlay'));
       assert.equal(win.document.body.style.overflow, '');
-      await click('#add-provider-button');
-      await click('#add-provider-custom button');
+      await click('#add-provider-button', '#provider-search-input');
+      await click('#add-provider-custom button', custom);
       await input(custom + ' .custom-name-input', 'Local fixture');
       await input(custom + ' .url-input', 'https://example.org/v1');
       await input(custom + ' .env-input', 'fixture-only');
-      await click(custom + ' .model-card-list > button');
+      await click(custom + ' .model-card-list > button', '#model-search-input');
       await input('#model-search-input', 'local-model');
       await key('#model-search-input', 'Enter');
       assert.equal(get(custom + ' .model-row-name').textContent, 'local-model');

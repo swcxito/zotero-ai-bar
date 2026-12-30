@@ -91,6 +91,14 @@ export function isJsonResponseFormatCompatibilityError(error: unknown): boolean 
   return mentionsJsonMode && incompatible;
 }
 
+/** onAbort carries the original DOMException. Replayed SDK chunks only carry its serialized reason. */
+export function sdkTimeoutError(reason: unknown): Error | undefined {
+  if (reason && typeof reason === 'object' && 'name' in reason && reason.name === 'TimeoutError') return reason as Error;
+  if (typeof reason === 'string' && reason.startsWith('TimeoutError:')) {
+    return new DOMException(reason.slice('TimeoutError:'.length).trim(), 'TimeoutError');
+  }
+}
+
 export function classifyLLMError(error: unknown, abortSignal?: AbortSignal): ClassifiedLLMError {
   const unwrapped = unwrapRetryError(error);
   const err = unwrapped as any;

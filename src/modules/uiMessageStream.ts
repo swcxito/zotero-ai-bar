@@ -15,6 +15,7 @@ import type {
 } from '../types/chatUIMessage';
 import type { Answer, Question, ReplyUsage, TranslationData } from '../ui/chat/contract';
 import { deriveMessagePresentation, isCompactToolDisplayOutput, type TranslateFn } from '../utils/chatMessagePresentation';
+import { sdkTimeoutError } from './llm/errors';
 import { createInitialSnapshot, messageMetadata } from './chatStreamStore';
 import { getString } from '../utils/locale';
 import { normalizePartOfSpeech } from '../utils/translation';
@@ -264,9 +265,8 @@ export function compactToolOutputForUI(params: {
   output: unknown;
   payloadStore: DisplayPayloadStore;
   payloadKey: string;
-  onCaptureImage?: (dataUrl: string) => void;
 }): CompactToolDisplayOutput {
-  const { toolName, input, output, payloadStore, payloadKey, onCaptureImage } = params;
+  const { toolName, input, output, payloadStore, payloadKey } = params;
   if (isCompactToolDisplayOutput(output)) return output;
 
   const doneLabel = safeLocale('tool-call-status-done', 'Done');
@@ -306,7 +306,6 @@ export function compactToolOutputForUI(params: {
   if (toolName === 'read' && typeof obj?.text === 'string') return text(obj.text);
   if (toolName === 'capture_page' && typeof obj?.dataUrl === 'string') {
     const payloadRef = payloadStore.put(payloadKey, obj.dataUrl);
-    onCaptureImage?.(obj.dataUrl);
     return display({ kind: 'image', payloadRef, pageNumber: obj.pageNumber }, `Page ${obj.pageNumber}`);
   }
 
@@ -328,7 +327,6 @@ export interface OrderedUIChunkStreamOptions {
   schedule?: (callback: () => void, delayMs: number) => () => void;
   now?: () => number;
   onTransientProgress?: (progress: ProgressPartData) => void;
-  onCaptureImage?: (dataUrl: string) => void;
 }
 
 export interface OrderedUIChunkController {
@@ -637,7 +635,6 @@ export function createOrderedUIChunkStream(options: OrderedUIChunkStreamOptions)
           output: raw.output,
           payloadStore,
           payloadKey: `${payloadPrefix}out:${meta.step}:${raw.toolCallId}`,
-          onCaptureImage: options.onCaptureImage,
         });
         enqueueRaw({
           ...raw,
@@ -867,6 +864,7 @@ export interface UnifiedStreamRunner {
     stream: ReadableStream<TextStreamPart<ToolSet>>;
     tools?: Record<string, any>;
     abortSignal?: AbortSignal;
+    getAbortReason?: () => unknown;
     isCurrent?: () => boolean;
     formatError?: (error: unknown) => string;
     deferContextOverflow?: boolean;
@@ -999,7 +997,9 @@ export function createUnifiedStreamRunner(options: UnifiedStreamRunnerOptions): 
           break;
         }
         if (value.type === 'abort') {
-          aborted = true;
+          const timeout = sdkTimeoutError(params.getAbortReason?.() ?? value.reason);
+          if (timeout) rawError ??= timeout;
+          else aborted = true;
           break;
         }
         if (value.type === 'message-metadata' && value.messageMetadata && 'toolStep' in value.messageMetadata) {
