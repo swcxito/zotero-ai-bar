@@ -28,6 +28,7 @@ From this repository, with Node.js 22.18+ (Node 24 recommended) and pnpm:
 ```powershell
 pnpm install --frozen-lockfile
 pnpm test:ai:claude-code
+pnpm typecheck
 pnpm build
 ```
 
@@ -130,7 +131,7 @@ a Pro subscription. Network restrictions prevented installing npm dependencies,
 so the full build/typecheck and actual Zotero UI/model round trip have **not**
 been verified here. Before treating the build as ready for everyday use:
 
-1. Run `pnpm build` and the project's normal lint checks after dependencies are installed.
+1. Run `pnpm typecheck` and `pnpm lint:check` after dependencies are installed. Run `pnpm build` to create the XPI for installation.
 2. In Zotero, test one selection, a full-text question and a screenshot.
 3. Ask a follow-up, retry it, stop a response, then clear the conversation.
 4. Test translation with and without an alternative model.

@@ -51,7 +51,8 @@ Zotero AI Bar 是深植于 Zotero 的 AI 文献阅读与研究助手。在 PDF �
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm build            # 打包 XPI 至 .scaffold/build 并执行 tsc --noEmit 类型检查
+pnpm typecheck        # 独立检查 TypeScript 和 Svelte，不打包
+pnpm build            # 打包可安装的 XPI 至 .scaffold/build
 pnpm start            # 启动 zotero-plugin 开发调试服务
 pnpm lint:check       # 运行 Prettier 与 ESLint 代码检查
 pnpm test             # 运行全部离线 Zotero 集成测试套件

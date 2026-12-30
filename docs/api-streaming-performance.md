@@ -34,8 +34,8 @@
 ```sh
 pnpm test:unit
 pnpm test:zotero
-pnpm test:zotero:perf
-pnpm build
+pnpm test:zotero:perf --skip-build
+pnpm typecheck
 ```
 
 性能测试为独立可选入口，输出原始逐次耗时及汇总至 `.scaffold/test/profile/api-stream-performance.json`。它使用 `.scaffold/test` 的隔离配置，不使用用户的 Zotero 数据库。

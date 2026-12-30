@@ -51,7 +51,8 @@ Requires Node.js (22.18+ recommended), `pnpm` (`pnpm@10.28.0`), and Zotero 7+.
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm build          # Bundle into .scaffold/build and run tsc --noEmit
+pnpm typecheck      # Check TypeScript and Svelte without packaging
+pnpm build          # Package an installable XPI in .scaffold/build
 pnpm start          # Start zotero-plugin dev server
 pnpm lint:check     # Run Prettier and ESLint checks
 pnpm test           # Run all offline Zotero integration tests

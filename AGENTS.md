@@ -3,8 +3,17 @@
 ## Development and testing
 
 - Use the pnpm version in `package.json`. Run `pnpm install --frozen-lockfile` after pulling dependency changes.
-- Run `pnpm build` to package the XPI in `.scaffold/build` and type-check the source. The build does not require Zotero to be running.
-- Run `pnpm lint:check` for formatting and lint checks.
+
+### Choosing checks and builds
+
+- For routine code changes, run `pnpm typecheck` (TypeScript and Svelte), `pnpm lint:check` and the relevant unit tests. These checks leave `.scaffold/build` untouched.
+- When plugin code, assets, dependencies or build settings change, run the affected Zotero suites with a fresh test build. The test runner builds the plugin automatically. Changes to Fluent messages or preference keys also require a fresh build to regenerate `typings/i10n.d.ts` and `typings/prefs.d.ts` before type checking.
+- When only test files change, or when running more suites against unchanged plugin inputs, reuse the current test build with `pnpm test --skip-build`. The runner checks for a test build but does not check source freshness. Omit the flag if freshness is uncertain.
+- For full offline regression, run `pnpm lint:check`, `pnpm test:unit`, `pnpm test` and `pnpm typecheck`. Reuse a current test build as above. Run the full Zotero suite once instead of repeating its individual suites.
+- Run `pnpm build` only to produce an installable XPI, verify packaging changes or prepare a release. It packages the plugin without type checking. Test and production builds share `.scaffold/build`, so package last when an XPI is needed. Do not repackage after routine testing. CI and release workflows explicitly run both commands to check the generated types before uploading artifacts.
+
+### Test suites
+
 - Test suites are split by runtime, feature domain, and AI backend so small edits do not trigger full Zotero runs:
   - Pure-Node offline unit tests (`test/unit/` + `scripts/check-skin-contrast.mjs`): run all via `pnpm test:unit`, or target a domain/backend directly:
     - Feature domains: `pnpm test:unit:chat`, `pnpm test:unit:reader`, `pnpm test:unit:ui` (includes skin contrast), `pnpm test:unit:translation`

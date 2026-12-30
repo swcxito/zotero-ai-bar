@@ -61,13 +61,15 @@
 
 ### 构建与调试
 
-- **构建插件**：
+- **类型检查** 运行 `pnpm typecheck` 检查 TypeScript 和 Svelte，无需打包。
+
+- **打包插件**：
 
   ```bash
   pnpm build
   ```
 
-  构建产物位于 `build/` 目录下。
+  可安装的 XPI 位于 `.scaffold/build/` 目录下。
 
 - **开发模式 (热重载/自动构建)**：
 

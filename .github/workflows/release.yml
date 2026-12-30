@@ -16,7 +16,7 @@ jobs:
     # You can customize any of the inputs here.
     # If you omit an input, its default value will be used.
     with:
-      build: "npm run build"
+      build: "npm run build && npm run typecheck"
       release: "npm run release"
       comment-template: >-
         ${{ !contains(github.ref_name, '-') && ':rocket: _This ticket has been resolved in {release_tag}. See {release_link} for release notes._' || '' }}

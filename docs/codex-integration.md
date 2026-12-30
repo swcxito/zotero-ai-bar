@@ -32,10 +32,9 @@
 ```sh
 pnpm test:ai:codex
 pnpm test:ai:codex:runtime -- /absolute/path/to/codex
-pnpm test:zotero:runtime
-pnpm test:zotero:local-runtime
 pnpm test:zotero
-pnpm build
+pnpm test:zotero:local-runtime --skip-build
+pnpm typecheck
 ```
 
 离线运行时测试使用真实 Codex 二进制、生产权限配置和本机模拟模型服务，不需要账号，也不消耗订阅。Zotero 测试使用 `.scaffold/test` 中的隔离配置与数据，禁用测试框架的全局进程终止命令。

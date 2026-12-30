@@ -55,13 +55,13 @@ The following is a set of guidelines for contributing to Zotero AI Bar. These ar
 
 ### Building
 
-To build the project:
+Run `pnpm typecheck` to check TypeScript and Svelte without creating an XPI. To package the plugin for installation, run
 
 ```bash
 pnpm build
 ```
 
-This will generate a `.xpi` file in the `.scaffold` directory, which you can install into Zotero.
+This will generate a `.xpi` file in the `.scaffold/build` directory, which you can install into Zotero.
 
 ### Development Mode
 
