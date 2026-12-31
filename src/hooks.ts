@@ -2,7 +2,8 @@ import { startStyleReload, stopStyleReload } from './runtime/styleReload';
 import { initLocale } from './utils/locale';
 import { disposePrefsScripts, registerPrefsScripts } from './ui/hosts/preferenceScript';
 import { createZToolkit } from './utils/ztoolkit';
-import { cancelCaptureMode } from './modules/capture';
+import { closeImageOverlay } from './ui/hosts/chat/imagePreview';
+import { cancelCaptureMode, closeCapturePreview } from './modules/capture';
 import {
   registerAIBarStyleSheet,
   registerKaTeXFontSheet,
@@ -207,6 +208,8 @@ async function onShutdown(): Promise<void> {
       if (addon.data._tabObserverID) Zotero.Notifier.unregisterObserver(addon.data._tabObserverID);
     },
     cancelCaptureMode,
+    closeImageOverlay,
+    closeCapturePreview,
     unregisterReaderInitializer,
     unregisterMainWindowSidePane,
     removeAllHostStyleSheets,

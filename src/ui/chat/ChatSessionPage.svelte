@@ -99,7 +99,10 @@
 <style>
   .chat-turn-navigator-shell {
     position: relative;
-    display: flex;
+    /* The transcript and navigator share the first row. Reserving a second
+       row leaves the absolute background stable even in a very short pane. */
+    display: grid;
+    grid-template: minmax(0, 1fr) var(--chat-composer-height, 0px) / minmax(0, 1fr) auto;
     flex: 1 1 auto;
     width: 100%;
     min-width: 0;
@@ -108,7 +111,6 @@
   }
 
   .message-container {
-    flex: 1 1 0%;
     min-width: 0;
     min-height: 0;
   }

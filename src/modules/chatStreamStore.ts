@@ -5,6 +5,8 @@ import type {
   SessionTranscriptEntry,
   SessionTranscriptState,
 } from '../types/chatUIMessage';
+import type { ChatImage } from '../utils/chatImages';
+import { readHistoryImages } from './chatHistoryImages';
 import { displayReferences } from './chatReferences';
 import type { PersistedTurn } from './chatHistoryStore';
 
@@ -72,26 +74,6 @@ export function buildSavedAssistantSnapshot(sessionId: string, turn: PersistedTu
   };
 }
 
-function savedEntries(sessionId: string, turns: readonly PersistedTurn[]): SessionTranscriptEntry[] {
-  const entries: SessionTranscriptEntry[] = [];
-  turns.forEach((turn, index) => {
-    if (turn.userText || turn.references?.length) {
-      entries.push({
-        kind: 'user',
-        id: `saved-user:${turn.id || index}`,
-        text: turn.userText,
-        references: turn.references && displayReferences(turn.references),
-        referenceLocation: turn.referenceLocation,
-        reference: turn.referenceText?.trim() ? turn.referenceText : undefined,
-        createdAt: turn.createdAt,
-      });
-    }
-    const snap = buildSavedAssistantSnapshot(sessionId, turn, index);
-    entries.push({ kind: 'assistant', id: snap.message.id, snapshot: snap, saved: true });
-  });
-  return entries;
-}
-
 /**
  * Host-side session transcript store.
  *
@@ -103,6 +85,50 @@ function savedEntries(sessionId: string, turns: readonly PersistedTurn[]): Sessi
 export class ChatStreamStore {
   private readonly records = new Map<string, SessionTranscriptRecord>();
   private messageSeq = 0;
+
+  private savedEntries(record: SessionTranscriptRecord, conversationId: string, turns: readonly PersistedTurn[]): SessionTranscriptEntry[] {
+    const entries: SessionTranscriptEntry[] = [];
+    const attachments = new Map<SessionTranscriptEntry, ChatImage[]>();
+    const reads: Promise<void>[] = [];
+    turns.forEach((turn, index) => {
+      const images = readHistoryImages(conversationId, turn.id);
+      if (turn.userText || turn.references?.length || images) {
+        const user: SessionTranscriptEntry = {
+          kind: 'user',
+          id: `saved-user:${turn.id || index}`,
+          text: turn.userText,
+          references: turn.references && displayReferences(turn.references),
+          referenceLocation: turn.referenceLocation,
+          reference: turn.referenceText?.trim() ? turn.referenceText : undefined,
+          createdAt: turn.createdAt,
+        };
+        entries.push(user);
+        if (images)
+          reads.push(
+            images.then((loaded) => {
+              attachments.set(user, loaded);
+            })
+          );
+      }
+      const snap = buildSavedAssistantSnapshot(record.sessionId, turn, index);
+      entries.push({ kind: 'assistant', id: snap.message.id, snapshot: snap, saved: true });
+    });
+    if (reads.length) {
+      void Promise.all(reads).then(() => {
+        // Apply one batch to the original rows only. A live reply may already
+        // follow them, or a different conversation may have replaced them.
+        if (this.records.get(record.sessionId) !== record || !record.entries.some((entry) => attachments.has(entry))) return;
+        record.entries = record.entries.flatMap((entry): SessionTranscriptEntry[] => {
+          const images = attachments.get(entry);
+          if (!images || entry.kind !== 'user') return [entry];
+          if (images.length) return [{ ...entry, images }];
+          return entry.text || entry.references?.length ? [entry] : [];
+        });
+        this.emit(record);
+      });
+    }
+    return entries;
+  }
 
   private ensure(sessionId: string): SessionTranscriptRecord {
     let record = this.records.get(sessionId);
@@ -257,7 +283,7 @@ export class ChatStreamStore {
     if (!force && record.conversationId === conversationId && (record.entries.length > 0 || turns.length === 0)) {
       return false;
     }
-    const entries = savedEntries(sessionId, turns);
+    const entries = this.savedEntries(record, conversationId, turns);
     record.conversationId = conversationId;
     record.entries = entries;
     record.streaming = false;
@@ -275,7 +301,7 @@ export class ChatStreamStore {
     let start = messageId ? record.entries.findIndex((entry) => entry.id === messageId) : record.entries.length;
     if (start < 0 || (record.streaming && record.activeMessageId !== messageId)) return;
     if (record.entries[start - 1]?.kind === 'user') start--;
-    record.entries = [...savedEntries(sessionId, turns), ...record.entries.slice(start)];
+    record.entries = [...this.savedEntries(record, conversationId, turns), ...record.entries.slice(start)];
     this.emit(record);
   }
 

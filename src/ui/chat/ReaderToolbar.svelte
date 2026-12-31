@@ -41,12 +41,12 @@
     );
   }
   function modifiers(event: KeyboardEvent) {
-    if (disabled || !container.isConnected) return;
+    if (disabled || !container.isConnected || (event.target as Element)?.closest?.('.zaibar-image-overlay')) return;
     const modifier = event.key === 'Control' || event.key === 'Meta';
     const held = (modifier && event.type === 'keydown') || event.ctrlKey || event.metaKey;
     // An early key can beat the popup's deferred layout. Give Gecko the
     // initial button transforms before Svelte applies the swapped state.
-    if (held && !positioned) adjustPopupPosition();
+    if (held && !positioned) container.getBoundingClientRect();
     if (held) swapping = true;
     else if (modifier) resetModifiers();
 
@@ -82,32 +82,47 @@
   const doc = $derived(container.ownerDocument);
   let menu: ReturnType<typeof MenuTrigger>;
   let positioned = false;
-  function adjustPopupPosition() {
-    if (positioned || !container.isConnected) return;
-    const rect = container.getBoundingClientRect();
-    positioned = true;
-    const docWidth = doc.documentElement.clientWidth;
-    const margin = 10;
-
-    // The left boundary must account for the reader's left sidebar
-    // (thumbnails / annotations / outline). When open it sits at the left edge
-    // of the reader iframe, so the popup must not extend past its right edge -
-    // otherwise a selection near the left page column lets the (max-content)
-    // AI bar slide left and overlap the sidebar. #sidebarContainer is only in
-    // the DOM while the sidebar is open, so a null result means the sidebar is
-    // closed and the left boundary is just `margin`.
-    const sidebar = doc.getElementById('sidebarContainer');
-    const sidebarRight = sidebar ? sidebar.getBoundingClientRect().right : 0;
-    const leftBound = Math.max(margin, sidebarRight + margin);
-
-    let shiftX = 0;
-    if (rect.left < leftBound) shiftX = leftBound - rect.left;
-    else if (rect.right > docWidth - margin) shiftX = docWidth - margin - rect.right;
-
-    if (shiftX !== 0) container.style.transform = `translateX(calc(-50% + ${shiftX}px))`;
-  }
   onMount(() => {
-    const positionTimer = doc.defaultView?.setTimeout(adjustPopupPosition, 0);
+    const view = doc.defaultView!;
+    const resize = new view.ResizeObserver(position);
+    const move = new view.MutationObserver(position);
+    // The toolbar mounts in a fragment. Resolve the selection and the clipping
+    // pane on the first layout, after Zotero has inserted it into the reader.
+    let popup: Element | null;
+    let pane: Element | null;
+    function position() {
+      if (!container.isConnected || disabled) return;
+      if (!positioned) {
+        positioned = true;
+        popup = container.closest('.selection-popup');
+        // Zotero positions the selection against its parent in both split modes.
+        pane = popup?.parentElement ?? null;
+        if (pane) resize.observe(pane);
+        if (popup) {
+          resize.observe(popup);
+          move.observe(popup, { attributes: true, attributeFilter: ['style'] });
+        }
+      }
+      const viewport = doc.documentElement;
+      const bounds = pane?.getBoundingClientRect();
+      const sidebar = bounds ? null : doc.getElementById('sidebarContainer');
+      const margin = 10;
+      const left = Math.max(0, bounds?.left ?? sidebar?.getBoundingClientRect().right ?? 0) + margin;
+      const right = Math.min(bounds?.right ?? viewport.clientWidth, viewport.clientWidth) - margin;
+      const anchor = (popup ?? container.offsetParent)?.getBoundingClientRect();
+      const center = anchor ? anchor.left + anchor.width / 2 : viewport.clientWidth / 2;
+      if (popup && anchor) {
+        const below = Math.min(bounds?.bottom ?? viewport.clientHeight, viewport.clientHeight) - anchor.bottom;
+        const above = anchor.top - Math.max(0, bounds?.top ?? 0);
+        const gap = 8;
+        container.classList.toggle('above-selection', below < container.offsetHeight + gap + margin && above > below);
+      }
+      // CSS clamps the live, animated width relative to the original anchor.
+      container.style.setProperty('--bar-left', left - center + 'px');
+      container.style.setProperty('--bar-right', right - center + 'px');
+    }
+    resize.observe(container, { box: 'border-box' });
+    resize.observe(doc.documentElement);
     // The chrome window receives keys from the PDF and toolbar subframes.
     const win = (doc.defaultView as Window & { browsingContext?: { topChromeWindow?: Window } }).browsingContext?.topChromeWindow ?? doc.defaultView!;
     win.addEventListener('keydown', modifiers, true);
@@ -117,7 +132,8 @@
       win.removeEventListener('keydown', modifiers, true);
       win.removeEventListener('keyup', modifiers, true);
       win.removeEventListener('blur', resetModifiers);
-      doc.defaultView?.clearTimeout(positionTimer);
+      resize.disconnect();
+      move.disconnect();
     };
   });
   function focus() {
@@ -241,11 +257,20 @@
   }
 
   :global(.ai-bar-container) {
-    transition: all 0.3s ease;
+    --bar-left: -50vw;
+    --bar-right: 50vw;
+    transition:
+      gap 0.3s ease,
+      opacity 0.3s ease,
+      translate 0.3s ease;
     position: absolute;
     top: 100%;
     left: 50%;
-    transform: translateX(-50%);
+    transform: translateX(clamp(var(--bar-left), -50%, calc(var(--bar-right) - 100%)));
+    box-sizing: border-box;
+    max-width: calc(var(--bar-right) - var(--bar-left));
+    flex-wrap: wrap;
+    justify-content: center;
     margin-top: 8px;
     display: flex;
     align-items: center;
@@ -261,6 +286,12 @@
     border: var(--za-border-width, 1px) solid var(--za-control-line, rgba(0, 0, 0, 0.08));
     box-shadow: var(--za-popup-shadow, var(--za-shadow, 0 4px 16px rgba(0, 0, 0, 0.12)));
     font-family: var(--za-font, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
+  }
+
+  :global(.ai-bar-container.above-selection) {
+    top: auto;
+    bottom: 100%;
+    margin: 0 0 8px;
   }
 
   :global(.ai-bar-container.has-input) {
@@ -313,6 +344,7 @@
   }
 
   .input-group {
+    min-width: 0;
     display: flex;
     align-items: flex-end;
     border-radius: var(--za-small-radius, 4px);
@@ -337,6 +369,7 @@
     border: none;
     font-size: 12px;
     width: 70px;
+    min-width: 0;
     outline: none;
     padding: 4px 4px;
     transition:

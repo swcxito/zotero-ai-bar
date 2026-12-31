@@ -438,7 +438,7 @@
   .chat-empty-state {
     position: absolute;
     z-index: 1;
-    inset: 0 0 calc(0px - var(--chat-input-growth, 0px));
+    inset: 0;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     place-items: center;

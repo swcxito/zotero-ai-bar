@@ -20,11 +20,19 @@ import { asChatImage, type ChatImage } from '../../../utils/chatImages';
 import { getChatUI } from '../../../runtime/chatRuntime';
 import { windowServices } from '../../../runtime/windowServices';
 import { getReaderByTabId } from '../../../modules/tabObserver';
+import { isUsableNode, unwaiveXrays } from '../../../utils/domLife';
 import { getPref } from '../../../utils/prefs';
 import { openCapturePreview } from '../../../modules/capture';
 import { ensureSkinStyles, registerChatSkinRoot } from '../../../utils/chatSkin';
 
 export const MAX_IMAGES = 9;
+
+// Draft attachments, sent messages and tool cards share the same overlay.
+let activeOverlay: (() => void) | undefined;
+
+export function closeImageOverlay() {
+  activeOverlay?.();
+}
 
 export function createImageViewer(
   images: (string | ChatImage)[],
@@ -32,11 +40,13 @@ export function createImageViewer(
   parent: HTMLElement | ShadowRoot,
   ownerDoc: Document
 ): { overlay: HTMLElement; close: () => void } {
+  closeImageOverlay();
   if (!('host' in parent)) ensureSkinStyles(ownerDoc);
-  let destroyed = false;
   const close = () => {
-    if (destroyed) return;
-    destroyed = true;
+    if (activeOverlay !== close) return;
+    activeOverlay = undefined;
+    if (!isUsableNode(ownerDoc)) return;
+    ownerDoc.defaultView?.removeEventListener('unload', close);
     view.destroy();
   };
   const view = getChatUI(ownerDoc).viewer(parent, {
@@ -48,6 +58,8 @@ export function createImageViewer(
     t: windowServices.t,
   });
 
+  activeOverlay = close;
+  ownerDoc.defaultView?.addEventListener('unload', close, { once: true });
   return { overlay: view.element()!, close };
 }
 
@@ -55,8 +67,15 @@ export function showChatImages(anchor: HTMLElement, images: (string | ChatImage)
   const root = anchor.getRootNode() as Document | ShadowRoot;
   const doc = anchor.ownerDocument;
   if ('host' in root) {
+    if (getPref('imagePreview.location') === 'window') {
+      closeImageOverlay();
+      openCapturePreview(images, index);
+      return;
+    }
     const reader = sourceTabId ? getReaderByTabId(sourceTabId) : undefined;
-    const body = (reader as any)?._iframeWindow?.[0]?.document?.body;
+    // Zotero draws the selection popup outside the nested PDF iframe. Mount
+    // in the reader document so the overlay and popup share a stacking context.
+    const body = unwaiveXrays(reader?._iframeWindow?.document)?.body;
     if (body) return createImageViewer(images, index, body, body.ownerDocument);
     return createImageViewer(images, index, root, doc);
   }
@@ -73,7 +92,7 @@ export function imageDraft(
   const read = () => addon.data.inputImages.get(sectionId) ?? [];
   const render = () => onChange([...read()]);
   const close = () => {
-    if (viewer?.overlay.isConnected) viewer.close();
+    viewer?.close();
     viewer = undefined;
   };
   return {
@@ -97,11 +116,6 @@ export function imageDraft(
       const images = read();
       const target = typeof anchor === 'function' ? anchor() : anchor;
       if (!images[index] || !target) return;
-      if ('host' in target.getRootNode() && getPref('imagePreview.location') === 'window') {
-        openCapturePreview(images, index);
-        return;
-      }
-      close();
       viewer = showChatImages(target, images, index, source() ?? addon.chatManager.currentTabID);
     },
     destroy: close,

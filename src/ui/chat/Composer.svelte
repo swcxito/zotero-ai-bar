@@ -16,8 +16,6 @@
   const {
     t,
     initialSessionId,
-    onGrowth,
-    onHintHeight,
     replyStyle,
     selectMode,
     selectEffort,
@@ -36,22 +34,7 @@
     capture,
     scanFigures,
     addImage,
-  }: ComposerProps & { onGrowth?: (growth: number) => void; onHintHeight?: (height: number) => void } = $props();
-  function observeGrowth(body: HTMLElement) {
-    if (!onGrowth) return;
-    const report = onGrowth;
-    const observer = new body.ownerDocument.defaultView!.ResizeObserver(([entry]) => {
-      if (!entry.contentRect.width) return;
-      const baseline = body.querySelector('.input-send-btn')!.getBoundingClientRect().height;
-      report(Math.max(0, entry.contentRect.height - baseline));
-    });
-    observer.observe(body);
-    return {
-      destroy() {
-        observer.disconnect();
-      },
-    };
-  }
+  }: ComposerProps = $props();
   let root: HTMLElement;
   let sessionId = $state(untrack(() => initialSessionId));
   let modeMenu: ReturnType<typeof ChoiceSelector<ChatMode>>;
@@ -103,6 +86,9 @@
   }
   let streaming = $state(false);
   let draft = $state(untrack(() => initialDraft));
+  let inlineSlot = $state<DOMRectReadOnly>();
+  let toolsWidth = $state(0);
+  let stacked = $state(false);
   const enabled = $derived(streaming || !!draft.trim() || images.length > 0 || hasReferences);
   const readers = new Set<FileReader>();
   function applySkin(node: HTMLElement) {
@@ -182,59 +168,66 @@
       <FigurePicker bind:this={picker} bind:open={figuresOpen} {t} {scanFigures} anchor={figureButton} full={imagesFull} insert={insertFigure} />
     {/key}
   {/if}
-  <!-- Grow upward from the same input baseline. The workspace reserves room for multi-row hints. -->
   <div
     data-hint-open={String(showHint)}
     class="input-area flex w-full flex-col overflow-hidden rounded-skin border border-skin-control bg-skin-raised focus-within:border-skin-accent"
   >
-    <ReferenceHints {hints} {t} {changeReference} onHeight={onHintHeight} />
-    <div use:observeGrowth class="flex flex-col px-1.5 py-1.5">
+    <ReferenceHints {hints} {t} {changeReference} />
+    <div class="flex flex-col px-1.5 py-1.5">
       <ImageStrip {images} {t} {...preview} />
-      <div class="flex items-end gap-1">
-        <button
-          type="button"
-          onclick={capture}
-          disabled={!captureEnabled}
-          aria-hidden={!captureVisible}
-          style:opacity={captureVisible ? (captureEnabled ? 1 : 0.4) : 0}
-          style:transform={captureVisible ? 'scale(1)' : 'scale(0.82)'}
-          style:max-width={captureVisible ? '52px' : '0'}
-          style:margin-inline={captureVisible ? undefined : '-2px'}
-          title={t(imagesFull ? 'input-screenshot-full-tooltip' : 'input-screenshot-tooltip')}
-          aria-label={t('input-screenshot-tooltip')}
-          class="input-screenshot-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-skin-sm text-skin-muted hover:bg-skin-soft hover:text-skin-accent-soft-ink"
-        >
-          <Icon name="Screenshot" />
-        </button>
-        {#if captureVisible && context.figureSource}
+      <div class="composer-row" style:--tools-width={toolsWidth + 'px'}>
+        <div class="composer-tools flex gap-1" bind:offsetWidth={toolsWidth}>
           <button
             type="button"
-            bind:this={figureButton}
-            onclick={() => picker?.toggle()}
-            aria-expanded={figuresOpen}
-            aria-haspopup="dialog"
-            title={t('input-figures')}
-            aria-label={t('input-figures')}
-            class="input-figures-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-skin-sm text-skin-muted hover:bg-skin-soft hover:text-skin-accent-soft-ink"
+            onclick={capture}
+            disabled={!captureEnabled}
+            aria-hidden={!captureVisible}
+            style:opacity={captureVisible ? (captureEnabled ? 1 : 0.4) : 0}
+            style:transform={captureVisible ? 'scale(1)' : 'scale(0.82)'}
+            style:max-width={captureVisible ? '52px' : '0'}
+            style:margin-inline={captureVisible ? undefined : '-2px'}
+            title={t(imagesFull ? 'input-screenshot-full-tooltip' : 'input-screenshot-tooltip')}
+            aria-label={t('input-screenshot-tooltip')}
+            class="input-screenshot-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-skin-sm text-skin-muted hover:bg-skin-soft hover:text-skin-accent-soft-ink"
           >
-            <Icon name="Figures" />
+            <Icon name="Screenshot" />
           </button>
-        {/if}
-        <PromptInput
-          value={draft}
-          change={(value) => {
-            draft = value;
-            saveDraft(value);
-          }}
-          submit={(value) => {
-            if (!streaming && (value || images.length || hasReferences)) send(value);
-          }}
-          animated
-          maxHeight={112}
-          onpaste={paste}
-          placeholder={t('reader-bar-ask-placeholder')}
-          class="composer-input max-h-28 min-w-0 flex-1 resize-none overflow-y-auto border-none bg-transparent px-1 py-1 text-sm leading-6 text-skin-base outline-none placeholder:text-skin-muted"
-        />
+          {#if captureVisible && context.figureSource}
+            <button
+              type="button"
+              bind:this={figureButton}
+              onclick={() => picker?.toggle()}
+              aria-expanded={figuresOpen}
+              aria-haspopup="dialog"
+              title={t('input-figures')}
+              aria-label={t('input-figures')}
+              class="input-figures-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-skin-sm text-skin-muted hover:bg-skin-soft hover:text-skin-accent-soft-ink"
+            >
+              <Icon name="Figures" />
+            </button>
+          {/if}
+        </div>
+        <!-- Keep measuring the space between the buttons even when the field is above them. -->
+        <span class="inline-slot" aria-hidden="true" bind:contentRect={inlineSlot}></span>
+        <div class="composer-field" class:stacked>
+          <PromptInput
+            bind:stacked
+            inlineWidth={inlineSlot?.width}
+            value={draft}
+            change={(value) => {
+              draft = value;
+              saveDraft(value);
+            }}
+            submit={(value) => {
+              if (!streaming && (value || images.length || hasReferences)) send(value);
+            }}
+            animated
+            maxHeight={160}
+            onpaste={paste}
+            placeholder={t('reader-bar-ask-placeholder')}
+            class="composer-input block w-full resize-none overflow-y-auto overflow-x-hidden border-none bg-transparent px-1 py-1 text-sm leading-6 text-skin-base outline-none placeholder:text-skin-muted"
+          />
+        </div>
         <button
           type="button"
           onclick={() => (streaming ? stop() : send(draft.trim()))}
@@ -242,7 +235,7 @@
           data-mode={streaming ? 'stop' : 'send'}
           aria-label={t(streaming ? 'input-stop-tooltip' : 'input-send-tooltip')}
           class={[
-            'input-send-btn ml-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-skin-sm transition-all',
+            'input-send-btn flex shrink-0 items-center justify-center rounded-skin-sm transition-all',
             enabled ? 'bg-skin-accent text-skin-accent-ink hover:bg-skin-accent-hover' : 'bg-skin-soft text-skin-muted',
           ]}
         >
@@ -292,10 +285,64 @@
   .input-area {
     position: relative;
     z-index: 21;
-    margin-top: calc(-1 * var(--hint-height, 0px));
     transition:
       border-color 200ms ease,
       background-color 200ms ease;
+  }
+
+  .composer-row {
+    container-type: inline-size;
+    --button-size: 2rem;
+    --gap: 0.25rem;
+    --send-gap: 0.125rem;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: var(--gap);
+    align-items: end;
+  }
+
+  .composer-tools {
+    grid-area: 1 / 1;
+  }
+  .inline-slot,
+  .composer-field {
+    grid-area: 1 / 2;
+    justify-self: stretch;
+    min-width: 0;
+  }
+  .inline-slot {
+    pointer-events: none;
+  }
+  /* Reveal the final layout without rewrapping text at each intermediate width. */
+  .composer-field {
+    overflow: clip;
+  }
+  .composer-field.stacked :global(.composer-input) {
+    width: 100cqw;
+  }
+  .composer-field.stacked {
+    margin-bottom: calc(var(--button-size) + var(--gap));
+    margin-inline-start: calc(-1 * (var(--tools-width) + var(--gap)));
+    margin-inline-end: calc(-1 * (var(--button-size) + var(--gap) + var(--send-gap)));
+  }
+  .input-send-btn {
+    grid-area: 1 / 3;
+    width: var(--button-size);
+    height: var(--button-size);
+    margin-inline-start: var(--send-gap);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .composer-field {
+      transition:
+        margin-bottom 90ms ease-in 30ms,
+        margin-inline 90ms ease-out;
+    }
+    .composer-field.stacked {
+      transition:
+        margin-bottom 90ms ease-out,
+        margin-inline 90ms ease-in-out 30ms;
+    }
   }
 
   .input-screenshot-btn {

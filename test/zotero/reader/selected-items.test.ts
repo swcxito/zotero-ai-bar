@@ -1,3 +1,4 @@
+import { closeImageOverlay, showChatImages } from '../../../src/ui/hosts/chat/imagePreview';
 import { startCaptureMode, cancelCaptureMode } from '../../../src/modules/capture';
 import { assert } from 'chai';
 import { closeChatDialogsForShutdown } from '../../../src/runtime/chatDialog';
@@ -238,6 +239,69 @@ describe('Selected library papers in real Zotero', function () {
       assert.isFalse('__zaibarUI' in win);
     } finally {
       cancelCaptureMode();
+      opened.close();
+    }
+  });
+
+  it('replaces the image overlay above the selection popup in the PDF reader across repeated previews', async function () {
+    const original = getPref('imagePreview.location');
+    const opened = await Zotero.Reader.open(attachment.id);
+    try {
+      await opened._initPromise;
+      setPref('imagePreview.location', 'reader');
+      const readerWindow = opened._iframeWindow as Window & typeof globalThis;
+      const readerDoc = readerWindow.document;
+      const popup = readerDoc.createElement('div');
+      popup.className = 'view-popup selection-popup';
+      popup.style.cssText = 'position:fixed;left:25%;top:60%;width:180px;height:64px;z-index:9999;pointer-events:auto;';
+      const comment = readerDoc.createElement('textarea');
+      comment.value = 'Keep this draft';
+      popup.append(comment);
+      readerDoc.body.append(popup);
+      comment.focus();
+      const leaked: string[] = [];
+      const track = (e: Event) => {
+        if ((e.target as Element)?.closest?.('.zaibar-image-overlay')) leaked.push(e.type);
+      };
+      readerWindow.addEventListener('keydown', track, true);
+      readerWindow.addEventListener('focusin', track);
+      readerWindow.addEventListener('pointerdown', track);
+      readerWindow.addEventListener('click', track);
+      const bounds = popup.getBoundingClientRect();
+      const hit = () => readerDoc.elementFromPoint(bounds.left + 8, bounds.top + 8);
+      assert.isTrue(popup.contains(hit()), 'the selection popup is visible before preview');
+      const doc = Zotero.getMainWindow().document;
+      const anchor = doc.getElementById('zaibar-sidepane-shared-input')!.shadowRoot!.querySelector<HTMLElement>('.input-area')!;
+      const canvas = doc.createElementNS('http://www.w3.org/1999/xhtml', 'canvas');
+      const images = ['one', 'two'].map((caption) => ({ src: canvas.toDataURL(), caption }));
+      const first = showChatImages(anchor, images, 0, opened.tabID)!;
+      for (let i = 0; i < 5; i++) showChatImages(anchor, images, i % 2, opened.tabID);
+      first.close();
+      await Zotero.Promise.delay(100);
+      assert.isNull(readerWindow[0].document.querySelector('.zaibar-image-overlay'));
+      const overlays = readerDoc.querySelectorAll('.zaibar-image-overlay');
+      assert.lengthOf(overlays, 1);
+      assert.equal(overlays[0].querySelector('.viewer-caption')?.textContent, 'one');
+      assert.isTrue(overlays[0].contains(hit()), 'the image preview intercepts clicks over the popup');
+      overlays[0].dispatchEvent(new readerWindow.PointerEvent('pointerdown', { bubbles: true }));
+      overlays[0].dispatchEvent(new readerWindow.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, composed: true, cancelable: true }));
+      assert.equal(overlays[0].querySelector('.viewer-caption')?.textContent, 'two');
+      assert.isTrue(comment.isConnected && !!comment.getClientRects().length, 'the original popup stays open beneath the image');
+      overlays[0].dispatchEvent(new readerWindow.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true, cancelable: true }));
+      assert.isNull(readerDoc.querySelector('.zaibar-image-overlay'));
+      const preview = showChatImages(anchor, images, 0, opened.tabID)!;
+      preview.overlay.querySelector<HTMLButtonElement>('.nav-next')!.click();
+      await Zotero.Promise.delay(0);
+      assert.equal(preview.overlay.querySelector('.viewer-caption')?.textContent, 'two', 'clicking next advances the preview');
+      preview.overlay.click();
+      assert.isFalse(preview.overlay.isConnected);
+      assert.isTrue(popup.contains(hit()));
+      assert.strictEqual(popup.querySelector('textarea'), comment);
+      assert.equal(comment.value, 'Keep this draft');
+      assert.deepEqual(leaked, [], 'preview interactions stay out of the reader popup handlers');
+    } finally {
+      closeImageOverlay();
+      setPref('imagePreview.location', original);
       opened.close();
     }
   });

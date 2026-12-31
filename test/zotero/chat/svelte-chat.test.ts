@@ -1,5 +1,5 @@
 import { openCapturePreview } from '../../../src/modules/capture';
-import { createImageViewer } from '../../../src/ui/hosts/chat/imagePreview';
+import { createImageViewer, showChatImages } from '../../../src/ui/hosts/chat/imagePreview';
 import { mountChatHeader, refreshChatHeader, disposeChatHeader } from '../../../src/ui/hosts/chat/chatHeader';
 import { assert } from 'chai';
 import { config } from '../../../package.json';
@@ -8,7 +8,7 @@ import { getPref, setPref } from '../../../src/utils/prefs';
 import { refreshChatFontSize } from '../../../src/utils/chatFontSize';
 import type { ChatBackend } from '../../../src/modules/chatBackend';
 import { ChatBox, removeChatMessage, bindSessionPageToStore, clearChatMessages, disposeChatMessage } from '../../../src/ui/hosts/chat/messages';
-import { mountInputArea, type InputAreaHandle } from '../../../src/ui/hosts/chat/inputArea';
+import { createInputAreaSession, mountInputArea, type InputAreaHandle } from '../../../src/ui/hosts/chat/inputArea';
 import { mountChatHistoryPanel } from '../../../src/ui/hosts/chat/chatHistoryPanel';
 import { Session } from '../../../src/modules/chatManager';
 import { beginTurnDisplay, createChatViewCommands, createSkinPreview, requestAskUser } from '../../../src/ui/hosts/chat/chatUI';
@@ -101,13 +101,17 @@ describe('Svelte chat views in isolated Zotero', function () {
       field.dispatchEvent(new win.Event('input', { bubbles: true }));
     };
     const deck = doc.getElementById('zaibar-sidepane-deck')!;
-    const growth = () => parseFloat(deck.style.getPropertyValue('--chat-input-growth'));
+    const deckHeight = deck.clientHeight;
+    const initialViewport = messages.clientHeight;
     const originalHeight = initial.getBoundingClientRect().height;
     setDraft('line\n'.repeat(12));
-    await until(() => growth() > 50);
-    assert.isAtMost(initial.getBoundingClientRect().height, 112.5);
+    await until(() => messages.clientHeight < initialViewport - 50 && initial.getBoundingClientRect().height > 150);
+    assert.closeTo(deck.clientHeight, deckHeight, 1);
+    assert.isAtMost(initial.getBoundingClientRect().height, 160.5);
     setDraft('workspace test draft');
-    await until(() => growth() < 1 && Math.abs(initial.getBoundingClientRect().height - originalHeight) < 1);
+    await until(
+      () => Math.abs(messages.clientHeight - initialViewport) <= 1 && Math.abs(initial.getBoundingClientRect().height - originalHeight) < 1
+    );
     try {
       (doc.getElementById('zaibar-sidepane-host-switch-button') as HTMLButtonElement).click();
       await until(
@@ -257,6 +261,223 @@ describe('Svelte chat views in isolated Zotero', function () {
     }
   });
 
+  it('moves wrapped input above the toolbar and restores the inline layout without losing the caret', async function () {
+    const doc = Zotero.getMainWindow().document;
+    const host = doc.createElement('div');
+    host.style.cssText = 'position:fixed;left:0;top:0;width:420px;height:480px;display:flex;flex-direction:column;visibility:hidden;';
+    doc.getElementById('zaibar-sidepane-shared-input')!.shadowRoot!.append(host);
+    const id = 'article:composer-layout';
+    const input = createInputAreaSession(doc, id, { register: false, sourceTabId: id });
+    const workspace = getChatUI(doc).workspace(host, { sidebar: false, composer: input.composerProps });
+    const composer = workspace.composer()!;
+    const handle = input.attach(composer);
+    try {
+      composer.setContext({ mode: 'normal', adjustable: true, efforts: [], captureVisible: true, captureAvailable: true, figureSource: id });
+      const field = handle.element.querySelector<HTMLTextAreaElement>('textarea.composer-input')!;
+      const frame = handle.element.querySelector<HTMLElement>('.composer-field')!;
+      field.style.font = '16px/24px monospace';
+      const rect = (selector: string) => handle.element.querySelector(selector)!.getBoundingClientRect();
+      const overflow = () => doc.defaultView!.getComputedStyle(field).overflowY;
+      const type = async (text: string, moving?: 'up' | 'down' | 'grow') => {
+        const before = frame.getBoundingClientRect();
+        field.value = text;
+        field.setSelectionRange(text.length, text.length);
+        if (moving === 'up') assert.equal(field.scrollHeight, field.clientHeight, 'the triggering character stays on the first line');
+        field.dispatchEvent(new doc.defaultView!.Event('input', { bubbles: true }));
+        const motion = !doc.defaultView!.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (moving === 'grow' && motion) {
+          await wait(0);
+          const height = field.getAnimations().find((animation) => (animation as CSSTransition).transitionProperty === 'height')!;
+          assert.exists(height);
+          height.pause();
+          height.currentTime = 25;
+          assert.isAbove(field.scrollHeight, field.clientHeight, 'the text already exceeds the animating height');
+          assert.equal(overflow(), 'hidden', 'no scrollbar during expansion');
+          height.play();
+        } else if (moving && motion) {
+          await wait(0);
+          const animations = frame.getAnimations();
+          assert.isTrue(
+            animations.some((animation) => (animation as CSSTransition).transitionProperty === 'margin-bottom'),
+            moving
+          );
+          for (const animation of animations) {
+            animation.pause();
+            assert.isAtMost(Number(animation.effect!.getComputedTiming().endTime), 125);
+          }
+          for (const time of [0, 20, 60]) {
+            for (const animation of animations) animation.currentTime = time;
+            if (moving === 'up') {
+              assert.closeTo(field.getBoundingClientRect().width, rect('.composer-row').width, 1, 'text uses the final width throughout the slide');
+              assert.equal(field.scrollHeight, field.clientHeight, 'no temporary second line');
+              assert.equal(field.scrollTop, 0);
+            }
+          }
+          const middle = frame.getBoundingClientRect();
+          assert.isAbove(moving === 'up' ? middle.width - before.width : before.width - middle.width, 0);
+          assert.isAbove(moving === 'up' ? before.bottom - middle.bottom : middle.bottom - before.bottom, 0);
+          assert.isBelow(Math.abs(before.bottom - middle.bottom), send.height + 4);
+          assert.closeTo(rect('.input-send-btn').bottom, send.bottom, 1);
+          assert.closeTo(rect('.input-screenshot-btn').bottom, capture.bottom, 1);
+          for (const animation of animations) animation.play();
+        }
+        await wait(280);
+      };
+      await type('Short');
+      const initial = field.getBoundingClientRect();
+      const send = rect('.input-send-btn');
+      const capture = rect('.input-screenshot-btn');
+      const checkInline = () => {
+        assert.isAtLeast(field.getBoundingClientRect().left, rect('.input-figures-btn').right);
+        assert.isAtMost(field.getBoundingClientRect().right, rect('.input-send-btn').left);
+        assert.closeTo(field.getBoundingClientRect().bottom, send.bottom, 1);
+      };
+      const checkStacked = () => {
+        const area = field.getBoundingClientRect();
+        assert.closeTo(area.left, capture.left, 1, 'input starts above the screenshot button');
+        assert.closeTo(area.right, rect('.input-send-btn').right, 1);
+        for (const selector of ['.input-screenshot-btn', '.input-figures-btn', '.input-send-btn']) {
+          assert.isAtMost(area.bottom, rect(selector).top);
+          assert.closeTo(rect(selector).bottom, send.bottom, 1);
+        }
+        assert.strictEqual(field, handle.element.querySelector('textarea.composer-input'));
+        assert.equal(field.selectionStart, field.value.length);
+      };
+      checkInline();
+      await type('W'.repeat(36), 'up');
+      checkStacked();
+      assert.closeTo(field.getBoundingClientRect().height, initial.height, 1, 'the expanded text fits on one line');
+      host.style.width = '620px';
+      await wait(250);
+      checkInline();
+      host.style.width = '420px';
+      await wait(250);
+      checkStacked();
+      await type('First\nSecond', 'grow');
+      checkStacked();
+      assert.isAbove(field.getBoundingClientRect().height, initial.height);
+      assert.equal(overflow(), 'hidden');
+      await type('Long text\n'.repeat(20), 'grow');
+      checkStacked();
+      assert.closeTo(field.clientHeight, 160, 1);
+      assert.isAbove(field.scrollHeight, field.clientHeight);
+      assert.equal(overflow(), 'auto', 'long text can scroll at the height limit');
+      field.scrollTop = field.scrollHeight;
+      assert.isAbove(field.scrollTop, 0);
+      await type('Hi', 'down');
+      checkInline();
+      assert.equal(overflow(), 'hidden');
+    } finally {
+      handle.dispose();
+      workspace.destroy();
+      host.remove();
+      addon.data.inputDraftTexts.delete(id);
+      addon.chatManager.sessionsMap.delete(id);
+    }
+  });
+
+  for (const sidebar of [true, false]) {
+    const label = sidebar ? 'sidebar' : 'window';
+
+    it('keeps the poem anchored while selecting, editing and removing quotes in the ' + label, async function () {
+      const doc = Zotero.getMainWindow().document;
+      const host = doc.createElement('div');
+      host.style.cssText = 'position:fixed;left:0;top:0;width:420px;height:640px;display:flex;flex-direction:column;visibility:hidden;';
+      doc.getElementById('zaibar-sidepane-shared-input')!.shadowRoot!.append(host);
+      const id = 'article:poem-' + label;
+      const input = createInputAreaSession(doc, id, { register: false, sourceTabId: id });
+      const workspace = getChatUI(doc).workspace(host, {
+        sidebar,
+        stylesheets: ['app.css', 'scripts/ui.css', 'styles/skins.css'].map((path) => chatContentUrl + path),
+        composer: input.composerProps,
+        createPage: () => ({
+          sidebar,
+          t: getString,
+          turnLabel: String,
+          translationLabel: String,
+          empty: {
+            cursor: chatContentUrl + 'icons/favicon.svg',
+            next() {},
+            launch() {},
+            read: () => ({
+              key: id,
+              hasTurns: false,
+              showPoem: true,
+              pending: false,
+              clicked: false,
+              revision: 1,
+              poem: { text: '明月松间照，清泉石上流。', attribution: '王维' },
+            }),
+          },
+        }),
+      });
+      const composer = workspace.composer()!;
+      const handle = input.attach(composer);
+      try {
+        workspace.select(id);
+        const page = workspace.pageView(id)!;
+        page.refreshEmpty();
+        await wait(320);
+        const poem = page.shell.querySelector<HTMLElement>('.chat-empty-poem')!;
+        const top = () => poem.getBoundingClientRect().top;
+        const baseline = top();
+        const shellHeight = page.shell.getBoundingClientRect().height;
+        const bottom = handle.element.getBoundingClientRect().bottom;
+        const background = page.shell.querySelector('.chat-empty-state')!;
+        assert.closeTo(background.getBoundingClientRect().bottom, bottom, 1, 'the background extends behind the composer');
+        const transcriptHeight = page.messageContainer.clientHeight;
+        assert.isAbove(poem.getBoundingClientRect().height, 20);
+        const live = { key: 'first', text: 'Selected passage', pinned: false };
+        composer.setHint([live]);
+        await wait(260);
+        assert.closeTo(top(), baseline, 1, 'live selection');
+        composer.setHint([
+          { ...live, pinned: true, comment: 'Why?' },
+          { key: 'next', text: 'Another passage', pinned: true },
+        ]);
+        await wait(90);
+        assert.closeTo(top(), baseline, 1, 'expanding quotes');
+        await wait(200);
+        assert.isAbove(handle.element.querySelector('.hint-list')!.getBoundingClientRect().height, 48);
+        assert.closeTo(page.shell.getBoundingClientRect().height, shellHeight, 1, 'the page keeps its full height');
+        assert.isBelow(page.messageContainer.clientHeight, transcriptHeight - 24, 'only the transcript needs less space');
+        assert.closeTo(top(), baseline, 1, 'two passages and a comment');
+        handle.element.querySelector<HTMLButtonElement>('.selection-hint-bar .summary')!.click();
+        await wait(280);
+        assert.exists(handle.element.querySelector('.editor'));
+        assert.closeTo(top(), baseline, 1, 'editing');
+        const field = handle.element.querySelector<HTMLTextAreaElement>('textarea.composer-input')!;
+        field.value = 'More text\n'.repeat(8);
+        field.dispatchEvent(new doc.defaultView!.Event('input', { bubbles: true }));
+        composer.setImages([{ src: chatContentUrl + 'icons/favicon.svg' }]);
+        await wait(360);
+        assert.isBelow(page.messageContainer.clientHeight, transcriptHeight - 120);
+        assert.closeTo(top(), baseline, 1, 'multiline draft and attachment');
+        assert.closeTo(handle.element.getBoundingClientRect().bottom, bottom, 1);
+        host.style.height = '280px';
+        await wait(80);
+        const compactTop = top();
+        assert.closeTo(background.getBoundingClientRect().bottom, host.getBoundingClientRect().bottom, 1, 'short window');
+        composer.clearDraft();
+        composer.setImages([]);
+        composer.setHint([]);
+        await wait(90);
+        assert.closeTo(top(), compactTop, 1, 'collapsing quotes');
+        await wait(280);
+        assert.closeTo(top(), compactTop, 1, 'quotes removed');
+        host.style.height = '640px';
+        await wait(80);
+        assert.closeTo(top(), baseline, 1, 'original window size');
+        assert.closeTo(page.messageContainer.clientHeight, transcriptHeight, 1);
+      } finally {
+        handle.dispose();
+        workspace.destroy();
+        host.remove();
+        addon.chatManager.sessionsMap.delete(id);
+      }
+    });
+  }
+
   it('keeps the last reply and its actions above multiple pinned quotes without moving a reader higher up', async function () {
     const doc = Zotero.getMainWindow().document;
     const root = doc.getElementById('zaibar-sidepane-shared-input')!.shadowRoot!;
@@ -331,6 +552,7 @@ describe('Svelte chat views in isolated Zotero', function () {
       assert.notExists(viewer.overlay.querySelector('.viewer-caption'));
       viewer.overlay.dispatchEvent(new doc.defaultView!.KeyboardEvent('keydown', { key: 'Escape' }));
       assert.isFalse(viewer.overlay.isConnected);
+      openCapturePreview(annotated, 0);
       openCapturePreview(annotated, 1);
       for (let i = 0; i < 50; i++) {
         await wait(40);
@@ -352,6 +574,26 @@ describe('Svelte chat views in isolated Zotero', function () {
       assert.equal(popup.getElementById('counter')?.textContent, '1 / 2');
       assert.notExists(popup.querySelector('.viewer-caption'));
       assert.equal(popup.getElementById('prev-btn')?.style.display, 'none');
+      const location = getPref('imagePreview.location');
+      try {
+        setPref('imagePreview.location', 'window');
+        const anchor = doc.getElementById('zaibar-sidepane-shared-input')!.shadowRoot!.querySelector<HTMLElement>('.input-area')!;
+        doc.defaultView!.focus();
+        await wait(100);
+        showChatImages(anchor, [images[0], { src: images[1], caption: 'Another image' }], 1);
+        await wait(150);
+        assert.strictEqual(preview!.document, popup);
+        assert.lengthOf(popup.querySelectorAll('#captured-image'), 1);
+        assert.equal(popup.querySelector('.viewer-caption')?.textContent, 'Another image');
+        // The isolated Zotero process can be in the background on macOS.
+        const front = Services.focus.activeWindow ?? Services.wm.getMostRecentWindow(null);
+        assert.isTrue(front === preview, 'the existing preview returns to the front of Zotero');
+        assert.equal(popup.activeElement?.id, 'captured-image');
+        popup.dispatchEvent(new preview!.KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+        assert.equal(popup.getElementById('counter')?.textContent, '1 / 2');
+      } finally {
+        setPref('imagePreview.location', location);
+      }
       popup.getElementById('close-btn')!.click();
       await wait(80);
       assert.isTrue(preview!.closed);
@@ -510,10 +752,12 @@ describe('Svelte chat views in isolated Zotero', function () {
     const doc = win.document;
     const root = doc.getElementById('zaibar-sidepane-shared-input')!.shadowRoot!;
     const host = doc.createElement('div');
-    host.style.cssText = 'position:fixed;left:0;top:240px;width:340px;visibility:hidden;';
+    host.style.cssText = 'position:fixed;left:0;top:0;width:340px;height:480px;display:flex;flex-direction:column;visibility:hidden;';
     root.appendChild(host);
     const id = 'hint-animated-layout';
-    const input = mountInputArea(host, id, { sourceTabId: id });
+    const session = createInputAreaSession(doc, id, { sourceTabId: id });
+    const workspace = getChatUI(doc).workspace(host, { sidebar: false, composer: session.composerProps });
+    const input = session.attach(workspace.composer()!);
     try {
       const current = addon.chatManager.sessionsMap.get(id)!;
       const list = host.querySelector<HTMLElement>('.hint-list')!;
@@ -523,7 +767,7 @@ describe('Svelte chat views in isolated Zotero', function () {
       current.draftReferences = quotes;
       input.updateSelectionHint();
       await wait(300);
-      assert.isAtMost(list.clientHeight, 168);
+      assert.isAtMost(list.clientHeight, 120);
       assert.isAbove(list.scrollHeight, list.clientHeight);
       assert.closeTo(list.scrollTop + list.clientHeight, list.scrollHeight, 2);
       current.draftReferences = quotes.slice(0, 2);
@@ -552,6 +796,7 @@ describe('Svelte chat views in isolated Zotero', function () {
       assert.closeTo(area.getBoundingClientRect().bottom, bottom, 1);
     } finally {
       input.dispose();
+      workspace.destroy();
       host.remove();
       addon.chatManager.sessionsMap.delete(id);
     }
@@ -832,6 +1077,7 @@ describe('Svelte chat views in isolated Zotero', function () {
         });
     const doc = win.document;
     const root = doc.createElement('div');
+    root.style.cssText = 'display:flex;flex-direction:column;height:420px;min-height:0;';
     (sidebar ? doc.documentElement : doc.getElementById('ai-bar-window-root')!).append(root);
     const ui = getChatUI(doc);
     const workspace = ui.workspace(root, sidebar);

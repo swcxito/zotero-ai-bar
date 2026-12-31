@@ -16,6 +16,7 @@ import { renderMarkdown } from '../../../utils/markdown';
 import { updateMarkdownContent } from '../../../utils/markdownContent';
 import { ensureSkinStyles, registerChatSkinRoot } from '../../../utils/chatSkin';
 import { getString } from '../../../utils/locale';
+import { readHistoryImages } from '../../../modules/chatHistoryImages';
 import { showChatImages } from './imagePreview';
 import { broadcastContextTokens, broadcastStreaming } from './inputArea';
 import { getActiveModelContextLimit, saveV2Config } from '../../../utils/providers';
@@ -104,7 +105,7 @@ export function createChatViewCommands(options: {
 }
 
 /**
- * Rebuild a completed, text-only transcript loaded from local history.
+ * Rebuild a completed transcript loaded from local history.
  * For store-bound `ChatSessionPage` containers, hydrates `chatStreamStore`
  * directly; for bare DOM containers (legacy history unit tests), renders via
  * `Message.svelte` without leaking concurrent overlapping renders.
@@ -140,9 +141,9 @@ export async function renderPersistedTranscript(session: Session, container: HTM
   for (let i = 0; i < turns.length; i++) {
     const turn = turns[i];
     if (!isCurrentRender()) return;
-    const html = await renderMarkdown(turn.assistantMarkdown, itemId, context);
+    const [html, images] = await Promise.all([renderMarkdown(turn.assistantMarkdown, itemId, context), readHistoryImages(conversationId, turn.id)]);
     if (!isCurrentRender()) return;
-    if (turn.userText || turn.references?.length) {
+    if (turn.userText || turn.references?.length || images?.length) {
       const userBox = ChatBox({
         doc: container.ownerDocument,
         isUser: true,
@@ -150,7 +151,10 @@ export async function renderPersistedTranscript(session: Session, container: HTM
           text: turn.userText,
           locate: commands.locateReference?.(turn.referenceLocation),
           references: turn.references?.map(({ text, comment, location }) => ({ text, comment, locate: commands.locateReference?.(location) })),
-          images: [],
+          images,
+          openImage: (index) => {
+            if (images?.length) commands.openImage(userBox, images, index);
+          },
           reference: turn.referenceText?.trim() ? turn.referenceText : undefined,
         },
       });

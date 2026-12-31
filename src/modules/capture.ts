@@ -25,6 +25,7 @@ import { resolveAttachment } from '../utils/attachments';
 import { config } from '../../package.json';
 import type { CaptureRect } from '../ui/chat/contract';
 import { ensureSkinStyles, registerChatSkinRoot } from '../utils/chatSkin';
+import { isWindowAlive } from '../utils/window';
 import { getString } from '../utils/locale';
 
 let destroyOverlay: (() => void) | undefined;
@@ -518,30 +519,69 @@ function waitForPDFReader(attachmentId: number, timeoutMs: number): Promise<_Zot
   });
 }
 
+interface CapturePreview {
+  win: Window;
+  images: ChatImage[];
+  index: number;
+  destroy?: () => void;
+}
+
+let preview: CapturePreview | undefined;
+
+function renderPreview(current: CapturePreview) {
+  const { win, images, index } = current;
+  current.destroy?.();
+  const view = getChatUI(win.document).viewer(win.document.getElementById('root')!, {
+    images,
+    startIndex: index,
+    t: windowServices.t,
+    close: () => win.close(),
+  });
+  current.destroy = view.destroy;
+  if (win.windowState === win.STATE_MINIMIZED) win.restore();
+  win.focus();
+  // A reused chrome window may still be behind its opener after focus().
+  const image = win.document.getElementById('captured-image')!;
+  Services.focus.setFocus(image, Ci.nsIFocusManager.FLAG_RAISE! | Ci.nsIFocusManager.FLAG_NOSHOWRING!);
+}
+
+export function closeCapturePreview() {
+  const current = preview;
+  preview = undefined;
+  if (current && isWindowAlive(current.win)) current.win.close();
+}
+
 export function openCapturePreview(images: (string | ChatImage)[], startIndex: number): void {
   if (!images.length) return;
   const snapshot = images.map(asChatImage);
-  const windowArgs = {
-    onBodyLoaded(win: Window) {
-      const doc = win.document;
-      registerChatSkinRoot(doc.documentElement);
-      const view = getChatUI(doc).viewer(doc.getElementById('root')!, {
-        images: snapshot,
-        startIndex,
-        t: windowServices.t,
-        close: () => win.close(),
-      });
-      win.addEventListener('unload', view.destroy, { once: true });
-    },
-  };
-  const dialogWindow = Zotero.getMainWindow().openDialog(
+  if (preview && isWindowAlive(preview.win)) {
+    preview.images = snapshot;
+    preview.index = startIndex;
+    // Clicks during startup replace the pending request. Only the latest is mounted.
+    if (preview.destroy) renderPreview(preview);
+    return;
+  }
+  const win = Zotero.getMainWindow().openDialog(
     `${uiContentUrl}captureWindow.html`,
     `${config.addonRef}-capture-preview`,
-    ['chrome', 'centerscreen', 'resizable', 'width=800', 'height=600', 'dialog=no'].join(','),
-    windowArgs
+    'chrome,centerscreen,resizable,width=800,height=600,dialog=no',
+    {
+      onBodyLoaded(loaded: Window) {
+        const current = preview;
+        if (!current || current.win !== loaded) return;
+        registerChatSkinRoot(loaded.document.documentElement);
+        loaded.addEventListener(
+          'unload',
+          () => {
+            if (preview === current) preview = undefined;
+            current.destroy?.();
+          },
+          { once: true }
+        );
+        renderPreview(current);
+      },
+    }
   );
-
-  if (!dialogWindow) {
-    ztoolkit.log('[Capture] Failed to open preview window');
-  }
+  if (win) preview = { win, images: snapshot, index: startIndex };
+  else ztoolkit.log('[Capture] Failed to open preview window');
 }

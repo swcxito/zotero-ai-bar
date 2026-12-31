@@ -16,7 +16,7 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
-import type { ChatImage } from '../utils/chatImages';
+import { asChatImage, type ChatImage } from '../utils/chatImages';
 import {
   buildUserContent,
   displayReferences,
@@ -171,6 +171,7 @@ export class Session {
     translationRequest?: TranslationRequestMeta;
     /** Visible user text and quoted selection for the local transcript. */
     displayUserText?: string;
+    displayImages?: ChatImage[];
     displayReferenceText?: string;
     displayReferenceLocation?: ReferenceLocation;
     displayReferences?: ChatReference[];
@@ -194,6 +195,7 @@ export class Session {
      *  this (no-op if the turn errored/aborted and never appended). */
     historyLengthBeforeTurn: number;
     displayUserText?: string;
+    displayImages?: ChatImage[];
     displayReferenceText?: string;
     displayReferenceLocation?: ReferenceLocation;
     displayReferences?: ChatReference[];
@@ -684,6 +686,7 @@ export class ChatManager {
       session.conversationCreatedAt =
         session.conversationCreatedAt !== undefined ? Math.min(session.conversationCreatedAt, existingInStore.createdAt) : existingInStore.createdAt;
     }
+    if (session.pending.displayImages?.length) this.historyStore.images.stage(session.conversationId!, turn.id, session.pending.displayImages);
     session.persistedTurns.push(turn);
     session.conversationTitle ??= makeConversationTitle(
       turn.userText || turn.references?.[0]?.comment || turn.references?.[0]?.text,
@@ -952,6 +955,7 @@ export class ChatManager {
       thinkingEffort: snap.thinkingEffort,
       translationRequest: snap.translationRequest,
       displayUserText: snap.displayUserText,
+      images: snap.displayImages,
       displayReferenceText: snap.displayReferenceText,
       displayReferenceLocation: snap.displayReferenceLocation,
       displayReferences: snap.displayReferences,
@@ -1242,6 +1246,7 @@ export class ChatManager {
       if (params.messagesOverride) {
         const userMsg = params.messagesOverride.userMessage;
         const systemMsg = params.messagesOverride.systemMessage;
+        session.pending.displayImages = params.images?.map(asChatImage);
         session.pending.userMessage = userMsg;
         session.pending.resolvedReferences = params.messagesOverride.resolvedReferences;
         session.pending.systemMessage = systemMsg;
@@ -1253,6 +1258,7 @@ export class ChatManager {
           translationRequest: params.translationRequest,
           historyLengthBeforeTurn: session.conversationHistory.length,
           displayUserText: params.displayUserText,
+          displayImages: session.pending.displayImages,
           displayReferenceText: params.displayReferenceText,
           displayReferenceLocation: params.displayReferenceLocation,
           displayReferences: params.displayReferences,
@@ -1276,11 +1282,11 @@ export class ChatManager {
       // Tool captures belong to their tool result. Only explicit attachments belong to a new user turn.
       const images = params.translationRequest ? [] : (params.images ?? addon.data.inputImages.get(sessionId) ?? []);
       const hasImages = images.length > 0;
-      const modelSupportsImage = hasImages && checkModelSupportsImage();
       // Model capability is stable per active model — drives the (cacheable)
       // image-instructions section in the system prompt, independent of
       // whether images are attached this turn.
       const imageCapableModel = checkModelSupportsImage();
+      const modelSupportsImage = hasImages && imageCapableModel;
 
       const systemContent = params.translationRequest
         ? TRANSLATION_SYSTEM_PROMPT
@@ -1327,6 +1333,7 @@ export class ChatManager {
       };
 
       session.pending.userMessage = userMsg;
+      session.pending.displayImages = modelSupportsImage ? images.map(asChatImage) : undefined;
       session.pending.resolvedReferences = references;
       session.pending.systemMessage = systemMsg;
       // Snapshot this turn for the Retry button. historyLengthBeforeTurn is
@@ -1340,6 +1347,7 @@ export class ChatManager {
         translationRequest: params.translationRequest,
         historyLengthBeforeTurn: session.conversationHistory.length,
         displayUserText: params.translationRequest ? undefined : (params.displayUserText ?? params.userPrompt),
+        displayImages: session.pending.displayImages,
         displayReferenceText: selectedText,
         displayReferenceLocation: referenceLocation,
         displayReferences: session.pending.displayReferences,

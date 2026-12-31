@@ -28,14 +28,33 @@
   }
 
   onMount(() => {
-    const previous = overlayEl?.ownerDocument.activeElement;
-    overlayEl?.focus();
-    const target = overlayEl ?? document;
-    const key = (e: Event) => flushSync(() => navigation.key((e as KeyboardEvent).key));
+    const layer = overlayEl;
+    const previous = layer?.ownerDocument.activeElement;
+    const win = layer?.ownerDocument.defaultView as (Window & { browsingContext?: { topChromeWindow?: Window } }) | null;
+    // The reader handles Escape in window capture. Consume preview keys
+    // before they reach it, without intercepting keys from other panes.
+    const chrome = win?.browsingContext?.topChromeWindow;
+    const target = layer ?? document;
+    const key = (e: Event) => {
+      const name = (e as KeyboardEvent).key;
+      if (name !== 'Escape' && name !== 'ArrowLeft' && name !== 'ArrowRight') return;
+      if (layer && (!(e.target as Node)?.nodeType || !layer.contains(e.target as Node))) return;
+      e.preventDefault();
+      e.stopPropagation();
+      flushSync(() => navigation.key(name));
+    };
+    const contain = (event: Event) => event.stopPropagation();
+    layer?.addEventListener('focusin', contain);
+    layer?.addEventListener('pointerdown', contain);
+    chrome?.addEventListener('keydown', key, true);
     target.addEventListener('keydown', key);
+    layer?.focus();
     return () => {
+      layer?.removeEventListener('focusin', contain);
+      layer?.removeEventListener('pointerdown', contain);
+      chrome?.removeEventListener('keydown', key, true);
       target.removeEventListener('keydown', key);
-      if (previous?.isConnected && overlayEl?.ownerDocument.activeElement === overlayEl) (previous as HTMLElement).focus?.();
+      if (previous?.isConnected && layer?.contains(layer.ownerDocument.activeElement)) (previous as HTMLElement).focus?.();
     };
   });
   async function copy() {
@@ -78,6 +97,7 @@
     role="dialog"
     aria-label={t('chat-image-preview')}
     onclick={(e) => {
+      e.stopPropagation();
       if (e.target === overlayEl) close();
     }}
   >
@@ -102,6 +122,7 @@
     {@render arrow(true)}
     <img
       id="captured-image"
+      tabindex="-1"
       src={image.src}
       alt={t('chat-image-preview')}
       onload={(e) => {

@@ -127,6 +127,66 @@ describe('History transcript rendering in real Zotero', function () {
       cleanup();
     });
 
+    it('restores local image-only turns and captions after a disk round trip and drops deleted attachments', async function () {
+      const previous = addon.data.userProviderConfigV2;
+      const requests: unknown[] = [];
+      const manager = new ChatManager('image-history', async (messages, current) => {
+        requests.push((await messages).at(-1)!.content);
+        current.lastAssistantMessageId = 'answer-' + requests.length;
+        commitTurnHistory(current, { token: current.ensureRequestToken(), assistantText: 'Image answer' });
+        manager.recordCompletedTurn(current, 'Image answer');
+        current.pending = {};
+      });
+      await manager.initializeHistory();
+      manager.sessionsMap.set(session.id, session);
+      const id = 'image-history-' + Date.now();
+      session.conversationId = id;
+      session.persistedTurns = [];
+      const canvas = container.ownerDocument.createElementNS('http://www.w3.org/1999/xhtml', 'canvas');
+      const src = canvas.toDataURL();
+      const images = [{ src }, { src, caption: 'Fig. 2' }];
+      const restored = new ChatManager('image-history-restored');
+      try {
+        addon.data.userProviderConfigV2 = {
+          active: { providerId: 'fixture', modelId: 'vision' },
+          addedModels: [{ id: 'vision', providerId: 'fixture', modalities: { input: ['text', 'image'] } }],
+        } as any;
+        const route = { sessionId: session.id, sessionKind: 'global-agent' as const, selectionSnapshot: {}, globalReaderContext: null };
+        await manager.sendChatRequest({ ...route, images, userPrompt: '' });
+        await manager.sendChatRequest({ ...route, images: [images[0]], userPrompt: 'With a question' });
+        await manager.regenerateLastResponse(session);
+        assert.lengthOf(requests, 3);
+        assert.deepEqual(requests[1], requests[2]);
+        await manager.flushHistory();
+        const exported = manager.historyStore.getSnapshot().conversations.find((c) => c.id === id)!;
+        assert.notInclude(JSON.stringify(exported), src, 'no attachment bytes in the sync payload');
+        const file = PathUtils.join(PathUtils.profileDir, addon.data.config.addonRef, 'chat-images', id + '_' + exported.turns[0].id + '.json');
+        assert.isTrue(await IOUtils.exists(file));
+        await restored.initializeHistory();
+        restored.sessionsMap.set(session.id, session);
+        assert.isTrue(restored.activateConversation(session, id));
+        for (let i = 0; i < 60 && messages.querySelectorAll('.chat-image-thumbnail').length !== 3; i++) await Zotero.Promise.delay(20);
+        const thumbs = messages.querySelectorAll<HTMLButtonElement>('.chat-image-thumbnail');
+        assert.lengthOf(thumbs, 3);
+        assert.equal(thumbs[1].title, 'Fig. 2');
+        assert.equal(thumbs[1].querySelector('img')?.src, src);
+        assert.include(messages.textContent, 'With a question');
+        thumbs[1].click();
+        const preview = container.ownerDocument.querySelector<HTMLElement>('.zaibar-image-overlay')!;
+        assert.equal(preview.querySelector('.viewer-caption')?.textContent, 'Fig. 2');
+        preview.click();
+        assert.notInclude(JSON.stringify(session.conversationHistory), src);
+        restored.deleteConversation(session, id);
+        await restored.flushHistory();
+        assert.isFalse(await IOUtils.exists(file));
+      } finally {
+        addon.data.userProviderConfigV2 = previous;
+        await restored.flushHistory();
+        manager.historyStore.delete(id);
+        await manager.flushHistory();
+      }
+    });
+
     it('mounts one historical batch before a live reply without losing its view or content', async function () {
       session.persistedTurns = Array.from({ length: 40 }, (_, i) => turn(String(i)));
       const restoring = renderPersistedTranscript(session, messages);

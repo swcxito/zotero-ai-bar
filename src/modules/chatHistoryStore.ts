@@ -1,4 +1,5 @@
 import type { ModelMessage } from 'ai';
+import { HistoryImages } from './chatHistoryImages';
 import { createCheckpointMessage, isCheckpointMessage, type ContextCheckpoint } from './contextCompaction';
 import { sanitizeCodexBinding, type CodexBinding } from './codex/policy';
 import type { TokenCounts } from './chatManager';
@@ -583,6 +584,7 @@ export function makeConversationTitle(userText: string | undefined, assistantMar
 }
 
 export class ChatHistoryStore {
+  readonly images = new HistoryImages();
   private data: PersistedChatHistoryFile = emptyHistoryFile();
   private writeQueue: Promise<void> = Promise.resolve();
   private readOnly = false;
@@ -608,6 +610,7 @@ export class ChatHistoryStore {
     }
     if (primary) {
       this.data = primary;
+      await this.images.initialize(primary).catch((error) => ztoolkit.log('[chatHistory] failed to index attachments', error));
       if (rebindPortableHistoryFile(this.data)) this.scheduleWrite();
       return;
     }
@@ -618,6 +621,7 @@ export class ChatHistoryStore {
     }
     if (backup) {
       this.data = backup;
+      await this.images.initialize(backup).catch((error) => ztoolkit.log('[chatHistory] failed to index attachments', error));
       if (rebindPortableHistoryFile(this.data)) this.scheduleWrite();
     }
   }
@@ -729,11 +733,13 @@ export class ChatHistoryStore {
           this.dirty = false;
           // Detach the snapshot before asynchronous serialization and disk I/O.
           const snapshot = JSON.parse(JSON.stringify(this.data)) as PersistedChatHistoryFile;
+          const cleanImages = await this.images.flush(snapshot);
           await IOUtils.writeJSON(this.filePath, snapshot, {
             tmpPath: `${this.filePath}.tmp`,
             backupFile: `${this.filePath}.bak`,
             flush: true,
           });
+          await cleanImages?.();
         }
       } catch (error) {
         ztoolkit.log('[chatHistory] failed to persist history:', error);

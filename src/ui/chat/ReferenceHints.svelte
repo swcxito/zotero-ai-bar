@@ -8,10 +8,8 @@
     hints,
     t,
     changeReference,
-    onHeight,
   }: Pick<ComposerProps, 't' | 'changeReference'> & {
     hints: ReferenceHint[];
-    onHeight?: (height: number) => void;
   } = $props();
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   let editing = $state<string>();
@@ -55,23 +53,14 @@
     return { destroy: () => row.classList.remove('wrap-excerpt') };
   }
 
-  function measure(list: HTMLElement) {
-    const parent = list.closest<HTMLElement>('.input-area')!;
+  function followOpeningRows(list: HTMLElement) {
     const observer = new list.ownerDocument.defaultView!.ResizeObserver((entries) => {
       for (const entry of entries) {
-        if (entry.target === list) {
-          // Mirror the animated height before paint. A second transition would
-          // lag behind the rows and move the input while they collapse.
-          parent.style.setProperty('--hint-height', entry.contentRect.height + 'px');
-          onHeight?.(entry.contentRect.height);
-        } else {
-          const row = entry.target as HTMLElement;
-          const bottom = row.offsetTop + row.offsetHeight;
-          if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
-        }
+        const row = entry.target as HTMLElement;
+        const bottom = row.offsetTop + row.offsetHeight;
+        if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
       }
     });
-    observer.observe(list);
     // Follow the growing edge only when adding a row or opening its editor.
     // Deleting the last row must not start another scroll animation.
     function track(event: Event) {
@@ -94,7 +83,7 @@
 </script>
 
 <div class="selection-hint-slot" data-open={String(!!hints.length)}>
-  <div class="hint-list relative bg-skin-soft" use:measure>
+  <div class="hint-list relative bg-skin-soft" use:followOpeningRows>
     {#each hints as hint (hint.key)}
       {@const active = editing === hint.key}
       <div
@@ -162,7 +151,7 @@
 
 <style>
   .hint-list {
-    max-height: min(28vh, 168px);
+    max-height: min(22vh, 120px);
     overflow-x: hidden;
     overflow-y: auto;
     overflow-anchor: none;

@@ -117,6 +117,65 @@ describe('readerBarPopup', function () {
       assert.isTrue(host.querySelector('textarea')!.disabled);
     });
 
+    it('keeps the expanding input and both actions inside the reader pane', async function () {
+      Zotero.Prefs.set(`${config.prefsPrefix}.translate.enableAuto`, false, true);
+      const doc = host.ownerDocument;
+      const win = doc.defaultView!;
+      host.style.cssText = 'position:fixed;inset:40px 0 20px 60px;overflow:hidden;';
+      render();
+      const bar = host.querySelector<HTMLElement>('.ai-bar-container')!;
+      const popup = doc.createElementNS('http://www.w3.org/1999/xhtml', 'div') as HTMLElement;
+      popup.className = 'selection-popup';
+      popup.style.cssText = 'position:absolute;right:12px;top:10px;width:160px;height:32px;';
+      host.append(popup);
+      popup.append(bar);
+      const field = bar.querySelector('textarea')!;
+      const checkBounds = (phase: string) => {
+        const pane = host.getBoundingClientRect();
+        const rect = bar.getBoundingClientRect();
+        assert.isAbove(rect.width, 100);
+        assert.isAtLeast(rect.left, pane.left + 9, phase + ' left edge');
+        assert.isAtMost(rect.right, pane.right - 9, phase + ' right edge');
+        assert.isAtMost(rect.bottom, pane.bottom - 9, phase + ' bottom edge');
+        for (const button of bar.querySelectorAll('.ai-comment-btn, .ai-send-btn')) {
+          const action = button.getBoundingClientRect();
+          assert.isAtLeast(action.left, rect.left);
+          assert.isAtMost(action.right, rect.right);
+        }
+      };
+      const type = (text: string) => {
+        field.value = text;
+        field.dispatchEvent(new win.Event('input', { bubbles: true }));
+      };
+      await Zotero.Promise.delay(360);
+      checkBounds('initial');
+      const width = field.getBoundingClientRect().width;
+      // The isolated main window may be in the background.
+      const group = bar.querySelector('.input-group')!;
+      win.InspectorUtils.addPseudoClassLock(group, ':focus-within');
+      await Zotero.Promise.delay(140);
+      checkBounds('expanding');
+      await Zotero.Promise.delay(220);
+      assert.isAbove(field.getBoundingClientRect().width, width);
+      checkBounds('focused');
+      type('question');
+      await Zotero.Promise.delay(360);
+      checkBounds('typing');
+      popup.style.right = 'auto';
+      popup.style.left = '12px';
+      popup.style.top = 'auto';
+      popup.style.bottom = '90px';
+      type('line\n'.repeat(10));
+      await Zotero.Promise.delay(360);
+      checkBounds('multiline near the lower left corner');
+      host.style.right = 'auto';
+      host.style.width = '320px';
+      type('');
+      win.InspectorUtils.removePseudoClassLock(group, ':focus-within');
+      await Zotero.Promise.delay(360);
+      checkBounds('narrow pane after clearing');
+    });
+
     it('glows on send hover and transfers emphasis when the pointer moves to comment', async function () {
       Zotero.Prefs.set(`${config.prefsPrefix}.translate.enableAuto`, false, true);
       Zotero.Prefs.set(`${config.prefsPrefix}.reader.enterAction`, 'send', true);

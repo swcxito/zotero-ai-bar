@@ -36,15 +36,21 @@
   let entrance: Animation | undefined;
   const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  function reserveHintSpace(height: number) {
-    // One compact row fits in the transcript's existing bottom padding.
-    const margin = Math.max(0, height - 24) + 'px';
-    if (deck.style.marginBottom === margin) return;
-    const messages = pageInstances.get(active)?.elements().messageContainer;
-    const pinned = messages && messages.scrollHeight - messages.clientHeight - messages.scrollTop <= 1;
-    deck.style.marginBottom = margin;
-    if (messages && pinned) messages.scrollTop = messages.scrollHeight;
-  }
+  // The composer overlays the full page. Only the scrollable conversation
+  // and its navigator need to stop at the composer's top edge.
+  $effect(() => {
+    if (!inputHost) return;
+    const observer = new inputHost.ownerDocument.defaultView!.ResizeObserver(([entry]) => {
+      const height = entry.borderBoxSize[0].blockSize + 'px';
+      if (deck.style.getPropertyValue('--chat-composer-height') === height) return;
+      const messages = pageInstances.get(active)?.elements().messageContainer;
+      const pinned = messages && messages.scrollHeight - messages.clientHeight - messages.scrollTop <= 1;
+      deck.style.setProperty('--chat-composer-height', height);
+      if (messages && pinned) messages.scrollTop = messages.scrollHeight;
+    });
+    observer.observe(inputHost, { box: 'border-box' });
+    return () => observer.disconnect();
+  });
 
   export function hosts() {
     return { header, deck, historyHost, inputHost: inputHost! };
@@ -184,85 +190,92 @@
     <Header data={headerData} />
   {/if}
 </div>
-<div
-  bind:this={deck}
-  id={sidebar ? 'zaibar-sidepane-deck' : undefined}
-  class={['zaibar-workspace-deck', !sidebar && 'zaibar-window-deck']}
-  style:display={mode === 'history' ? 'none' : 'flex'}
-  style:pointer-events={switching ? 'none' : undefined}
->
-  {#each pages as id (id)}
-    <div
-      data-session-id={id}
-      data-active={String(id === active)}
-      class={['zaibar-workspace-page', !sidebar && 'zaibar-window-session-page gap-2']}
-      style:display={id === active ? 'flex' : 'none'}
-    >
-      {#if createPage}
-        {@const pageProps = pageConfigs.get(id)!}
-        {#if sidebar}
-          <ShadowHost enabled={true} id="ai-bar-chat-root" class="zaibar-sidebar-chat-root" {stylesheets} {styleUrl} {skin}>
+<div class="zaibar-workspace-stage">
+  <div
+    bind:this={deck}
+    id={sidebar ? 'zaibar-sidepane-deck' : undefined}
+    class={['zaibar-workspace-deck', !sidebar && 'zaibar-window-deck']}
+    style:display={mode === 'history' ? 'none' : 'flex'}
+    style:pointer-events={switching ? 'none' : undefined}
+  >
+    {#each pages as id (id)}
+      <div
+        data-session-id={id}
+        data-active={String(id === active)}
+        class={['zaibar-workspace-page', !sidebar && 'zaibar-window-session-page gap-2']}
+        style:display={id === active ? 'flex' : 'none'}
+      >
+        {#if createPage}
+          {@const pageProps = pageConfigs.get(id)!}
+          {#if sidebar}
+            <ShadowHost enabled={true} id="ai-bar-chat-root" class="zaibar-sidebar-chat-root" {stylesheets} {styleUrl} {skin}>
+              <ChatSessionPage
+                bind:this={() => pageInstances.get(id), (instance) => (instance ? pageInstances.set(id, instance) : pageInstances.delete(id))}
+                {...pageProps}
+              />
+            </ShadowHost>
+          {:else}
             <ChatSessionPage
               bind:this={() => pageInstances.get(id), (instance) => (instance ? pageInstances.set(id, instance) : pageInstances.delete(id))}
               {...pageProps}
             />
-          </ShadowHost>
-        {:else}
-          <ChatSessionPage
-            bind:this={() => pageInstances.get(id), (instance) => (instance ? pageInstances.set(id, instance) : pageInstances.delete(id))}
-            {...pageProps}
-          />
+          {/if}
+        {:else if sidebar}
+          <div id="ai-bar-chat-root" class="zaibar-sidebar-chat-root"></div>
         {/if}
-      {:else if sidebar}
-        <div id="ai-bar-chat-root" class="zaibar-sidebar-chat-root"></div>
-      {/if}
-    </div>
-  {/each}
-</div>
-<div
-  bind:this={historyHost}
-  id={sidebar ? 'zaibar-sidepane-history' : undefined}
-  class={['zaibar-workspace-history', !sidebar && 'zaibar-window-history']}
-  data-visible={String(mode === 'history')}
-  style:display={mode === 'history' ? 'flex' : 'none'}
-  style:pointer-events={switching ? 'none' : undefined}
->
-  {#if historyEntry}
-    {#key historyEntry.key}
-      <HistoryPanel {...historyEntry.props} />
-    {/key}
+      </div>
+    {/each}
+  </div>
+  <div
+    bind:this={historyHost}
+    id={sidebar ? 'zaibar-sidepane-history' : undefined}
+    class={['zaibar-workspace-history', !sidebar && 'zaibar-window-history']}
+    data-visible={String(mode === 'history')}
+    style:display={mode === 'history' ? 'flex' : 'none'}
+    style:pointer-events={switching ? 'none' : undefined}
+  >
+    {#if historyEntry}
+      {#key historyEntry.key}
+        <HistoryPanel {...historyEntry.props} />
+      {/key}
+    {/if}
+  </div>
+  {#if composerProps}
+    <ShadowHost
+      enabled={sidebar}
+      bind:element={inputHost}
+      id={sidebar ? 'zaibar-sidepane-shared-input' : undefined}
+      class={['zaibar-workspace-input', !sidebar && 'zaibar-window-shared-input']}
+      display={mode === 'chat' ? 'block' : 'none'}
+      pointerEvents={switching ? 'none' : undefined}
+      {styleUrl}
+      stylesheets={composerStylesheets ?? stylesheets}
+      {skin}
+    >
+      <Composer bind:this={composerInstance} {...composerProps} />
+    </ShadowHost>
+  {:else}
+    <div
+      bind:this={inputHost}
+      id={sidebar ? 'zaibar-sidepane-shared-input' : undefined}
+      class={['zaibar-workspace-input', !sidebar && 'zaibar-window-shared-input']}
+      style:display={mode === 'chat' ? 'block' : 'none'}
+      style:pointer-events={switching ? 'none' : undefined}
+    ></div>
   {/if}
 </div>
-{#if composerProps}
-  <ShadowHost
-    enabled={sidebar}
-    bind:element={inputHost}
-    id={sidebar ? 'zaibar-sidepane-shared-input' : undefined}
-    class={['zaibar-workspace-input', !sidebar && 'zaibar-window-shared-input']}
-    display={mode === 'chat' ? 'block' : 'none'}
-    pointerEvents={switching ? 'none' : undefined}
-    {styleUrl}
-    stylesheets={composerStylesheets ?? stylesheets}
-    {skin}
-  >
-    <Composer
-      bind:this={composerInstance}
-      {...composerProps}
-      onHintHeight={reserveHintSpace}
-      onGrowth={(height) => deck.style.setProperty('--chat-input-growth', height + 'px')}
-    />
-  </ShadowHost>
-{:else}
-  <div
-    bind:this={inputHost}
-    id={sidebar ? 'zaibar-sidepane-shared-input' : undefined}
-    class={['zaibar-workspace-input', !sidebar && 'zaibar-window-shared-input']}
-    style:display={mode === 'chat' ? 'block' : 'none'}
-    style:pointer-events={switching ? 'none' : undefined}
-  ></div>
-{/if}
 
 <style>
+  .zaibar-workspace-stage {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    flex: 1 1 0%;
+    min-height: 0;
+    min-width: 0;
+  }
+  .zaibar-workspace-stage > :global(*) {
+    grid-area: 1 / 1;
+  }
   .zaibar-workspace-deck,
   .zaibar-workspace-page,
   .zaibar-workspace-history,
@@ -273,7 +286,7 @@
     box-sizing: border-box;
   }
   .zaibar-workspace-deck {
-    flex: 1 1 0%;
+    isolation: isolate;
     min-height: 0;
     flex-direction: column;
   }
@@ -295,12 +308,12 @@
     contain: inline-size;
   }
   .zaibar-workspace-history {
-    flex: 1 1 auto;
     min-height: 0;
     overflow: hidden;
   }
   :global(.zaibar-workspace-input) {
-    flex: 0 0 auto;
+    align-self: end;
+    z-index: 1;
     overflow: visible;
   }
   .zaibar-sidepane-header {
