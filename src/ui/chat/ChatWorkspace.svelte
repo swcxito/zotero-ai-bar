@@ -9,6 +9,7 @@
 
   const {
     sidebar,
+    styleUrl,
     stylesheets = [],
     composerStylesheets,
     skin,
@@ -200,7 +201,7 @@
       {#if createPage}
         {@const pageProps = pageConfigs.get(id)!}
         {#if sidebar}
-          <ShadowHost enabled={true} id="ai-bar-chat-root" class="zaibar-sidebar-chat-root" {stylesheets} {skin}>
+          <ShadowHost enabled={true} id="ai-bar-chat-root" class="zaibar-sidebar-chat-root" {stylesheets} {styleUrl} {skin}>
             <ChatSessionPage
               bind:this={() => pageInstances.get(id), (instance) => (instance ? pageInstances.set(id, instance) : pageInstances.delete(id))}
               {...pageProps}
@@ -240,6 +241,7 @@
     class={['zaibar-workspace-input', !sidebar && 'zaibar-window-shared-input']}
     display={mode === 'chat' ? 'block' : 'none'}
     pointerEvents={switching ? 'none' : undefined}
+    {styleUrl}
     stylesheets={composerStylesheets ?? stylesheets}
     {skin}
   >

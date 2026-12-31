@@ -16,6 +16,7 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
+import { uiContentUrl } from '../utils/contentUrl';
 import { ensureAttachmentFile } from './citationAction';
 import { asChatImage, type ChatImage } from '../utils/chatImages';
 import { getChatUI } from '../runtime/chatRuntime';
@@ -534,7 +535,7 @@ export function openCapturePreview(images: (string | ChatImage)[], startIndex: n
     },
   };
   const dialogWindow = Zotero.getMainWindow().openDialog(
-    `chrome://${config.addonRef}/content/captureWindow.html`,
+    `${uiContentUrl}captureWindow.html`,
     `${config.addonRef}-capture-preview`,
     ['chrome', 'centerscreen', 'resizable', 'width=800', 'height=600', 'dialog=no'].join(','),
     windowArgs

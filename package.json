@@ -22,7 +22,7 @@
   "homepage": "https://github.com/swcxito/zotero-ai-bar#readme",
   "license": "AGPL-3.0-or-later",
   "scripts": {
-    "start": "zotero-plugin serve",
+    "start": "node scripts/serve.mjs",
     "build": "zotero-plugin build",
     "typecheck": "tsc --noEmit && svelte-check --tsconfig ./src/ui/tsconfig.json",
     "lint:check": "prettier --check . && eslint .",
@@ -84,6 +84,7 @@
     "@zotero-plugin/eslint-config": "^0.6.9",
     "autoprefixer": "^10.5.0",
     "chai": "^6.2.2",
+    "chokidar": "^4.0.3",
     "cssnano": "^8.0.1",
     "esbuild": "0.25.12",
     "esbuild-style-plugin": "^1.6.3",

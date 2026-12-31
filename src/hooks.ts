@@ -1,3 +1,4 @@
+import { startStyleReload, stopStyleReload } from './runtime/styleReload';
 import { initLocale } from './utils/locale';
 import { disposePrefsScripts, registerPrefsScripts } from './ui/hosts/preferenceScript';
 import { createZToolkit } from './utils/ztoolkit';
@@ -24,7 +25,7 @@ import { codexRuntime } from './modules/codex/runtime';
 import { stopClaudeCode } from './modules/claudeCode/runtime';
 import { stopClaudeLiveProcesses } from './modules/claudeCode/backend';
 import { stopAgy } from './modules/agy/runtime';
-import { startChatSkinSync, stopChatSkinSync } from './utils/chatSkin';
+import { removeAllHostStyleSheets, startChatSkinSync, stopChatSkinSync } from './utils/chatSkin';
 import { startWebDavAutoSync, stopWebDavAutoSync } from './modules/webdavSync';
 
 function zaibarDump(msg: string) {
@@ -61,7 +62,7 @@ async function onStartup() {
     updateSelectedZoteroTab(addon.chatManager.currentTabID, isReaderZoteroTab(addon.chatManager.currentTabID));
 
     registerReaderInitializer();
-    registerPrefs();
+    await registerPrefs();
     await Promise.all(Zotero.getMainWindows().map((win) => onMainWindowLoad(win)));
 
     // The standalone window renders ModelInfo immediately. Open it only
@@ -71,6 +72,7 @@ async function onStartup() {
     }
 
     startWebDavAutoSync();
+    if (__env__ === 'development') startStyleReload();
 
     // Mark initialized as true to confirm plugin loading status
     // outside the plugin (e.g. scaffold testing process)
@@ -184,33 +186,46 @@ async function onMainWindowUnload(win: Window): Promise<void> {
 }
 
 async function onShutdown(): Promise<void> {
-  disposePrefsScripts();
-  closeChatDialogsForShutdown();
-  closePromptEditorForShutdown();
-  await closeModelDialogsForShutdown(true);
-  stopWebDavAutoSync();
-  stopChatSkinSync();
-  await codexRuntime.stop(true);
-  stopClaudeLiveProcesses();
-  await stopClaudeCode();
-  await stopAgy();
-  await addon.chatManager.flushHistory();
-  ztoolkit.unregisterAll();
-  if (addon.data._tabObserverID) {
-    Zotero.Notifier.unregisterObserver(addon.data._tabObserverID);
+  addon.data.initialized = false;
+  if (__env__ === 'development') stopStyleReload();
+  // A failed save or a closed window must not prevent the remaining teardown
+  // steps or leave a stale singleton for the next bootstrap.
+  const steps = [
+    disposePrefsScripts,
+    closeChatDialogsForShutdown,
+    closePromptEditorForShutdown,
+    () => closeModelDialogsForShutdown(true),
+    stopWebDavAutoSync,
+    stopChatSkinSync,
+    () => codexRuntime.stop(true),
+    stopClaudeLiveProcesses,
+    stopClaudeCode,
+    stopAgy,
+    () => addon.chatManager.flushHistory(),
+    () => ztoolkit.unregisterAll(),
+    () => {
+      if (addon.data._tabObserverID) Zotero.Notifier.unregisterObserver(addon.data._tabObserverID);
+    },
+    cancelCaptureMode,
+    unregisterReaderInitializer,
+    unregisterMainWindowSidePane,
+    removeAllHostStyleSheets,
+    () => addon.data.dialog?.window?.close(),
+    () => {
+      if (isWindowAlive(addon.chatManager.chatWindow)) return closeChatWindowForHostSwitch();
+    },
+  ];
+  for (const dispose of steps) {
+    try {
+      await dispose();
+    } catch (error) {
+      Zotero.logError(error as Error);
+    }
   }
-  cancelCaptureMode();
-  unregisterReaderInitializer();
-  unregisterMainWindowSidePane();
-  for (const win of Zotero.getMainWindows()) unregisterAIBarStyleSheets(win);
-  addon.data.dialog?.window?.close();
-  if (isWindowAlive(addon.chatManager.chatWindow)) {
-    await closeChatWindowForHostSwitch();
-  }
-  // Remove addon object
   addon.data.alive = false;
-  // @ts-expect-error - Plugin instance is not typed
-  delete Zotero[addon.data.config.addonInstance];
+  const host = Zotero as unknown as Record<string, unknown>;
+  const key = addon.data.config.addonInstance;
+  if (host[key] === addon) delete host[key];
 }
 
 /**

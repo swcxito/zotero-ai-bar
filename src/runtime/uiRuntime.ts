@@ -1,8 +1,9 @@
+import { trackStyleDocument } from './styleReload';
 import type { BrowserUI } from '../ui/contract';
-import { config } from '../../package.json';
+import { uiContentUrl } from '../utils/contentUrl';
 import { unwaiveXrays } from '../utils/domLife';
 
-export const uiContentUrl = `chrome://${config.addonRef}/content/`;
+export { uiContentUrl };
 
 // Load the single browser UI bundle lazily per owning document, keeping the
 // runtime private to this plugin instance and isolated from reader pages.
@@ -50,9 +51,13 @@ export function getBrowserUI(doc: Document): BrowserUI {
     }
   }
   try {
-    Services.scriptloader.loadSubScript(uiContentUrl + 'scripts/ui.js', scope);
+    Services.scriptloader.loadSubScriptWithOptions(uiContentUrl + 'scripts/ui.js', {
+      target: scope,
+      ignoreCache: typeof __env__ === 'undefined' || __env__ !== 'production',
+    });
     const runtime = scope.__zaibarUI;
     if (!runtime) throw new Error('Missing UI entry point');
+    if (typeof __env__ !== 'undefined' && __env__ === 'development') trackStyleDocument(safeDoc);
     runtimes.set(safeDoc, runtime);
     return runtime;
   } finally {

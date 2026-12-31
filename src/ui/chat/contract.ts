@@ -74,6 +74,7 @@ export interface WorkspaceHistoryEntry {
 }
 export interface WorkspaceProps {
   sidebar: boolean;
+  styleUrl?: (href: string) => string;
   stylesheets?: readonly string[];
   composerStylesheets?: readonly string[];
   skin?: (node: HTMLElement) => void;

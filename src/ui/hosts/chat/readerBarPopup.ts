@@ -221,7 +221,10 @@ export function registerReaderInitializer() {
             view?.removeEventListener('pagehide', onDocumentUnload);
           }
           unregisterModelInfoAnchors(popupContainer);
-          if (isUsableNode(popupContainer)) releaseChatView(popupContainer);
+          if (isUsableNode(popupContainer)) {
+            releaseChatView(popupContainer);
+            popupContainer.remove();
+          }
         }
         const onPopupGone = () => {
           try {

@@ -21,7 +21,7 @@ import { codexRuntime } from '../modules/codex/runtime';
 // 基于 common_providers.json 生成的 TypeScript 类型定义
 // 包含 25 个 providers 和 763 个 models
 
-import { config } from '../../package.json';
+import { uiContentUrl } from './contentUrl';
 import type { UserProviderConfig } from '../types';
 import { getPref, setPref } from './prefs';
 import { getString } from './locale';
@@ -281,9 +281,9 @@ export async function promptModelImageUnsupported(doc: Document = Zotero.getMain
 export function getV2LogoUrl(providerId: string): string {
   const stem = PROVIDER_ID_ICON_STEM[providerId];
   if (stem) {
-    return `chrome://${config.addonRef}/content/icons/${stem}.svg`;
+    return `${uiContentUrl}icons/${stem}.svg`;
   }
-  return `chrome://${config.addonRef}/content/icons/favicon.svg`;
+  return `${uiContentUrl}icons/favicon.svg`;
 }
 
 /** 将 providerId 和 model 对象转换为 ModelSelect。 */
@@ -495,7 +495,7 @@ export function initProvidersFromJSON(json: string | object): CommonProviders {
 }
 
 /** 默认 providers json 文件地址 */
-export const DEFAULT_PROVIDERS_JSON_URL = `chrome://${config.addonRef}/content/common_providers.min.json`;
+export const DEFAULT_PROVIDERS_JSON_URL = `${uiContentUrl}common_providers.min.json`;
 
 let commonProvidersPromise: Promise<CommonProviders> | null = null;
 

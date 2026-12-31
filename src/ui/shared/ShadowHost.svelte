@@ -5,6 +5,7 @@
 
   let {
     enabled,
+    styleUrl,
     stylesheets = [],
     skin,
     id,
@@ -16,6 +17,7 @@
     children,
   }: {
     enabled: boolean;
+    styleUrl?: (href: string) => string;
     stylesheets?: readonly string[];
     skin?: (node: HTMLElement) => void;
     id?: string;
@@ -35,7 +37,7 @@
     for (const href of stylesheets) {
       const link = doc.createElement('link');
       link.rel = 'stylesheet';
-      link.href = href;
+      link.href = styleUrl?.(href) ?? href;
       root.append(link);
     }
     const app = mount(SnippetHost, { target: root, props: { children } });

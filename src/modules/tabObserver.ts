@@ -19,6 +19,7 @@
 import { removeSidePaneTab, selectSidePaneTab } from '../ui/hosts/chat/mainWindowSidePane';
 
 export function registerTabObserver() {
+  if (addon.data._tabObserverID) return;
   const observerID = Zotero.Notifier.registerObserver(
     {
       notify: async (event, type, ids, extraData) => {

@@ -65,11 +65,17 @@ This will generate a `.xpi` file in the `.scaffold/build` directory, which you c
 
 ### Development Mode
 
-To start the development server with hot-reload support (if applicable):
+Set the Zotero binary, development profile and data directory in `.env` using `.env.example`, then run
 
 ```bash
 pnpm start
 ```
+
+The server batches edits to `src/`, `addon/`, package metadata, Tailwind and build configuration. A compilation error leaves the running build in place. Save the fix to retry.
+
+When only compiled CSS changes, `Styles refreshed` lists the replaced sheets. The active conversation, draft, text selection and scroll position stay in place. This also works for Svelte `<style>` edits that leave the generated JavaScript unchanged.
+
+Changes to scripts, markup, other assets or Svelte's generated scope classes trigger a full plugin reload. This resets windows and in-memory state, so let active replies finish before those edits. Restart `pnpm start` after changing `.env`, the plugin ID or the server script itself.
 
 ## Style Guide
 

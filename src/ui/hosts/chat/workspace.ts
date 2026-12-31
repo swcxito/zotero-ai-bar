@@ -1,3 +1,4 @@
+import { styleUrl } from '../../../runtime/styleReload';
 import { chatContentUrl, getChatUI, ownChatView, releaseChatView } from '../../../runtime/chatRuntime';
 import { applyChatFontSize } from '../../../utils/chatFontSize';
 import { SHARED_CHAT_DRAFT_ID } from '../../../utils/chatDraft';
@@ -63,6 +64,7 @@ export function mountChatWorkspace(root: HTMLElement, host: ChatWorkspaceHost, l
 
   const workspace = ui.workspace(root, {
     sidebar,
+    styleUrl: typeof __env__ !== 'undefined' && __env__ === 'development' ? styleUrl : undefined,
     stylesheets: SIDEBAR_STYLESHEETS,
     composerStylesheets: SIDEBAR_COMPOSER_STYLESHEETS,
     skin: registerChatSkinRoot,

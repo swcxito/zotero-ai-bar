@@ -49,7 +49,7 @@ import { releaseChatView } from '../../../runtime/chatRuntime';
  * `ZoteroPane.unserializePersist` runs before plugins inject their UI.
  */
 
-import { config } from '../../../../package.json';
+import { uiContentUrl } from '../../../utils/contentUrl';
 import { getString } from '../../../utils/locale';
 import { getPref, setPref } from '../../../utils/prefs';
 import { registerChatSkinRoot } from '../../../utils/chatSkin';
@@ -129,7 +129,7 @@ export function registerChatToolbarButton(win: _ZoteroTypes.MainWindow): void {
   -moz-context-properties: fill, stroke;
   fill: currentColor;
   stroke: currentColor;
-  background-image: url("chrome://${config.addonRef}/content/icons/favicon.svg");
+  background-image: url("${uiContentUrl}icons/favicon.svg");
   background-repeat: no-repeat;
   background-position: center;
   background-size: contain;
@@ -366,10 +366,13 @@ export function unregisterMainWindowSidePane(win?: Window, options: { removeTool
   } catch (e) {
     // Window may already be gone — nothing to persist.
   }
-  els.workspace.dispose();
-  els.splitter.remove();
-  els.pane.remove();
-  addon.data.sidePaneElements = undefined;
+  try {
+    els.workspace.dispose();
+  } finally {
+    els.splitter.remove();
+    els.pane.remove();
+    addon.data.sidePaneElements = undefined;
+  }
   sidePaneCollapsed = false;
   sidePaneUserWidth = DEFAULT_WIDTH;
   sidePaneRenderedWidth = DEFAULT_WIDTH;

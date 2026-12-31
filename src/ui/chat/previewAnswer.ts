@@ -1,3 +1,5 @@
+import { uiContentUrl } from '../../utils/contentUrl';
+
 export const PREVIEW_ANSWER = `# 长距离依赖与注意力
 
 Transformer 使用**自注意力**让序列中任意两个位置直接交换信息；它仍然需要位置编码，才能区分词的顺序。[cite:p2]
@@ -46,7 +48,7 @@ $$
 \\operatorname{Attention}(Q,K,V)=\\operatorname{softmax}\\left(\\frac{QK^T}{\\sqrt{d_k}}\\right)V
 $$
 
-![插件图标](chrome://zaibar/content/icons/favicon.svg)
+![插件图标](${uiContentUrl}icons/favicon.svg)
 
 ---
 

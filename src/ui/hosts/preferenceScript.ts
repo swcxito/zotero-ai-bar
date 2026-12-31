@@ -30,7 +30,7 @@ import type {
 } from '../preferences/contract';
 import type { View } from '../shared/contract';
 import { CHAT_FONT_SIZE_LEVELS, getChatFontSizeValue, normalizeChatFontSizeIndex, refreshChatFontSize } from '../../utils/chatFontSize';
-import { CHAT_SKINS, type ChatSkin, normalizeChatSkin } from '../../utils/chatSkin';
+import { ensureSkinStyles, CHAT_SKINS, type ChatSkin, normalizeChatSkin } from '../../utils/chatSkin';
 import { getString } from '../../utils/locale';
 import { defaultReplyStyleId } from '../../utils/replyStyle';
 import { isReplyStylePrompt, normalizeUserPromptType, USER_PROMPT_TYPE_LABEL_KEYS } from '../../utils/userPrompts';
@@ -150,6 +150,7 @@ export async function registerPrefsScripts(_window: Window) {
   addon.data.prefs = { window: _window };
 
   const doc = _window.document;
+  ensureSkinStyles(doc);
   let disposed = false;
   const cleanups: Array<() => void> = [];
   const on = (target: EventTarget | null | undefined, type: string, listener: EventListener) => {

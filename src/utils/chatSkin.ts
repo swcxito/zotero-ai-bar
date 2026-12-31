@@ -1,5 +1,7 @@
+import { styleUrl, trackStyleDocument } from '../runtime/styleReload';
+import { uiContentUrl } from './contentUrl';
 import { config } from '../../package.json';
-import { unwaiveXrays } from './domLife';
+import { isUsableNode, unwaiveXrays } from './domLife';
 import { getPref } from './prefs';
 
 export const CHAT_SKINS = ['rose', 'aurora', 'neumorphism', 'moss', 'paper', 'ink', 'amber', 'tactical', 'bw', 'contrast'] as const;
@@ -23,8 +25,20 @@ export function getChatSkin(): ChatSkin {
 
 const MANAGED_LINK_ATTR = 'data-zaibar-managed';
 
-function contentHref(path: string): string {
-  return `chrome://${config.addonRef}/content/${path}`;
+// Reader frames and overlay documents may outlive the plugin, and are not
+// included in Zotero.getMainWindows(). Never retain a closed document.
+const managedDocuments = new Set<WeakRef<Document>>();
+const knownDocuments = new WeakSet<Document>();
+
+export function removeAllHostStyleSheets(): void {
+  for (const ref of managedDocuments) {
+    const doc = ref.deref();
+    if (doc && isUsableNode(doc)) {
+      removeHostStyleSheets(doc);
+      knownDocuments.delete(doc);
+    }
+  }
+  managedDocuments.clear();
 }
 
 /**
@@ -34,16 +48,18 @@ function contentHref(path: string): string {
  */
 export function ensureHostStyleSheets(rawDoc: Document, paths: readonly string[]): void {
   const doc = unwaiveXrays(rawDoc);
+  const development = typeof __env__ !== 'undefined' && __env__ === 'development';
+  if (development) trackStyleDocument(doc);
   const parent = doc.head ?? doc.documentElement;
   if (!parent) return;
 
   const existingByHref = new Map<string, HTMLLinkElement>();
   for (const link of Array.from(doc.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'))) {
-    const href = link.getAttribute('href');
+    const href = link.getAttribute('href')?.split('?zaibar-css=')[0];
     if (href && !existingByHref.has(href)) existingByHref.set(href, link);
   }
 
-  const hrefs = paths.map(contentHref);
+  const hrefs = paths.map((path) => uiContentUrl + path);
   for (let i = 0; i < hrefs.length; i++) {
     const href = hrefs[i];
     if (existingByHref.has(href)) continue;
@@ -51,8 +67,12 @@ export function ensureHostStyleSheets(rawDoc: Document, paths: readonly string[]
     const link = doc.createElementNS('http://www.w3.org/1999/xhtml', 'link') as HTMLLinkElement;
     link.rel = 'stylesheet';
     link.type = 'text/css';
-    link.href = href;
+    link.href = development ? styleUrl(href) : href;
     link.setAttribute(MANAGED_LINK_ATTR, 'true');
+    if (!knownDocuments.has(doc)) {
+      knownDocuments.add(doc);
+      managedDocuments.add(new WeakRef(doc));
+    }
 
     // Preserve relative cascade order: if a later sheet (e.g. `styles/skins.css`)
     // is already present in the document, insert earlier sheets right before it.
@@ -135,7 +155,7 @@ export function stopChatSkinSync(): void {
   observer = undefined;
   for (const ref of roots) {
     const root = ref.deref();
-    if (!root) continue;
+    if (!root || !isUsableNode(root)) continue;
     const timer = transitionTimers.get(root);
     if (timer) clearTimeout(timer);
     transitionTimers.delete(root);

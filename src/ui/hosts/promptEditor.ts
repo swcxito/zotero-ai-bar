@@ -1,3 +1,4 @@
+import { uiContentUrl } from '../../utils/contentUrl';
 import { config } from '../../../package.json';
 import { windowServices } from '../../runtime/windowServices';
 import { getBrowserUI } from '../../runtime/uiRuntime';
@@ -17,7 +18,7 @@ export async function openPromptEditor(onClosed: () => void = () => {}) {
     onWindowClosed: onClosed,
   };
   const win = Zotero.getMainWindow().openDialog(
-    `chrome://${config.addonRef}/content/promptEditor.html`,
+    `${uiContentUrl}promptEditor.html`,
     `${config.addonRef}-prompt-editor`,
     'chrome,centerscreen,resizable,status,dialog=no,width=800,height=640',
     windowArgs

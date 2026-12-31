@@ -1,3 +1,4 @@
+import { uiContentUrl } from './contentUrl';
 import { config } from '../../package.json';
 import { ensureChatWindowUI, onChatWindowLoad } from '../ui/hosts/chat/chatWindowHost';
 import { ChatWindowCloseCoordinator } from './chatWindowClose';
@@ -49,7 +50,7 @@ function ensureChatWindow() {
   };
 
   const dialogWindow = Zotero.getMainWindow().openDialog(
-    `chrome://${config.addonRef}/content/chatWindow.html`,
+    `${uiContentUrl}chatWindow.html`,
     `${config.addonRef}-chat-window`,
     ['chrome', 'centerscreen', 'resizable', 'status', 'dialog=no', 'width=500', 'height=720', alwaysOnTop ? 'alwaysontop=yes' : '']
       .filter(Boolean)

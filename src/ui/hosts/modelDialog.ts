@@ -16,6 +16,7 @@
  * Repository: https://github.com/swcxito/zotero-ai-bar
  */
 
+import { uiContentUrl } from '../../utils/contentUrl';
 import { config } from '../../../package.json';
 import { registerChatSkinRoot } from '../../utils/chatSkin';
 import { getString } from '../../utils/locale';
@@ -93,7 +94,7 @@ export async function openDialog(onDialogClosed: () => void = () => {}) {
   };
 
   const dialogWindow = Zotero.getMainWindow().openDialog(
-    `chrome://${config.addonRef}/content/modelDialog.html`,
+    `${uiContentUrl}modelDialog.html`,
     `${config.addonRef}-model-dialog`,
     'chrome,centerscreen,resizable,status,dialog=no,width=800,height=600',
     windowArgs

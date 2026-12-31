@@ -1,3 +1,4 @@
+import { uiContentUrl } from './contentUrl';
 import { config } from '../../package.json';
 import { getString } from './locale';
 
@@ -37,10 +38,10 @@ export function clearPref(key: string) {
  * Register preference pane.
  */
 export function registerPrefs() {
-  Zotero.PreferencePanes.register({
+  return Zotero.PreferencePanes.register({
     pluginID: addon.data.config.addonID,
-    src: rootURI + 'content/preferences.xhtml',
+    src: uiContentUrl + 'preferences.xhtml',
     label: getString('prefs-title'),
-    image: `chrome://${addon.data.config.addonRef}/content/icons/favicon.svg`,
+    image: `${uiContentUrl}icons/favicon.svg`,
   });
 }

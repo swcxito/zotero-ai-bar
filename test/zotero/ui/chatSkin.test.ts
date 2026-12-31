@@ -1,6 +1,8 @@
 import { assert } from 'chai';
 import {
   CHAT_SKINS,
+  ensureHostStyleSheets,
+  removeAllHostStyleSheets,
   normalizeChatSkin,
   registerChatSkinRoot,
   refreshChatSkin,
@@ -188,10 +190,31 @@ describe('chat skins', function () {
     }
   });
 
+  it('removes only its own styles from surviving reader documents on reload', function () {
+    const doc = Zotero.getMainWindow().document;
+    const readers = [doc.implementation.createHTMLDocument(), doc.implementation.createHTMLDocument()];
+    const paths = ['scripts/ui.css', 'styles/skins.css'];
+    for (const reader of readers) {
+      const existing = reader.createElement('link');
+      existing.rel = 'stylesheet';
+      existing.href = 'chrome://zaibar/content/styles/skins.css';
+      reader.head.append(existing);
+      ensureHostStyleSheets(reader, paths);
+      ensureHostStyleSheets(reader, paths);
+      assert.lengthOf(reader.querySelectorAll('link'), 2);
+      assert.isTrue(reader.querySelector('link')!.getAttribute('href')!.endsWith('/scripts/ui.css'));
+    }
+    removeAllHostStyleSheets();
+    for (const reader of readers) {
+      assert.lengthOf(reader.querySelectorAll('link'), 1);
+      assert.isFalse(reader.querySelector('link')!.hasAttribute('data-zaibar-managed'));
+    }
+  });
+
   it('styles the outer side pane in the Zotero main document', async function () {
     const original = getPref('chat.skin');
     const doc = Zotero.getMainWindow().document;
-    assert.isNotNull(doc.querySelector('link[href="chrome://zaibar/content/styles/skins.css"]'));
+    assert.isNotNull(doc.querySelector('link[data-zaibar-managed][href$="/content/styles/skins.css"]'));
     const pane = doc.createXULElement('vbox');
     pane.id = 'zaibar-sidepane';
     const button = htmlElement(doc, 'button', 'zaibar-sidepane-btn');

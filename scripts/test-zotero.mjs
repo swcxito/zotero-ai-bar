@@ -3,10 +3,11 @@
 // Default and CI runs execute only offline tests (no external network, no local Codex app required).
 import console from 'node:console';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { dirname, join, relative, resolve } from 'node:path';
 import process from 'node:process';
+import { buildFresh, buildInputs, publishBuild, waitForStartup, watchChanges } from './hot-reload.mjs';
 
 const OFFLINE_SUITES = {
   smoke: 'test/zotero/smoke',
@@ -219,12 +220,12 @@ async function main() {
 
   const chosenSuites = options.suites.length > 0 ? options.suites : Object.keys(OFFLINE_SUITES);
   const candidateDirs = chosenSuites.map((name) => ALL_SUITES[name]);
-  const candidateFiles = candidateDirs.flatMap((dir) => walkTestFiles(resolve(dir)));
-
   const hasFileFilter = options.files.length > 0;
-  const selectedFiles = hasFileFilter
-    ? candidateFiles.filter((file) => options.files.some((pattern) => file.toLowerCase().includes(pattern.toLowerCase())))
-    : candidateFiles;
+  function selectFiles() {
+    const files = candidateDirs.flatMap((dir) => walkTestFiles(resolve(dir)));
+    return hasFileFilter ? files.filter((file) => options.files.some((pattern) => file.toLowerCase().includes(pattern.toLowerCase()))) : files;
+  }
+  const selectedFiles = selectFiles();
 
   if (selectedFiles.length === 0) {
     console.error('No Zotero test files matched the given filters.');
@@ -246,25 +247,13 @@ async function main() {
   process.env.NODE_ENV = 'test';
 
   const { Config, Test } = await import('zotero-plugin-scaffold');
-  const patchOptions = { selectedFiles, filterScripts: hasFileFilter, grep: options.grep };
-  let runner;
-
   const context = await Config.loadConfig({
     test: {
       watch: options.watch,
       abortOnFail: options.abortOnFail,
       mocha: { timeout: options.timeout ?? defaultTimeout },
       hooks: {
-        'test:bundleTests': async () => {
-          await patchTestHtml(patchOptions);
-          if (options.watch && runner?.testBundler?.createTestHtml) {
-            const originalCreateTestHtml = runner.testBundler.createTestHtml.bind(runner.testBundler);
-            runner.testBundler.createTestHtml = async (...args) => {
-              await originalCreateTestHtml(...args);
-              await patchTestHtml(patchOptions);
-            };
-          }
-        },
+        'test:bundleTests': () => patchTestHtml({ selectedFiles, filterScripts: hasFileFilter, grep: options.grep }),
       },
     },
     server: { startArgs: ['-no-remote'] },
@@ -272,13 +261,45 @@ async function main() {
   // Assign entries directly so c12/defu does not concatenate default config entries onto narrowed runs.
   context.test.entries = entries;
 
-  runner = new Test(context);
+  const runner = new Test(context);
   if (options.skipBuild) {
     if (hasTestBuildOutput()) {
       runner.builder.run = async () => {};
     } else {
       console.log('Skipping --skip-build because .scaffold/build/addon does not contain a test-mode build.');
     }
+  }
+
+  if (context.test.watch) {
+    const tester = '.scaffold/test/resource';
+    let dirty = false;
+    // --skip-build only applies to startup. A new suite entry or a rename
+    // also requires a new esbuild context, not a rebuild of the old entries.
+    const changes = await watchChanges(
+      [...buildInputs, ...entries],
+      async (paths, superseded) => {
+        dirty ||= paths.some((path) => !entries.some((dir) => normalizePath(path).startsWith(dir + '/')));
+        const files = selectFiles();
+        if (!files.length) throw new Error('No matching tests. Watching for changes.');
+        if (dirty) await buildFresh('test');
+        const bundler = runner.testBundler;
+        await bundler.esbuildContext?.dispose();
+        await rm(tester + '/content/units', { recursive: true, force: true });
+        await bundler.generate();
+        await patchTestHtml({ selectedFiles: files, filterScripts: hasFileFilter, grep: options.grep });
+        if (superseded()) return;
+        if (dirty) {
+          await publishBuild('.scaffold/test-next', context.dist);
+          await runner.zotero.reloadTemporaryPluginById(context.id);
+          await waitForStartup(context.dist);
+          dirty = false;
+        }
+        const result = await runner.zotero.reloadTemporaryPluginBySourceDir(tester);
+        if (result.reloadError) throw result.reloadError;
+      },
+      console.error
+    );
+    runner.watch = () => changes.start();
   }
 
   process.on('SIGINT', () => runner.exit('SIGINT'));

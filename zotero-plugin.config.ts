@@ -4,6 +4,8 @@ import { installWebGlobals } from './src/utils/installWebGlobals';
 import { defineConfig } from 'zotero-plugin-scaffold';
 import pkg from './package.json';
 
+const resourceRef = process.env.ZAIBAR_WATCH === '1' ? `${pkg.config.addonRef}-dev-${Date.now()}` : pkg.config.addonRef;
+
 export default defineConfig({
   source: ['src', 'addon'],
   dist: '.scaffold/build',
@@ -14,9 +16,10 @@ export default defineConfig({
   xpiDownloadLink: 'https://github.com/{{owner}}/{{repo}}/releases/download/v{{version}}/{{xpiName}}.xpi',
 
   build: {
-    assets: ['addon/**/*.*'],
+    assets: ['addon/**/*'],
     define: {
       ...pkg.config,
+      resourceRef,
       author: pkg.author,
       description: pkg.description,
       homepage: pkg.homepage,
@@ -31,11 +34,12 @@ export default defineConfig({
       {
         entryPoints: ['src/index.ts'],
         define: {
+          __resourceRef__: JSON.stringify(resourceRef),
           __env__: `"${process.env.NODE_ENV}"`,
         },
         bundle: true,
         target: 'firefox115',
-        outfile: `.scaffold/build/addon/content/scripts/${pkg.config.addonRef}.js`,
+        outfile: `addon/content/scripts/${pkg.config.addonRef}.js`,
         // 代码压缩和体积优化 - 仅在生产环境中启用
         minify: process.env.NODE_ENV === 'production',
         minifyWhitespace: process.env.NODE_ENV === 'production',
@@ -59,14 +63,18 @@ export default defineConfig({
           // Svelte runtime, shared components and icon tables are packaged once.
           ui: process.env.NODE_ENV === 'production' ? 'src/ui/index.ts' : 'src/ui/development.ts',
         },
-        outdir: '.scaffold/build/addon/content/scripts',
+        outdir: 'addon/content/scripts',
         bundle: true,
         platform: 'browser',
         external: ['chrome://*'],
         format: 'iife',
         target: 'firefox115',
         minify: process.env.NODE_ENV === 'production',
-        define: { 'process.env.NODE_ENV': '"production"', __env__: JSON.stringify(process.env.NODE_ENV ?? 'development') },
+        define: {
+          __resourceRef__: JSON.stringify(resourceRef),
+          'process.env.NODE_ENV': '"production"',
+          __env__: JSON.stringify(process.env.NODE_ENV ?? 'development'),
+        },
         plugins: [sveltePlugin],
       },
       // CSS bundle with Tailwind (native CSS loader avoids emitting an empty app.js stub)
@@ -74,7 +82,7 @@ export default defineConfig({
         entryPoints: ['src/styles/app.css'],
         bundle: true,
         target: 'firefox115',
-        outfile: '.scaffold/build/addon/content/app.css',
+        outfile: 'addon/content/app.css',
         minify: process.env.NODE_ENV === 'production',
         plugins: [postcssPlugin({ tailwind: true })],
       },
@@ -83,7 +91,7 @@ export default defineConfig({
         entryPoints: ['src/styles/skins/index.css'],
         bundle: true,
         target: 'firefox115',
-        outfile: '.scaffold/build/addon/content/styles/skins.css',
+        outfile: 'addon/content/styles/skins.css',
         minify: process.env.NODE_ENV === 'production',
       },
     ],
