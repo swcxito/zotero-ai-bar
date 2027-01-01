@@ -8,7 +8,8 @@ import {
   toTranslationData,
 } from '../../../src/modules/uiMessageStream';
 import { ChatStreamStore } from '../../../src/modules/chatStreamStore';
-import { deriveMessagePresentation } from '../../../src/utils/chatMessagePresentation';
+import { deriveMessagePresentation, resolveToolIcon } from '../../../src/utils/chatMessagePresentation';
+import { Icons } from '../../../src/utils/icons';
 import type { ChatMessageSnapshot } from '../../../src/types/chatUIMessage';
 import { buildHugeToolOutputFixture, buildMultiToolInterleavedFixture, buildSmallDeltasFixture } from '../../fixtures/streamReplayFixtures';
 
@@ -593,5 +594,123 @@ describe('Stage 2 unified streaming pipeline and Svelte snapshot architecture', 
       }),
       ['a', 'b']
     );
+  });
+
+  it('maps all 17 card states to unique Icons entries, unifies get_items, and reflects live progress phases', async function () {
+    const cases: Array<[string, string | undefined, 'index' | 'figures' | 'read' | undefined, string]> = [
+      ['read', 'full', undefined, 'BookOpenText'],
+      ['read', 'text', undefined, 'FileText'],
+      ['read', 'read', undefined, 'LayoutList'],
+      ['read', 'scan', undefined, 'ImageSearch'],
+      ['read', 'read', 'index', 'DatabaseZap'],
+      ['get_items', 'items', undefined, 'CatalogCard'],
+      ['glob', 'glob', undefined, 'FolderOpen'],
+      ['grep', undefined, undefined, 'TextSearch'],
+      ['get_figure', 'figure', undefined, 'Figures'],
+      ['capture_page', undefined, undefined, 'Crop'],
+      ['tree', undefined, undefined, 'Tree'],
+      ['search_papers', undefined, undefined, 'DatabaseSearch'],
+      ['add_paper', undefined, undefined, 'FilePlus'],
+      ['web_search', undefined, undefined, 'Earth'],
+      ['unknown_mcp_tool', undefined, undefined, 'Wrench'],
+      ['ask_user', undefined, undefined, 'CircleQuestion'],
+      ['thinking', undefined, undefined, 'Brain'],
+    ];
+
+    const resolved = cases.map(([tool, labelKey, phase]) => resolveToolIcon(tool, labelKey, phase));
+    assert.deepEqual(
+      resolved,
+      cases.map(([, , , expected]) => expected)
+    );
+    assert.equal(new Set(resolved).size, 17, 'all 17 card states must have unique icons');
+    for (const key of resolved) {
+      assert.isTrue(Object.hasOwn(Icons, key), `Icons.${key} must exist`);
+    }
+    assert.equal(resolveToolIcon('google_search'), 'Earth');
+    assert.equal(resolveToolIcon('get_selected_items'), 'CatalogCard');
+
+    const snapshots: ChatMessageSnapshot[] = [];
+    const runner = createUnifiedStreamRunner({
+      sessionId: 'icon-phases',
+      requestId: 6,
+      messageId: 'm-icons',
+      backend: 'api',
+      t,
+      onSnapshot: (snap) => snapshots.push(snap),
+    });
+
+    runner.chunks.push({ type: 'tool-input-available', toolCallId: 'c-sel', toolName: 'get_items', input: { source: 'selected' }, dynamic: true });
+    runner.chunks.push({ type: 'tool-input-available', toolCallId: 'c-read', toolName: 'read', input: { fullText: true }, dynamic: true });
+    runner.chunks.pushTransientProgress({ status: 'tool-call-index · 2 / 5', toolCallId: 'c-read', phase: 'index' });
+    await new Promise((r) => setTimeout(r, 25));
+
+    const indexingSnap = snapshots.at(-1)!;
+    const selItem = indexingSnap.presentation!.activityItems.find((i) => i.kind === 'tool' && i.toolCallId === 'c-sel') as any;
+    const readItemIndexing = indexingSnap.presentation!.activityItems.find((i) => i.kind === 'tool' && i.toolCallId === 'c-read') as any;
+    assert.equal(selItem.label, 'tool-call-items', 'get_items(selected) shares tool-call-items label');
+    assert.equal(selItem.icon, 'CatalogCard');
+    assert.equal(readItemIndexing.icon, 'DatabaseZap', 'running read tool switches to DatabaseZap during index phase');
+
+    runner.chunks.pushTransientProgress({ status: '', toolCallId: 'c-read' });
+    runner.chunks.push({ type: 'tool-output-available', toolCallId: 'c-sel', output: { items: [] }, dynamic: true });
+    runner.chunks.push({ type: 'tool-output-available', toolCallId: 'c-read', output: { text: 'full text' }, dynamic: true });
+    runner.chunks.finish();
+
+    const finalSnap = await runner.done;
+    const readItemDone = finalSnap.presentation!.activityItems.find((i) => i.kind === 'tool' && i.toolCallId === 'c-read') as any;
+    assert.equal(readItemDone.icon, 'BookOpenText', 'completed read(fullText) restores BookOpenText');
+    assert.isUndefined(finalSnap.toolProgressPhase);
+  });
+
+  it('expands get_figure when images arrive and auto-collapses once the final answer completes', async function () {
+    const payloadStore = new DisplayPayloadStore();
+    const snapshots: ChatMessageSnapshot[] = [];
+    const runner = createUnifiedStreamRunner({
+      sessionId: 'fig-fold',
+      requestId: 7,
+      messageId: 'm-fig',
+      backend: 'api',
+      payloadStore,
+      t,
+      onSnapshot: (snap) => snapshots.push(snap),
+    });
+
+    runner.chunks.push({ type: 'tool-input-available', toolCallId: 'fig-1', toolName: 'get_figure', input: { figureNumber: '1' }, dynamic: true });
+    await new Promise((r) => setTimeout(r, 25));
+    const runningFig = snapshots.at(-1)!.presentation!.activityItems.find((i) => i.kind === 'tool' && i.toolCallId === 'fig-1') as any;
+    assert.isFalse(runningFig.defaultExpanded, 'get_figure stays collapsed while running without images');
+
+    runner.chunks.push({
+      type: 'tool-output-available',
+      toolCallId: 'fig-1',
+      output: compactToolOutputForUI({
+        toolName: 'get_figure',
+        input: { figureNumber: '1' },
+        output: {
+          figureNumber: '1',
+          pageNumbers: [3],
+          attachmentId: 42,
+          title: 'Attention Is All You Need',
+          caption: 'Figure 1: The Transformer - model architecture.',
+          images: [{ pageNumber: 3, dataUrl: 'data:image/png;base64,AAAA' }],
+        },
+        payloadStore,
+        payloadKey: 'fig-1',
+      }),
+      dynamic: true,
+    });
+    await new Promise((r) => setTimeout(r, 25));
+    const loadedFig = snapshots.at(-1)!.presentation!.activityItems.find((i) => i.kind === 'tool' && i.toolCallId === 'fig-1') as any;
+    assert.isTrue(loadedFig.defaultExpanded, 'get_figure expands once figures arrive before final answer');
+    assert.equal(loadedFig.details.kind, 'figures');
+    assert.equal(loadedFig.details.title, 'Attention Is All You Need');
+    assert.equal(loadedFig.details.caption, 'Figure 1: The Transformer - model architecture.');
+
+    runner.chunks.pushTextDelta('ans-1', '如图 1 所示。', 'final_answer');
+    runner.chunks.endText('ans-1');
+    runner.chunks.finish();
+    const finalSnap = await runner.done;
+    const doneFig = finalSnap.presentation!.activityItems.find((i) => i.kind === 'tool' && i.toolCallId === 'fig-1') as any;
+    assert.isFalse(doneFig.defaultExpanded, 'get_figure auto-collapses once final answer completes');
   });
 });

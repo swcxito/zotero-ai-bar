@@ -921,11 +921,23 @@ export function createUnifiedStreamRunner(options: UnifiedStreamRunnerOptions): 
   let revision = 0;
   let transientStatus: string | undefined;
   const toolProgress = new Map<string, string>();
+  const toolProgressPhase = new Map<string, ProgressPartData['phase']>();
   let latestSnapshot: ChatMessageSnapshot = createInitialSnapshot(options);
 
   function publish(snapshot: ChatMessageSnapshot) {
-    if (toolProgress.size || snapshot.toolProgress)
-      snapshot = { ...snapshot, toolProgress: !snapshot.complete && toolProgress.size ? Object.fromEntries(toolProgress) : undefined };
+    if (toolProgress.size || snapshot.toolProgress || toolProgressPhase.size || snapshot.toolProgressPhase) {
+      const phases = new Map<string, NonNullable<ProgressPartData['phase']>>();
+      if (!snapshot.complete) {
+        for (const [id, phase] of toolProgressPhase) {
+          if (phase) phases.set(id, phase);
+        }
+      }
+      snapshot = {
+        ...snapshot,
+        toolProgress: !snapshot.complete && toolProgress.size ? Object.fromEntries(toolProgress) : undefined,
+        toolProgressPhase: phases.size ? Object.fromEntries(phases) : undefined,
+      };
+    }
     const presentation = deriveMessagePresentation(snapshot, translate);
     latestSnapshot = {
       ...snapshot,
@@ -941,8 +953,14 @@ export function createUnifiedStreamRunner(options: UnifiedStreamRunnerOptions): 
     ...options,
     onTransientProgress(progress) {
       if (progress.toolCallId) {
-        if (progress.status) toolProgress.set(progress.toolCallId, progress.status);
-        else toolProgress.delete(progress.toolCallId);
+        if (progress.status) {
+          toolProgress.set(progress.toolCallId, progress.status);
+          if (progress.phase) toolProgressPhase.set(progress.toolCallId, progress.phase);
+          else toolProgressPhase.delete(progress.toolCallId);
+        } else {
+          toolProgress.delete(progress.toolCallId);
+          toolProgressPhase.delete(progress.toolCallId);
+        }
       }
       transientStatus = progress.status || undefined;
       options.onTransientProgress?.(progress);

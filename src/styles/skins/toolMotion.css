@@ -1,0 +1,632 @@
+/*
+ * ToolCard running-state motion system (Pure CSS + safeSvg.ts compatible).
+ *
+ * Two independent channels:
+ *   A. Title highlight scan: `.tool-call-name[data-title-shimmer='true']`
+ *   B. Icon running animations: `[data-anim-running='true'] .ti-*`
+ */
+
+[data-zaibar-skin] .tool-call-box[data-running='true'] {
+  border-color: color-mix(in srgb, var(--za-accent) 46%, var(--za-control-line));
+}
+
+.tool-call-icon svg {
+  overflow: visible;
+}
+
+/* =========================================================================
+   A. Title Highlight Scan (independent of icon animation)
+   ========================================================================= */
+
+.tool-call-name[data-title-shimmer='true'] {
+  background: linear-gradient(
+    90deg,
+    var(--za-text, currentColor) 0%,
+    var(--za-text, currentColor) 34%,
+    var(--za-accent, #e11d48) 50%,
+    var(--za-text, currentColor) 66%,
+    var(--za-text, currentColor) 100%
+  );
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: ti-text-shimmer 1.9s linear infinite;
+}
+
+@keyframes ti-text-shimmer {
+  0% {
+    background-position: 115% 0;
+  }
+  100% {
+    background-position: -15% 0;
+  }
+}
+
+/* =========================================================================
+   B. Icon Running Motion (independent of title shimmer)
+   ========================================================================= */
+
+/* 01. BookOpenText (read fullText): smooth circular-arc page flip */
+.ti-book-leaf {
+  opacity: 0;
+  transform-origin: 12px 13px;
+}
+
+[data-anim-running='true'] .ti-book-leaf {
+  animation: ti-book-flip 1.8s linear infinite;
+}
+
+@keyframes ti-book-flip {
+  0% {
+    transform: scaleX(1) skewY(0deg);
+    opacity: 0;
+  }
+  3% {
+    transform: scaleX(0.99) skewY(-1.5deg);
+    opacity: 1;
+  }
+  11% {
+    transform: scaleX(0.866) skewY(-5.5deg);
+    opacity: 1;
+  }
+  16.5% {
+    transform: scaleX(0.707) skewY(-7.8deg);
+    opacity: 1;
+  }
+  22% {
+    transform: scaleX(0.5) skewY(-9.5deg);
+    opacity: 1;
+  }
+  27.5% {
+    transform: scaleX(0.259) skewY(-10.6deg);
+    opacity: 1;
+  }
+  33% {
+    transform: scaleX(0) skewY(-11deg);
+    opacity: 1;
+  }
+  38.5% {
+    transform: scaleX(-0.259) skewY(-10.6deg);
+    opacity: 1;
+  }
+  44% {
+    transform: scaleX(-0.5) skewY(-9.5deg);
+    opacity: 1;
+  }
+  49.5% {
+    transform: scaleX(-0.707) skewY(-7.8deg);
+    opacity: 1;
+  }
+  55% {
+    transform: scaleX(-0.866) skewY(-5.5deg);
+    opacity: 1;
+  }
+  63% {
+    transform: scaleX(-0.99) skewY(-1.5deg);
+    opacity: 1;
+  }
+  66%,
+  100% {
+    transform: scaleX(-1) skewY(0deg);
+    opacity: 0;
+  }
+}
+
+/* 02. FileText (read pageRange / lineRange): staggered line draw */
+[data-anim-running='true'] .ti-read-line-1 {
+  stroke-dasharray: 4 12;
+  animation: ti-read-l1 1.85s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+[data-anim-running='true'] .ti-read-line-2 {
+  stroke-dasharray: 10 14;
+  animation: ti-read-l2 1.85s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+[data-anim-running='true'] .ti-read-line-3 {
+  stroke-dasharray: 10 14;
+  animation: ti-read-l3 1.85s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes ti-read-l1 {
+  0% {
+    stroke-dashoffset: 4;
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  34%,
+  78% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  94%,
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+@keyframes ti-read-l2 {
+  0%,
+  20% {
+    stroke-dashoffset: 10;
+    opacity: 0;
+  }
+  28% {
+    opacity: 1;
+  }
+  58%,
+  80% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  96%,
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+@keyframes ti-read-l3 {
+  0%,
+  42% {
+    stroke-dashoffset: 10;
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
+  }
+  78%,
+  84% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  98%,
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+/* 03. LayoutList (read item): sequential item pulse */
+[data-anim-running='true'] .ti-open-l1 {
+  animation: ti-pulse-seq 1.8s ease-in-out infinite 0s;
+}
+[data-anim-running='true'] .ti-open-l2 {
+  animation: ti-pulse-seq 1.8s ease-in-out infinite 0.28s;
+}
+[data-anim-running='true'] .ti-open-l3 {
+  animation: ti-pulse-seq 1.8s ease-in-out infinite 0.56s;
+}
+[data-anim-running='true'] .ti-open-l4 {
+  animation: ti-pulse-seq 1.8s ease-in-out infinite 0.84s;
+}
+
+@keyframes ti-pulse-seq {
+  0%,
+  100% {
+    opacity: 0.28;
+  }
+  30%,
+  50% {
+    opacity: 1;
+  }
+}
+
+/* 04 & 12. ImageSearch / DatabaseSearch: bottom-right lens orbit */
+[data-anim-running='true'] .ti-db-lens {
+  transform-origin: 18px 18px;
+  animation: ti-db-lens 1.9s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+@keyframes ti-db-lens {
+  0%,
+  100% {
+    transform: translate(0px, 0px) rotate(0deg);
+  }
+  25% {
+    transform: translate(-1.6px, -1.3px) rotate(-6deg);
+  }
+  50% {
+    transform: translate(0px, -1.6px) rotate(4deg);
+  }
+  75% {
+    transform: translate(0.4px, 0px) rotate(2deg);
+  }
+}
+
+/* 05. DatabaseZap (index): bolt charge + cylinder wave */
+[data-anim-running='true'] .ti-zap-bolt {
+  stroke-dasharray: 18;
+  transform-origin: 19px 17px;
+  animation: ti-zap-charge 1.65s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+[data-anim-running='true'] .ti-db-ring-1 {
+  animation: ti-db-wave 1.65s ease-in-out infinite 0s;
+}
+
+[data-anim-running='true'] .ti-db-ring-2 {
+  animation: ti-db-wave 1.65s ease-in-out infinite 0.25s;
+}
+
+@keyframes ti-zap-charge {
+  0% {
+    stroke-dashoffset: 18;
+    opacity: 0.3;
+    transform: scale(0.95);
+  }
+  42% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  62% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    stroke-dashoffset: -18;
+    opacity: 0.3;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes ti-db-wave {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  45% {
+    opacity: 0.42;
+  }
+}
+
+/* 06 & 08. CatalogCard (get_items) & TextSearch (grep): staggered opacity scan */
+[data-anim-running='true'] .ti-catalog-l1 {
+  animation: ti-hit-line 1.8s ease-in-out infinite 0s;
+}
+
+[data-anim-running='true'] .ti-catalog-l2 {
+  animation: ti-hit-line 1.8s ease-in-out infinite 0.45s;
+}
+
+[data-anim-running='true'] .ti-text-lens {
+  transform-origin: 17px 15px;
+  animation: ti-text-lens 2s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+[data-anim-running='true'] .ti-hit-line-1 {
+  animation: ti-hit-line 2s ease-in-out infinite 0s;
+}
+
+[data-anim-running='true'] .ti-hit-line-2 {
+  animation: ti-hit-line 2s ease-in-out infinite 0.38s;
+}
+
+[data-anim-running='true'] .ti-hit-line-3 {
+  animation: ti-hit-line 2s ease-in-out infinite 0.76s;
+}
+
+@keyframes ti-text-lens {
+  0%,
+  100% {
+    transform: translate(0px, 0px);
+  }
+  30% {
+    transform: translate(-1.8px, -2px);
+  }
+  62% {
+    transform: translate(-1.2px, 0.9px);
+  }
+}
+
+@keyframes ti-hit-line {
+  0%,
+  100% {
+    opacity: 0.32;
+  }
+  30%,
+  48% {
+    opacity: 1;
+  }
+  76% {
+    opacity: 0.72;
+  }
+}
+
+/* 07. FolderOpen (glob): magnifier orbit */
+[data-anim-running='true'] .ti-lens-orbit {
+  transform-origin: 17px 17px;
+  animation: ti-lens-orbit 1.9s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+@keyframes ti-lens-orbit {
+  0%,
+  100% {
+    transform: translate(0px, 0px) rotate(0deg);
+  }
+  25% {
+    transform: translate(-1.5px, -1.2px) rotate(-6deg);
+  }
+  50% {
+    transform: translate(0.2px, -1.6px) rotate(4deg);
+  }
+  75% {
+    transform: translate(0.6px, 0.2px) rotate(2deg);
+  }
+}
+
+/* 09. Figures (get_figure): sun breathe + ridge draw */
+[data-anim-running='true'] .ti-sun-pulse {
+  transform-origin: 8.5px 8.5px;
+  animation: ti-corners-breathe 1.6s ease-in-out infinite;
+}
+
+[data-anim-running='true'] .ti-ridge-draw {
+  stroke-dasharray: 28 32;
+  animation: ti-ridge-draw 1.9s ease-in-out infinite;
+}
+
+@keyframes ti-corners-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+
+@keyframes ti-ridge-draw {
+  0% {
+    stroke-dashoffset: 28;
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  58%,
+  82% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  96%,
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+/* 10. Crop (capture_page): crop arms snap */
+[data-anim-running='true'] .ti-crop-bl {
+  animation: ti-crop-bl 1.7s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+[data-anim-running='true'] .ti-crop-tr {
+  animation: ti-crop-tr 1.7s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes ti-crop-bl {
+  0%,
+  100% {
+    transform: translate(0px, 0px);
+  }
+  45% {
+    transform: translate(0.95px, -0.95px);
+  }
+}
+
+@keyframes ti-crop-tr {
+  0%,
+  100% {
+    transform: translate(0px, 0px);
+  }
+  45% {
+    transform: translate(-0.95px, 0.95px);
+  }
+}
+
+/* 11. Tree (tree): symmetric grow-in and fade-out */
+[data-anim-running='true'] .ti-tree-b1 {
+  stroke-dasharray: 10 14;
+  animation: ti-tree-branch 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite both 0s;
+}
+
+[data-anim-running='true'] .ti-tree-b2 {
+  stroke-dasharray: 10 14;
+  animation: ti-tree-branch 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite both 0.22s;
+}
+
+@keyframes ti-tree-branch {
+  0% {
+    stroke-dashoffset: 10;
+    opacity: 0;
+  }
+  6% {
+    opacity: 1;
+  }
+  34%,
+  54% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  88%,
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+/* 13. FilePlus (add_paper): plus pop + document settle */
+[data-anim-running='true'] .ti-file-plus-pop {
+  transform-origin: 12px 15px;
+  animation: ti-plus-pop 1.65s cubic-bezier(0.34, 1.4, 0.64, 1) infinite;
+}
+
+[data-anim-running='true'] .ti-book-settle {
+  animation: ti-book-settle 1.65s ease-in-out infinite;
+}
+
+@keyframes ti-plus-pop {
+  0%,
+  100% {
+    transform: scale(0.86);
+    opacity: 0.6;
+  }
+  45% {
+    transform: scale(1.14);
+    opacity: 1;
+  }
+  70% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes ti-book-settle {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  45% {
+    transform: translateY(0.6px);
+  }
+}
+
+/* 14. Earth (web_search / google_search): seamless west-to-east spin */
+[data-anim-running='true'] .ti-earth-track {
+  animation: ti-earth-spin 2.4s linear infinite;
+}
+
+@keyframes ti-earth-spin {
+  from {
+    transform: translateX(0px);
+  }
+  to {
+    transform: translateX(20px);
+  }
+}
+
+/* 15. Wrench (fallback / MCP tool): gentle turn */
+[data-anim-running='true'] .ti-wrench-turn {
+  transform-origin: 12px 12px;
+  animation: ti-wrench-turn 1.8s ease-in-out infinite;
+}
+
+@keyframes ti-wrench-turn {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  35% {
+    transform: rotate(-16deg);
+  }
+  70% {
+    transform: rotate(10deg);
+  }
+}
+
+/* 16. CircleQuestion (ask_user): sway + dot pulse */
+[data-anim-running='true'] .ti-question-sway {
+  transform-origin: 12px 13px;
+  animation: ti-question-sway 2s ease-in-out infinite;
+}
+
+[data-anim-running='true'] .ti-question-dot {
+  animation: ti-pulse-seq 2s ease-in-out infinite 0.45s;
+}
+
+@keyframes ti-question-sway {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  28% {
+    transform: rotate(-8deg);
+  }
+  62% {
+    transform: rotate(7deg);
+  }
+}
+
+/* 17. Brain / Sparkles (thinking): tight diagonal half-step relay + slow drift sway */
+[data-anim-running='true'] .ti-spark-dot {
+  transform-origin: 4px 20px;
+  animation: ti-spark-dot-sway 2.1s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite both 0s;
+}
+
+[data-anim-running='true'] .ti-spark-main {
+  transform-origin: 12px 12px;
+  animation: ti-spark-star-sway 2.1s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite both 0.21s;
+}
+
+[data-anim-running='true'] .ti-spark-mini {
+  transform-origin: 20px 4px;
+  animation: ti-spark-star-sway 2.1s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite both 0.42s;
+}
+
+@keyframes ti-spark-dot-sway {
+  0%,
+  100% {
+    transform: translate(0px, 0px) scale(1);
+    opacity: 1;
+  }
+  20% {
+    transform: translate(0px, 0px) scale(0);
+    opacity: 0;
+  }
+  42% {
+    transform: translate(0px, 0px) scale(1.04);
+    opacity: 1;
+  }
+  72% {
+    transform: translate(0.45px, -0.45px) scale(0.96);
+    opacity: 1;
+  }
+}
+
+@keyframes ti-spark-star-sway {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+  19% {
+    transform: scale(0) rotate(-16deg);
+    opacity: 0;
+  }
+  21% {
+    transform: scale(0) rotate(16deg);
+    opacity: 0;
+  }
+  42% {
+    transform: scale(1.04) rotate(4deg);
+    opacity: 1;
+  }
+  72% {
+    transform: scale(0.98) rotate(-5deg);
+    opacity: 1;
+  }
+}
+
+/* Reduced-motion accessibility fallback */
+@media (prefers-reduced-motion: reduce) {
+  [data-anim-running='true'],
+  [data-anim-running='true'] *,
+  .tool-call-name[data-title-shimmer='true'] {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .tool-call-name[data-title-shimmer='true'] {
+    background: none !important;
+    color: var(--za-text, inherit) !important;
+  }
+}

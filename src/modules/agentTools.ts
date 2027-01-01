@@ -292,7 +292,7 @@ export function createAgentToolsContext(
       if (!requestPending || session.pending !== requestPending || turnSignal?.aborted) return;
       const label = phase === 'index' ? 'tool-call-index' : phase === 'figures' ? 'tool-call-scan' : 'tool-call-read';
       const status = done < 0 ? '' : getString(label) + (total ? ' · ' + done + ' / ' + total : '');
-      requestPending.streamRunner?.chunks.pushTransientProgress({ status, toolCallId });
+      requestPending.streamRunner?.chunks.pushTransientProgress({ status, toolCallId, phase: done < 0 ? undefined : phase });
     },
     sessionKind,
     ...(defaultItemId !== undefined ? { defaultItemId } : {}),

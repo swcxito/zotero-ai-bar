@@ -1,3 +1,34 @@
+<script module lang="ts">
+  let svgInstanceUid = 0;
+
+  const LOCAL_REF_ATTRS = ['clip-path', 'mask', 'filter', 'fill', 'stroke'] as const;
+
+  function scopeLocalSvgIds(svg: SVGElement) {
+    const idNodes = svg.querySelectorAll('[id]');
+    if (!idNodes.length) return;
+    const suffix = `-${++svgInstanceUid}`;
+    const map = new Map<string, string>();
+    for (const node of idNodes) {
+      const oldId = node.getAttribute('id');
+      if (!oldId) continue;
+      const nextId = oldId + suffix;
+      map.set(oldId, nextId);
+      node.setAttribute('id', nextId);
+    }
+    if (!map.size) return;
+    const rewrite = (value: string) =>
+      value.replace(/url\(\s*(['"]?)#([\w.-]+)\1\s*\)/gi, (full, q, id) => (map.has(id) ? `url(${q}#${map.get(id)}${q})` : full));
+    for (const node of svg.querySelectorAll('*')) {
+      for (const attr of LOCAL_REF_ATTRS) {
+        const val = node.getAttribute(attr);
+        if (val && val.includes('#')) node.setAttribute(attr, rewrite(val));
+      }
+      const styleAttr = node.getAttribute('style');
+      if (styleAttr && styleAttr.includes('#')) node.setAttribute('style', rewrite(styleAttr));
+    }
+  }
+</script>
+
 <script lang="ts">
   import { buildSafeSvgElement, resolveIconValue } from './safeSvg';
 
@@ -21,7 +52,9 @@
 
   function renderSvg(target: HTMLElement, source: string) {
     const paint = (next: string) => {
-      target.replaceChildren(buildSafeSvgElement(target.ownerDocument, next));
+      const svg = buildSafeSvgElement(target.ownerDocument, next);
+      scopeLocalSvgIds(svg);
+      target.replaceChildren(svg);
     };
     paint(source);
     return {

@@ -1,19 +1,19 @@
 <script module lang="ts">
   const ICON_MAP: Record<string, string> = {
-    grep: 'Search',
-    read: 'Book',
-    get_selected_items: 'Book',
-    get_items: 'Book',
-    get_figure: 'Screenshot',
+    grep: 'TextSearch',
+    read: 'LayoutList',
+    get_selected_items: 'CatalogCard',
+    get_items: 'CatalogCard',
+    get_figure: 'Figures',
     glob: 'FolderOpen',
     tree: 'Tree',
-    search_papers: 'Search',
-    web_search: 'Search',
-    google_search: 'Search',
-    add_paper: 'Add',
+    search_papers: 'DatabaseSearch',
+    web_search: 'Earth',
+    google_search: 'Earth',
+    add_paper: 'FilePlus',
     ask_user: 'CircleQuestion',
     translate: 'Translate',
-    capture_page: 'Screenshot',
+    capture_page: 'Crop',
     thinking: 'Brain',
   };
 </script>
@@ -26,8 +26,11 @@
 
   let {
     name,
+    icon,
     label,
     running = false,
+    iconRunning,
+    titleShimmer,
     openPage,
     summary,
     details,
@@ -39,8 +42,11 @@
     onElement,
   }: {
     name: string;
+    icon?: string;
     label?: string;
     running?: boolean;
+    iconRunning?: boolean;
+    titleShimmer?: boolean;
     openPage?: (id: number, page: number) => void;
     summary: string;
     details: ToolDetails;
@@ -51,6 +57,17 @@
     openImage?: (anchor: HTMLElement, images: string[], index: number) => void;
     onElement?: (el: HTMLElement) => void;
   } = $props();
+
+  const resolvedIcon = $derived(icon || ICON_MAP[name] || 'Wrench');
+  const iconAnimating = $derived(iconRunning ?? running);
+  const titleShimmering = $derived(titleShimmer ?? running);
+  const headerSummary = $derived.by(() => {
+    if (!running && !expanded && typeof details === 'object' && details.kind === 'figures') {
+      const caption = details.caption?.replace(/\s+/g, ' ').trim();
+      if (caption) return caption;
+    }
+    return summary;
+  });
 
   let rootEl = $state<HTMLElement>();
 
@@ -108,6 +125,7 @@
 
 <div
   use:report
+  data-running={running ? 'true' : undefined}
   class={[
     'tool-call-box my-2 w-full overflow-hidden rounded-skin-sm border border-skin-control bg-skin-surface text-skin-base',
     isReasoning && 'chat-reasoning',
@@ -119,12 +137,20 @@
     aria-expanded={expanded}
     onclick={handleToggle}
   >
-    <span class="tool-call-icon flex shrink-0 items-center justify-center" aria-busy={running}>
-      {#if running}<span class="size-3 animate-spin rounded-full border-2 border-current border-r-transparent motion-reduce:animate-none"
-        ></span>{:else}<Icon name={ICON_MAP[name] || 'Wrench'} />{/if}
+    <span
+      class="tool-call-icon flex size-5 shrink-0 items-center justify-center"
+      aria-busy={running}
+      data-anim-running={iconAnimating ? 'true' : 'false'}
+    >
+      <Icon name={resolvedIcon} size={1} />
     </span>
-    <span class="tool-call-name shrink-0 text-xs font-semibold leading-none text-skin-base">{label || name}</span>
-    <span class="tool-call-summary truncate text-xs leading-none text-skin-muted">{summary}</span>
+    <span class="tool-call-name shrink-0 text-xs font-semibold leading-none text-skin-base" data-title-shimmer={titleShimmering ? 'true' : undefined}
+      >{label || name}</span
+    >
+    <span
+      class="tool-call-summary truncate text-xs leading-none text-skin-muted"
+      title={!running && !expanded && typeof details === 'object' && details.kind === 'figures' ? headerSummary : undefined}>{headerSummary}</span
+    >
     <span
       class="tool-call-chevron ml-auto flex shrink-0 items-center justify-center text-skin-muted transition-transform duration-300"
       class:rotate-180={expanded}><Icon name="Chevron" /></span
@@ -157,19 +183,21 @@
         </div>
       {:else if details.kind === 'figures'}
         {@const figure = details}
-        {#if figure.title}<div class="mb-2">{figure.title}</div>{/if}
-        {#each figure.pages as page}
+        {#each figure.pages as page, index}
           {@const src = resolvePayload?.(page.payloadRef)}
           {#if src}
             <button type="button" onclick={(event) => openImage?.(rootEl ?? event.currentTarget, [src], 0)}>
-              <img {src} alt={summary} class="max-h-96 max-w-full cursor-pointer rounded-skin-sm object-contain" />
+              <img {src} alt={headerSummary} class="max-h-96 max-w-full cursor-pointer rounded-skin-sm object-contain" />
             </button>
           {/if}
-          <button class="block cursor-pointer underline" type="button" onclick={() => openPage?.(figure.attachmentId, page.pageNumber)}
-            >p. {page.pageNumber}</button
-          >
+          <div class="mt-1 flex flex-wrap items-baseline gap-x-1.5">
+            {#if figure.title && index === 0}<span>{figure.title}</span>{/if}
+            <button class="cursor-pointer underline" type="button" onclick={() => openPage?.(figure.attachmentId, page.pageNumber)}
+              >p. {page.pageNumber}</button
+            >
+          </div>
         {/each}
-        <div class="mt-1 whitespace-pre-wrap">{figure.caption}</div>
+        {#if figure.caption}<div class="mt-1 whitespace-pre-wrap">{figure.caption}</div>{/if}
       {:else if details.kind === 'image'}
         {#if resolvedImageSrc}
           <button

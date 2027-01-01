@@ -173,6 +173,8 @@
   {:else if item.kind === 'reasoning'}
     <ToolCard
       name="thinking"
+      icon="Brain"
+      running={item.streaming}
       summary={item.summary}
       details={{ kind: 'reasoning', text: item.text }}
       expanded={isCardExpanded(item.key, item.streaming)}
@@ -182,6 +184,7 @@
   {:else if item.kind === 'tool'}
     <ToolCard
       name={item.toolName}
+      icon={item.icon}
       label={item.label}
       running={item.running}
       openPage={commands?.openPage}

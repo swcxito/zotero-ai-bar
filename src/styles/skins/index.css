@@ -12,4 +12,5 @@
 @import './palettes/bw.css';
 @import './palettes/contrast.css';
 @import './components.css';
+@import './toolMotion.css';
 @import './variants.css';

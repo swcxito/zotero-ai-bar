@@ -44,11 +44,14 @@ export interface AskUserPartData {
   summary?: string;
 }
 
+export type ToolProgressPhase = 'index' | 'figures' | 'read';
+
 export interface ProgressPartData {
   status: string;
   toolCallId?: string;
   toolName?: string;
   running?: boolean;
+  phase?: ToolProgressPhase;
 }
 
 export type ChatUIDataParts = {
@@ -102,6 +105,7 @@ export interface ChatMessageSnapshot {
   /** Ephemeral status from transient `data-progress` events; never enters history. */
   transientStatus?: string;
   toolProgress?: Record<string, string>;
+  toolProgressPhase?: Record<string, ToolProgressPhase>;
   /** Authoritative final answer Markdown for copy/preview (excludes commentary, reasoning, tools, sources). */
   answerMarkdown: string;
   /** Assistant Markdown committed to non-agent history (excludes explicit commentary/pre-final text; preserves unphased multi-segment replies). */

@@ -5,6 +5,7 @@ import type {
   CompactToolDetails,
   CompactToolDisplayOutput,
   StreamAnnotation,
+  ToolProgressPhase,
   TranslationPartData,
 } from '../types/chatUIMessage';
 import type { Answer, Question, TranslationData } from '../ui/chat/contract';
@@ -36,11 +37,13 @@ export interface ToolPresentationItem {
   key: string;
   toolCallId: string;
   toolName: string;
+  icon: string;
   summary: string;
   details: CompactToolDetails;
   state: string;
   running: boolean;
   label?: string;
+  labelKey?: string;
   isError: boolean;
   defaultExpanded: boolean;
 }
@@ -146,6 +149,47 @@ function formatFallbackToolInput(input: unknown): CompactToolDetails {
   }
 }
 
+export function resolveToolIcon(toolName: string, labelKey?: string, progressPhase?: ToolProgressPhase): string {
+  if (progressPhase === 'index') return 'DatabaseZap';
+  if (progressPhase === 'figures') return 'ImageSearch';
+  if (toolName === 'read') {
+    if (labelKey === 'full') return 'BookOpenText';
+    if (labelKey === 'text') return 'FileText';
+    if (labelKey === 'scan') return 'ImageSearch';
+    return 'LayoutList';
+  }
+  switch (toolName) {
+    case 'get_items':
+    case 'get_selected_items':
+      return 'CatalogCard';
+    case 'glob':
+      return 'FolderOpen';
+    case 'grep':
+      return 'TextSearch';
+    case 'get_figure':
+      return 'Figures';
+    case 'capture_page':
+      return 'Crop';
+    case 'tree':
+      return 'Tree';
+    case 'search_papers':
+      return 'DatabaseSearch';
+    case 'add_paper':
+      return 'FilePlus';
+    case 'web_search':
+    case 'google_search':
+      return 'Earth';
+    case 'ask_user':
+      return 'CircleQuestion';
+    case 'thinking':
+      return 'Brain';
+    case 'translate':
+      return 'Translate';
+    default:
+      return 'Wrench';
+  }
+}
+
 function buildToolItem(part: any, index: number, t: TranslateFn): ToolPresentationItem | undefined {
   const toolName = getToolName(part) || 'tool';
   const toolCallId = String(part.toolCallId || `tool-${index}`);
@@ -169,10 +213,11 @@ function buildToolItem(part: any, index: number, t: TranslateFn): ToolPresentati
     if (input?.fullText) labelKey = 'full';
     else if (input?.lineRange || input?.pageRange) labelKey = 'text';
     else labelKey = input?.figures ? 'scan' : 'read';
-  } else if (toolName === 'get_items') labelKey = input?.source === 'selected' ? 'selected' : 'items';
+  } else if (toolName === 'get_items' || toolName === 'get_selected_items') labelKey = 'items';
   else if (toolName === 'get_figure') labelKey = 'figure';
   else if (toolName === 'glob') labelKey = 'glob';
   const label = labelKey ? t('tool-call-' + labelKey) : undefined;
+  const icon = resolveToolIcon(toolName, labelKey);
   let summary: string;
   let details: CompactToolDetails;
 
@@ -204,13 +249,16 @@ function buildToolItem(part: any, index: number, t: TranslateFn): ToolPresentati
     key,
     toolCallId,
     toolName,
+    icon,
     summary,
     details,
     state,
     running,
     isError,
     label,
-    defaultExpanded: toolName === 'capture_page' || toolName === 'get_figure',
+    labelKey,
+    defaultExpanded:
+      toolName === 'capture_page' || (toolName === 'get_figure' && !running && typeof details === 'object' && details.kind === 'figures'),
   };
 }
 
@@ -297,7 +345,12 @@ export function deriveMessagePresentation(snapshot: ChatMessageSnapshot, t: Tran
 
     if (typeof part.type === 'string' && isToolUIPart(part)) {
       const item = buildToolItem(part, i, t);
-      if (item?.running && snapshot.toolProgress?.[item.toolCallId]) item.summary = snapshot.toolProgress[item.toolCallId];
+      if (item?.running) {
+        const progressText = snapshot.toolProgress?.[item.toolCallId];
+        if (progressText) item.summary = progressText;
+        const progressPhase = snapshot.toolProgressPhase?.[item.toolCallId];
+        if (progressPhase) item.icon = resolveToolIcon(item.toolName, item.labelKey, progressPhase);
+      }
       if (item) rawItems.push(item);
       continue;
     }
@@ -433,7 +486,7 @@ export function deriveMessagePresentation(snapshot: ChatMessageSnapshot, t: Tran
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
     if (item.kind === 'tool' || item.kind === 'reasoning' || item.kind === 'ask' || item.kind === 'resolved-ask') {
-      activityItems.push(item);
+      activityItems.push(item.kind === 'tool' && item.toolName === 'get_figure' && hasFinalAnswer ? { ...item, defaultExpanded: false } : item);
       continue;
     }
     if (item.kind === 'translation' || item.kind === 'file') {
