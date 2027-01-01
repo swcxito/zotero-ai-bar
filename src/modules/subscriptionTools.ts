@@ -1,3 +1,4 @@
+import { splitToolPictures } from '../utils/toolPictures';
 import { asSchema, type ModelMessage } from 'ai';
 import type { Session } from './chatManager';
 import type { ChatUIMessageChunk } from '../types/chatUIMessage';
@@ -21,11 +22,9 @@ function toolError(text: string): SubscriptionToolResult {
 
 /** JSON text for the model; a captured page (dataUrl) is also sent as an image. */
 function toolOutput(output: unknown): SubscriptionToolResult {
-  const { dataUrl, ...rest } =
-    output && typeof output === 'object' && !Array.isArray(output) ? (output as Record<string, unknown>) : { value: output };
+  const { rest, pictures } = splitToolPictures(output && typeof output === 'object' && !Array.isArray(output) ? output : { value: output });
   const content: SubscriptionToolResult['content'] = [{ type: 'text', text: JSON.stringify(rest) }];
-  const image = typeof dataUrl === 'string' && /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
-  if (image) content.push({ type: 'image', mimeType: image[1], data: image[2] });
+  for (const { mimeType, data } of pictures) content.push({ type: 'image', mimeType, data });
   return { content };
 }
 

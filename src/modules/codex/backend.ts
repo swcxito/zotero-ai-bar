@@ -1,3 +1,4 @@
+import { splitToolPictures } from '../../utils/toolPictures';
 import { isCurrentRequest, matchesRequestSession } from '../turnHistory';
 import { publishSubscriptionTranslation, isCancelledTurn } from '../subscriptionTurn';
 import { asSchema, type ModelMessage } from 'ai';
@@ -462,10 +463,9 @@ export async function streamCodex(
           });
           if (!active || signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
           if (name !== 'ask_user') emitToolEnd(callId, name, output);
-          const { dataUrl, ...rest } = output && typeof output === 'object' && !Array.isArray(output) ? output : { value: output };
+          const { rest, pictures } = splitToolPictures(output && typeof output === 'object' && !Array.isArray(output) ? output : { value: output });
           const contentItems: any[] = [{ type: 'inputText', text: JSON.stringify(rest) }];
-          if (imageSupport && typeof dataUrl === 'string' && dataUrl.startsWith('data:image/'))
-            contentItems.push({ type: 'inputImage', imageUrl: dataUrl });
+          if (imageSupport) for (const picture of pictures) contentItems.push({ type: 'inputImage', imageUrl: picture.url });
           return { success: true, contentItems };
         } catch (error) {
           const messageText = signal?.aborted ? '操作已取消。' : (error as Error).message;

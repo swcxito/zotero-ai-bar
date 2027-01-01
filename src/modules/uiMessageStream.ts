@@ -303,7 +303,40 @@ export function compactToolOutputForUI(params: {
     const status = obj.fullTextDownloaded ? 'full text downloaded' : 'no full-text attachment';
     return text(JSON.stringify(obj, null, 2), `${doneLabel} · ${status}`);
   }
-  if (toolName === 'read' && typeof obj?.text === 'string') return text(obj.text);
+
+  if (!hasError && toolName === 'get_figure' && Array.isArray(obj?.images)) {
+    const pages = obj.images.map((img: any, i: number) => ({
+      pageNumber: img.pageNumber,
+      payloadRef: payloadStore.put(payloadKey + ':' + i, img.dataUrl),
+    }));
+    return display(
+      { kind: 'figures', pages, attachmentId: obj.attachmentId, caption: obj.caption, title: obj.title },
+      'Fig. ' + obj.figureNumber + ' · p. ' + obj.pageNumbers.join(', ')
+    );
+  }
+  if (!hasError && toolName === 'read' && obj) {
+    const summary = [
+      obj.returnedPageRange ? 'p. ' + obj.returnedPageRange : obj.returnedLineRange ? 'L' + obj.returnedLineRange : '',
+      obj.totalCharacters != null ? obj.totalCharacters.toLocaleString() + ' ' + safeLocale('tool-call-chars', 'chars') : '',
+      obj.figureCount != null ? 'Fig. × ' + obj.figureCount : '',
+      obj.truncated ? '…' : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    return text(
+      [
+        obj.text,
+        obj.figures ? JSON.stringify(obj.figures, null, 2) : '',
+        obj.figureError,
+        obj.failedPages?.length ? 'Failed pages: ' + obj.failedPages.join(', ') : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+      summary || doneLabel
+    );
+  }
+  if (!hasError && (toolName === 'glob' || toolName === 'get_items') && Array.isArray(obj?.items))
+    return text(JSON.stringify(obj, null, 2), obj.items.length + ' / ' + obj.total);
   if (toolName === 'capture_page' && typeof obj?.dataUrl === 'string') {
     const payloadRef = payloadStore.put(payloadKey, obj.dataUrl);
     return display({ kind: 'image', payloadRef, pageNumber: obj.pageNumber }, `Page ${obj.pageNumber}`);
@@ -887,9 +920,12 @@ export function createUnifiedStreamRunner(options: UnifiedStreamRunnerOptions): 
   const translate: TranslateFn = options.t ?? ((key: string) => safeLocale(key));
   let revision = 0;
   let transientStatus: string | undefined;
+  const toolProgress = new Map<string, string>();
   let latestSnapshot: ChatMessageSnapshot = createInitialSnapshot(options);
 
   function publish(snapshot: ChatMessageSnapshot) {
+    if (toolProgress.size || snapshot.toolProgress)
+      snapshot = { ...snapshot, toolProgress: !snapshot.complete && toolProgress.size ? Object.fromEntries(toolProgress) : undefined };
     const presentation = deriveMessagePresentation(snapshot, translate);
     latestSnapshot = {
       ...snapshot,
@@ -904,6 +940,10 @@ export function createUnifiedStreamRunner(options: UnifiedStreamRunnerOptions): 
   const chunks = createOrderedUIChunkStream({
     ...options,
     onTransientProgress(progress) {
+      if (progress.toolCallId) {
+        if (progress.status) toolProgress.set(progress.toolCallId, progress.status);
+        else toolProgress.delete(progress.toolCallId);
+      }
       transientStatus = progress.status || undefined;
       options.onTransientProgress?.(progress);
       if (!latestSnapshot.complete) {

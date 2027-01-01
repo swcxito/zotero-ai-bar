@@ -54,7 +54,7 @@ describe('agent tools text search and schemas', function () {
     assert.isTrue(grepSchema.safeParse({ pattern: 'test', useRegex: true, maxResults: 10 }).success);
     assert.isFalse(grepSchema.safeParse({ pattern: 'test', maxResults: 501 }).success);
 
-    assert.isTrue(readSchema.safeParse({ itemId: 123, startLine: 1, endLine: 100 }).success);
+    assert.isTrue(readSchema.safeParse({ itemId: 123, lineRange: '1-100' }).success);
     assert.isFalse(readSchema.safeParse({ itemId: 123, startLine: 0 }).success);
     assert.isFalse(readSchema.safeParse({ itemId: 123, pageNumber: 0 }).success);
     assert.isFalse(readSchema.safeParse({ itemId: 123, contextLines: 11 }).success);
@@ -62,7 +62,7 @@ describe('agent tools text search and schemas', function () {
     assert.isFalse(globSchema.safeParse({}).success);
     assert.isFalse(globSchema.safeParse({ query: 'x', limit: 0 }).success);
     assert.isTrue(globSchema.safeParse({ query: 'x', limit: 25 }).success);
-    assert.isFalse(globSchema.safeParse({ query: 'x', limit: 100 }).success);
+    assert.isFalse(globSchema.safeParse({ query: 'x', limit: 501 }).success);
 
     assert.isTrue(treeSchema.safeParse({}).success);
     assert.isTrue(treeSchema.safeParse({ rootCollectionPath: ['Parent', 'Child'], depth: 3 }).success);

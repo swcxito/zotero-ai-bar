@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { figurePageOrder, findPdfFigures, type FigureRegion } from '../utils/pdfFigures';
+import { agentFigureSize, numberedFigures, figureLabel, figurePageOrder, findPdfFigures, type FigureRegion } from '../utils/pdfFigures';
 import type { FigureProgress, PdfFigure } from '../ui/chat/contract';
-import { waitForPdfJsDocument } from './capture';
+import { rangeNumbers, splitRanges, parseRanges } from '../utils/readRanges';
+import { indexedPDFPages, type PageReader, type ReadProgress } from '../utils/pdfText';
+import { getOrOpenPDFReaderForItem, waitForPdfJsDocument } from './capture';
 
 type Reader = _ZoteroTypes.ReaderInstance<'pdf'>;
 
@@ -12,15 +14,16 @@ function unwrap(value: any) {
 
 // Keep the option objects in the reader compartment: PDF.js cannot destructure
 // plugin objects through Firefox Xrays. Render only the crop, even on large pages.
-async function renderRegion(win: any, pageNumber: number, region: FigureRegion, thumbnail: boolean) {
+async function renderRegion(win: any, pageNumber: number, region: FigureRegion, thumbnail: boolean, agent = false) {
   const page = unwrap(await win.PDFViewerApplication.pdfDocument.getPage(pageNumber));
-  const padding = 2;
+  const padding = agent ? 0 : 2;
   const width = region.right - region.left + 2 * padding;
   const height = region.bottom - region.top + 2 * padding;
-  const scale = Math.min(thumbnail ? 1 : 4, (thumbnail ? 360 : 2048) / Math.max(width, height));
+  const size = agentFigureSize(region);
+  const scale = agent ? size.width / width : Math.min(thumbnail ? 1 : 4, (thumbnail ? 360 : 2048) / Math.max(width, height));
   const canvas = win.document.createElement('canvas');
-  canvas.width = Math.ceil(width * scale);
-  canvas.height = Math.ceil(height * scale);
+  canvas.width = agent ? size.width : Math.ceil(width * scale);
+  canvas.height = agent ? size.height : Math.ceil(height * scale);
   try {
     const viewport = page.getViewport(
       Components.utils.cloneInto(
@@ -38,6 +41,7 @@ async function renderRegion(win: any, pageNumber: number, region: FigureRegion, 
     // Keep figure colors consistent with the source paper in dark mode.
     options.canvasContext.skipBlender = true;
     options.viewport = viewport;
+    if (agent) options.transform = Components.utils.cloneInto([1, 0, 0, size.height / (height * scale), 0, 0], win);
     options.annotationMode = 0;
     await page.render(options).promise;
     return canvas.toDataURL(thumbnail ? 'image/jpeg' : 'image/png', 0.85) as string;
@@ -81,27 +85,11 @@ export async function scanPdfFigures(
       continue;
     }
     const figures: PdfFigure[] = [];
-    let incomplete = false;
+    let incomplete: boolean;
     try {
-      const page = unwrap(await doc.getPage(pageNumber));
-      const viewport = page.getViewport(Components.utils.cloneInto({ scale: 1 }, win));
-      const [content, operators] = await Promise.all([
-        page.getTextContent().catch(() => {
-          incomplete = true;
-          return { items: [] };
-        }),
-        page.getOperatorList(),
-      ]);
-      if (cancelled()) return;
-      const regions = findPdfFigures({
-        pageNumber,
-        totalPages: total,
-        width: viewport.width,
-        height: viewport.height,
-        transform: viewport.transform,
-        text: unwrap(content).items,
-        operators: unwrap(operators),
-      });
+      const scan = await scanPage(win, pageNumber);
+      incomplete = scan.incomplete;
+      const regions = scan.regions;
       for (const region of regions) {
         if (cancelled()) return;
         try {
@@ -130,4 +118,176 @@ export async function scanPdfFigures(
     // Let input/cancellation events run even when PDF.js has cached the page.
     if (scanned % 4 === 0) await Zotero.Promise.delay(0);
   }
+}
+
+// Only retain geometry for the lifetime of the PDF.js document. In-flight
+// scans are shared with the picker, without generating thumbnails for tools.
+type PageScan = { regions: FigureRegion[]; incomplete: boolean };
+const scans = new WeakMap<object, Map<number, Promise<PageScan>>>();
+function scanPage(win: any, pageNumber: number) {
+  const doc = win.PDFViewerApplication.pdfDocument;
+  let cache = scans.get(doc);
+  if (!cache) {
+    cache = new Map();
+    scans.set(doc, cache);
+  }
+  const existing = cache.get(pageNumber);
+  if (existing) return existing;
+  const work = (async () => {
+    const page = unwrap(await doc.getPage(pageNumber));
+    const viewport = page.getViewport(Components.utils.cloneInto({ scale: 1 }, win));
+    let incomplete = false;
+    const [content, operators] = await Promise.all([
+      page.getTextContent().catch(() => {
+        incomplete = true;
+        return { items: [] };
+      }),
+      page.getOperatorList(),
+    ]);
+    const regions = findPdfFigures({
+      pageNumber,
+      totalPages: doc.numPages,
+      width: viewport.width,
+      height: viewport.height,
+      transform: viewport.transform,
+      text: unwrap(content).items,
+      operators: unwrap(operators),
+    });
+    return { regions, incomplete };
+  })();
+  cache.set(pageNumber, work);
+  work.then(
+    (r) => {
+      if (r.incomplete) cache.delete(pageNumber);
+    },
+    () => cache.delete(pageNumber)
+  );
+  return work;
+}
+
+async function openDocument(id: number, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  const reader = await getOrOpenPDFReaderForItem(id);
+  if (!reader) throw new Error('No readable PDF for attachment ' + id);
+  const frame = (reader as any)._iframeWindow;
+  const app = await waitForPdfJsDocument(reader, frame, frame?.[0], 10000);
+  signal?.throwIfAborted();
+  if (!app) throw new Error('PDF document unavailable');
+  return unwrap(app);
+}
+
+export const readPDFPages: PageReader = async (id, ranges, signal) => {
+  const win = await openDocument(id, signal);
+  const doc = win.PDFViewerApplication.pdfDocument;
+  const totalPages = doc.numPages;
+  const pages = new Array<string>(totalPages),
+    failedPages: number[] = [];
+  for (const n of rangeNumbers(ranges ? splitRanges(ranges, totalPages).before : [[1, totalPages]])) {
+    signal?.throwIfAborted();
+    try {
+      const content = unwrap(await unwrap(await doc.getPage(n)).getTextContent());
+      let text = '';
+      for (const item of content.items) text += (item.str ?? '') + (item.hasEOL ? '\n' : '');
+      pages[n - 1] = text;
+    } catch {
+      failedPages.push(n);
+      pages[n - 1] = '';
+    }
+  }
+  return { pages, totalPages, failedPages };
+};
+
+async function scanNumbered(id: number, pageRange?: string, signal?: AbortSignal, progress?: ReadProgress, requested?: string) {
+  const win = await openDocument(id, signal);
+  const total = win.PDFViewerApplication.pdfDocument.numPages;
+  const pages = new Map<number, FigureRegion[]>();
+  const failedPages: number[] = [];
+  const ranges = pageRange ? splitRanges(parseRanges(pageRange), total).before : [[1, total] as [number, number]];
+  const targets = new Set(rangeNumbers(ranges));
+  // Probe reliable cached captions first, including duplicate numbers. If
+  // there is no reliable candidate the full scan still runs.
+  if (requested && scans.get(win.PDFViewerApplication.pdfDocument)?.size !== total) {
+    const text = await indexedPDFPages(Zotero.Items.get(id)).catch(() => undefined);
+    if (text && text.length === total) {
+      const candidates = [...targets].filter((n) => text[n - 1].split('\n').some((line) => figureLabel(line, true)?.parent === requested));
+      if (candidates.length) {
+        targets.clear();
+        for (const n of candidates) targets.add(n);
+      }
+    }
+  }
+  const scan = new Set(targets);
+  for (const n of targets) {
+    if (n > 1) scan.add(n - 1);
+    if (n < total) scan.add(n + 1);
+  }
+  const cached = scans.get(win.PDFViewerApplication.pdfDocument)?.size === total;
+  for (const n of [...scan].sort((a, b) => a - b)) {
+    signal?.throwIfAborted();
+    try {
+      const { regions, incomplete } = await scanPage(win, n);
+      if (incomplete) failedPages.push(n);
+      pages.set(n, regions);
+    } catch {
+      failedPages.push(n);
+    }
+    if (!cached && pages.size % 4 === 0) {
+      progress?.('figures', pages.size, scan.size);
+      await Zotero.Promise.delay(0);
+    }
+  }
+  signal?.throwIfAborted();
+  const entries = numberedFigures(pages).filter((x) => x.pageNumbers.some((n) => targets.has(n)));
+  if (requested && targets.size < total && !entries.some((entry) => figureLabel(entry.caption, true)?.parent === requested)) {
+    return scanNumbered(id, undefined, signal, progress);
+  }
+  return { win, entries, failedPages, total };
+}
+
+export async function figureIndex(id: number, pageRange?: string, signal?: AbortSignal, progress?: ReadProgress) {
+  const { entries, failedPages, total } = await scanNumbered(id, pageRange, signal, progress);
+  const figures = entries.map(({ figureNumber, caption, pageNumber, pageNumbers }) => ({
+    figureNumber,
+    caption,
+    pageNumber,
+    pageNumbers: pageNumbers.length > 1 ? pageNumbers : undefined,
+  }));
+  return { figures, figureCount: figures.length, figureIndexComplete: failedPages.length === 0, failedFigurePages: failedPages, totalPages: total };
+}
+
+export async function getNumberedFigure(id: number, requested: string, signal?: AbortSignal, progress?: ReadProgress) {
+  const label = figureLabel(requested);
+  if (!label) return { error: 'Invalid figure number. Use the printed label such as Fig. 3 or A-1.' };
+  const { win, entries, failedPages } = await scanNumbered(id, undefined, signal, progress, label.parent);
+  let matches = entries.filter((x) => x.figureNumber === label.number);
+  if (!matches.length && label.panel) matches = entries.filter((x) => x.figureNumber === label.parent);
+  if (!matches.length)
+    return {
+      error: 'No matching numbered figure. Locate the caption with grep and use capture_page.',
+      errorCode: 'FIGURE_NOT_FOUND',
+      failedPages,
+      availableFigures: entries.map((x) => x.figureNumber),
+    };
+  if (matches.length > 1)
+    return {
+      error: 'Ambiguous figure number. Inspect candidate pages with capture_page.',
+      errorCode: 'AMBIGUOUS_FIGURE',
+      candidates: matches.map(({ pageNumbers, caption }) => ({ pageNumbers, caption })),
+    };
+  const { figureNumber, caption, parts, pageNumbers } = matches[0];
+  const images = [];
+  for (const { region, pageNumber } of parts) {
+    signal?.throwIfAborted();
+    const dataUrl = await renderRegion(win, pageNumber, region, false, true);
+    images.push({ pageNumber, ...agentFigureSize(region), dataUrl });
+  }
+  return {
+    figureNumber,
+    caption,
+    pageNumbers,
+    images,
+    failedPages,
+    requestedPanel: label.panel || undefined,
+    matchType: figureNumber === label.number ? 'exact' : 'parent-figure',
+  };
 }

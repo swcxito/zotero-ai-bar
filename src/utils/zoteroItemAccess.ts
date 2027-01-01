@@ -6,8 +6,14 @@
  */
 
 import { getItemFullText, getItemMetadata } from './itemContext';
-import { attachmentSource, itemAttachments, resolveAttachment, AttachmentSelectionError, getItem, creatorNames } from './attachments';
+import { attachmentSource, itemAttachments, resolveAttachment, AttachmentSelectionError, getItem, metadataItem, creatorNames } from './attachments';
 import { compileSearchPattern, grepInTextPaginated, type GrepMatch } from './textSearch';
+
+import { extractPDF, pdfIndexStatus, type PageReader, type ReadProgress } from './pdfText';
+import { parseRanges } from './readRanges';
+import { formatDocument } from './documentRead';
+import type { ReadPayload, GetItemsPayload, GlobPayload } from './agentSchemas';
+import { estimateTextTokens } from '../modules/contextCompaction';
 
 export type PageTextResult = {
   pageTexts: string[];
@@ -20,26 +26,13 @@ export type PageTextResult = {
   pageLineCounts: number[];
 };
 
-export type ReadItemResult = Partial<ReturnType<typeof attachmentSource>> & {
-  itemId: number;
-  title?: string;
-  itemType?: string;
-  abstract?: string;
-  authors?: string[];
-  text?: string;
-  page?: number;
-  lineRange?: { start: number; end: number };
-  targetRange?: { start: number; end: number };
-  truncated?: boolean;
-  nextStartLine?: number;
-};
-
 export type GlobItem = {
   itemId: number;
   key: string;
   title: string;
   itemType: string;
-  attachments?: { id: number; title: string }[];
+  firstAuthor?: string;
+  year?: number;
 };
 
 export function getZoteroItem(itemId: number): any | undefined {
@@ -47,7 +40,7 @@ export function getZoteroItem(itemId: number): any | undefined {
 }
 
 /** Read the library selection at tool-call time, including when chat has focus. */
-export function getSelectedLibraryItems(options: { offset?: number; limit?: number } = {}) {
+export function getSelectedLibraryItems() {
   // ZoteroPane.getSelectedItems() follows the active reader tab instead of the library list.
   const itemsView = Zotero.getMainWindow()?.ZoteroPane?.itemsView;
   if (!itemsView || typeof itemsView.getSelectedItems !== 'function') {
@@ -55,30 +48,15 @@ export function getSelectedLibraryItems(options: { offset?: number; limit?: numb
   }
 
   const selectedItems = itemsView.getSelectedItems();
-  const uniqueItems = new Map<number, any>();
+  const uniqueItems = new Set<number>();
   for (const selected of selectedItems) {
     const item = selected.isAttachment?.() && selected.parentID ? getZoteroItem(selected.parentID) : selected;
-    if (!item || item.deleted || item.isNote?.() || item.isAnnotation?.()) continue;
+    if (selected.deleted || !item || item.deleted || item.isNote?.() || item.isAnnotation?.()) continue;
     if (!item.isRegularItem?.() && !item.isAttachment?.()) continue;
-    uniqueItems.set(item.id, item);
+    uniqueItems.add(item.id);
   }
 
-  const offset = Math.max(0, options.offset ?? 0);
-  const limit = Math.max(1, Math.min(50, options.limit ?? 20));
-  const items = [...uniqueItems.values()].slice(offset, offset + limit).map((item) => ({
-    ...getItemMetadata(item.id),
-    ...itemToGlobItem(item.id),
-  }));
-  const total = uniqueItems.size;
-  const remaining = Math.max(0, total - offset - items.length);
-  return {
-    items,
-    selectedCount: selectedItems.length,
-    total,
-    truncated: remaining > 0,
-    nextOffset: remaining > 0 ? offset + items.length : undefined,
-    remaining,
-  };
+  return { ids: [...uniqueItems], selectedCount: selectedItems.length };
 }
 
 /**
@@ -110,54 +88,33 @@ function buildPageTextResult(rawText: string): PageTextResult {
   return { pageTexts, fullText, lines, lineToPage, pageLineCounts };
 }
 
-/**
- * Get per-page full text for a PDF attachment.
- *
- * Pages in the source text are separated by `\f` (form feed). We prefer the
- * `.zotero-ft-cache` file Zotero writes after indexing - it is byte-identical
- * to `PDFWorker.getFullText` output (verified) but avoids re-parsing the PDF
- * on every call, which is the dominant cost for long documents. Falls back to
- * `PDFWorker.getFullText` when no cache file exists (e.g. un-indexed item).
- */
-export async function getItemFullTextByPage(itemId: number): Promise<PageTextResult | undefined> {
+export async function getItemFullTextByPage(itemId: number, options: Parameters<typeof extractPDF>[1] = {}): Promise<PageTextResult | undefined> {
   try {
-    const attachment = resolveAttachment(itemId, 'pdf');
-    if (!attachment) return undefined;
-    const attachmentId = attachment.id;
-
-    // 1) Prefer the indexed full-text cache file (instant, no PDF parse).
-    const FT: any = (Zotero as any).FullText ?? (Zotero as any).Fulltext;
-    if (FT && typeof FT.getItemCacheFile === 'function') {
-      try {
-        const cacheFile = FT.getItemCacheFile(attachment);
-        if (cacheFile?.exists?.()) {
-          const cacheText = await (Zotero as any).File.getContentsAsync(cacheFile);
-          if (typeof cacheText === 'string' && cacheText.length > 0) {
-            return buildPageTextResult(cacheText);
-          }
-        }
-      } catch (cacheErr) {
-        ztoolkit.log('getItemFullTextByPage cache read failed, falling back to PDFWorker:', cacheErr);
-      }
-    }
-
-    // 2) Fallback: extract on demand (today's behavior).
-    if (typeof Zotero.PDFWorker?.getFullText !== 'function') return undefined;
-    const result = await Zotero.PDFWorker.getFullText(attachmentId);
-    if (!result?.text || typeof result.text !== 'string') return undefined;
-    return buildPageTextResult(result.text);
-  } catch (e) {
-    if (e instanceof AttachmentSelectionError) throw e;
-    ztoolkit.log('getItemFullTextByPage failed:', e);
+    const item = resolveAttachment(itemId, 'pdf');
+    if (!item) return undefined;
+    const result = await extractPDF(item, options);
+    if (result.failedPages.length) throw new Error('Unreadable pages: ' + result.failedPages.join(', '));
+    return buildPageTextResult(result.pages.join('\f'));
+  } catch (error) {
+    if (error instanceof AttachmentSelectionError || options.reindex) throw error;
+    ztoolkit.log('getItemFullTextByPage failed', error);
     return undefined;
   }
 }
 
-const MAX_READ_LINES = 5000;
-const MAX_READ_CHARS = 250000;
+const MAX_GREP_CHARS = 250000;
 
 /** Paginate one stable stream of matches across the selected item's attachments. */
-export async function searchItemAttachments(itemId: number, pattern: string, useRegex = true, maxResults = 50, offset = 0, signal?: AbortSignal) {
+export async function searchItemAttachments(
+  itemId: number,
+  pattern: string,
+  useRegex = true,
+  maxResults = 50,
+  offset = 0,
+  signal?: AbortSignal,
+  readPages?: PageReader,
+  progress?: ReadProgress
+) {
   if (useRegex) compileSearchPattern(pattern);
   const limit = Math.max(1, Math.min(500, Math.floor(maxResults)));
   const start = Math.max(0, Math.floor(offset));
@@ -170,10 +127,10 @@ export async function searchItemAttachments(itemId: number, pattern: string, use
     signal?.throwIfAborted();
     const source = attachmentSource(attachment);
     try {
-      const pages = await getItemFullTextByPage(attachment.id);
+      const pages = await getItemFullTextByPage(attachment.id, { signal, reindex: true, readPages, progress });
       const text = pages?.fullText ?? (await getItemFullText(attachment.id));
       signal?.throwIfAborted();
-      if (!text) throw new Error('Full text unavailable or unsupported attachment format.');
+      if (!text?.trim()) throw new Error('Full text unavailable or unsupported attachment format.');
       const result = grepInTextPaginated(
         text,
         pattern,
@@ -188,7 +145,7 @@ export async function searchItemAttachments(itemId: number, pattern: string, use
       );
       if (!saturated && excerpts.length < limit) {
         for (const match of result.excerpts) {
-          if (outputChars + match.excerpt.length > MAX_READ_CHARS) {
+          if (outputChars + match.excerpt.length > MAX_GREP_CHARS) {
             saturated = true;
             break;
           }
@@ -214,207 +171,151 @@ export async function searchItemAttachments(itemId: number, pattern: string, use
   };
 }
 
-export function formatLinesLimited(
-  lines: string[],
-  start: number,
-  end: number,
-  targetStart?: number,
-  targetEnd?: number,
-  lineOffset: number = 0
-): { text: string; end: number; truncated: boolean } {
-  const cappedEnd = Math.min(end, start + MAX_READ_LINES);
-  const maxWidth = String(lineOffset + cappedEnd).length;
-  const parts: string[] = [];
-  let chars = 0;
-  let actualEnd = start;
-  for (let index = start; index < cappedEnd; index++) {
-    const lineNum = String(lineOffset + index + 1).padStart(maxWidth, ' ');
-    const inTarget = targetStart !== undefined && targetEnd !== undefined && index >= targetStart && index < targetEnd;
-    const row = `${inTarget ? '>' : ' '} ${lineNum} | ${lines[index]}`;
-    const separator = parts.length ? 1 : 0;
-    if (chars + separator + row.length > MAX_READ_CHARS) {
-      if (!parts.length) {
-        parts.push(row.slice(0, MAX_READ_CHARS));
-        actualEnd = index + 1;
-      }
-      break;
-    }
-    parts.push(row);
-    chars += separator + row.length;
-    actualEnd = index + 1;
-  }
-  return { text: parts.join('\n'), end: actualEnd, truncated: actualEnd < end };
-}
-
-/**
- * Read a Zotero item's metadata and optionally a slice of its attachment text.
- * Supports line-based and page-based reading with context lines.
- */
 export async function readItemText(
-  itemId: number | undefined,
-  pageNumber?: number,
-  startLine?: number,
-  endLine?: number,
-  contextLines?: number,
-  preferOriginalPDF = false
-): Promise<ReadItemResult | { error: string; candidates?: ReturnType<typeof attachmentSource>[] }> {
-  if (!itemId) {
-    return { error: 'No item ID provided.' };
-  }
-  const item = getZoteroItem(itemId);
-  if (!item) {
-    return { error: `Item not found: ${itemId}` };
-  }
-
-  const metadata = getItemMetadata(itemId);
-  const result: ReadItemResult = {
-    itemId,
-    title: metadata?.title,
-    itemType: metadata?.itemType,
-    abstract: metadata?.abstract,
-    authors: metadata?.authors,
+  item: Zotero.Item,
+  input: ReadPayload,
+  budget: number,
+  readPages: PageReader,
+  signal?: AbortSignal,
+  progress?: ReadProgress
+) {
+  const pdf = item.attachmentContentType === 'application/pdf';
+  const ranges = input.pageRange ? parseRanges(input.pageRange) : undefined;
+  const data = pdf ? await extractPDF(item, { ranges, reindex: true, readPages, signal, progress }) : undefined;
+  const parts = data?.pages ?? [(await getItemFullText(item.id)) ?? ''];
+  signal?.throwIfAborted();
+  const text = ranges ? undefined : parts.join('\n');
+  const emptyPages: number[] = [];
+  const failedPages = data?.failedPages ?? [];
+  if (pdf)
+    parts.forEach((part, i) => {
+      if (!part.trim() && !failedPages.includes(i + 1)) emptyPages.push(i + 1);
+    });
+  return {
+    totalPages: data?.totalPages,
+    totalLines: text?.split('\n').length,
+    totalCharacters: text === undefined ? undefined : Array.from(text).length,
+    extractionComplete: !failedPages.length && (ranges !== undefined || !!text?.trim()),
+    ...(failedPages.length ? { failedPages } : {}),
+    ...(emptyPages.length ? { emptyPages } : {}),
+    ...formatDocument(parts, input, budget, pdf),
+    ...(!ranges && !text?.trim() ? { error: 'No extractable text. Use capture_page for a scanned PDF.' } : {}),
   };
-
-  // Only read text if any reading param is provided
-  if (pageNumber !== undefined || startLine !== undefined || endLine !== undefined) {
-    let attachment: Zotero.Item | undefined;
-    try {
-      attachment = resolveAttachment(itemId, pageNumber === undefined ? 'text' : 'pdf', preferOriginalPDF);
-    } catch (error) {
-      if (error instanceof AttachmentSelectionError) return { error: error.message, candidates: error.candidates };
-      throw error;
-    }
-    if (!attachment) return { error: `No readable attachment found for item ${itemId}` };
-    const targetItemId = attachment.id;
-    Object.assign(result, attachmentSource(attachment), { itemId: targetItemId });
-    const pdfResult = await getItemFullTextByPage(targetItemId);
-    const fullText = pdfResult?.fullText ?? (await getItemFullText(targetItemId));
-    if (!fullText) return { error: `Full text not available for item ${targetItemId}` };
-    const pageResult = pdfResult ?? { pageTexts: [], fullText, lines: fullText.split('\n'), pageLineCounts: [] };
-
-    // Page-based reading
-    if (pageNumber !== undefined) {
-      if (pageNumber < 1 || pageNumber > pageResult.pageTexts.length) {
-        return { error: `Page ${pageNumber} is out of range (1-${pageResult.pageTexts.length})` };
-      }
-      const pageText = pageResult.pageTexts[pageNumber - 1];
-      const lines = pageText.split('\n');
-
-      // Global line offset of this page's first line, via precomputed
-      // per-page line counts (avoids re-splitting every preceding page).
-      let lineOffset = 0;
-      for (let p = 0; p < pageNumber - 1; p++) {
-        lineOffset += pageResult.pageLineCounts[p] ?? pageResult.pageTexts[p].split('\n').length;
-      }
-
-      const formatted = formatLinesLimited(lines, 0, lines.length, undefined, undefined, lineOffset);
-      result.text = formatted.text;
-      result.page = pageNumber;
-      result.lineRange = { start: lineOffset + 1, end: lineOffset + formatted.end };
-      result.targetRange = { start: lineOffset + 1, end: lineOffset + formatted.end };
-      result.truncated = formatted.truncated;
-      result.nextStartLine = formatted.truncated ? lineOffset + formatted.end + 1 : undefined;
-      return result;
-    }
-
-    // Line-based reading (uses precomputed lines - no re-split).
-    const allLines = pageResult.lines;
-    const targetStart = Math.max(0, (startLine ?? 1) - 1);
-    const requestedTargetEnd = endLine !== undefined ? Math.min(allLines.length, endLine) : targetStart + 1;
-    const targetEnd = Math.min(requestedTargetEnd, targetStart + MAX_READ_LINES);
-    if (targetStart >= allLines.length) {
-      return { error: `Start line ${startLine} is out of range (1-${allLines.length})` };
-    }
-
-    const ctx = Math.max(0, Math.min(10, contextLines ?? 2));
-    const readStart = Math.max(0, targetStart - ctx);
-    const readEnd = Math.min(allLines.length, targetEnd + ctx);
-
-    const formatted = formatLinesLimited(allLines, readStart, readEnd, targetStart, targetEnd);
-    result.text = formatted.text;
-    result.lineRange = { start: readStart + 1, end: formatted.end };
-    result.targetRange = { start: targetStart + 1, end: Math.min(targetEnd, formatted.end) };
-    result.truncated = formatted.truncated || targetEnd < requestedTargetEnd;
-    result.nextStartLine = result.truncated ? Math.max(targetStart + 1, formatted.end + 1) : undefined;
-  }
-
-  return result;
-}
-
-/**
- * Search the Zotero library for items matching the query.
- * Falls back to a simple title/author/abstract scan if Zotero.Search is unavailable.
- */
-export async function searchLibraryItems(
-  query: string,
-  options: { itemType?: string; tag?: string; limit?: number } = {}
-): Promise<GlobItem[] | { error: string }> {
-  try {
-    const limit = Math.max(1, Math.min(50, options.limit ?? 20));
-    const normalizedQuery = query.trim().toLowerCase();
-    if (!normalizedQuery) {
-      return { error: 'Query cannot be empty.' };
-    }
-
-    // Try to use Zotero.Search when available
-    if (typeof Zotero.Search === 'function') {
-      const search = new Zotero.Search();
-      search.addCondition('quicksearch-titleCreatorYear', 'contains', query);
-      if (options.itemType) {
-        search.addCondition('itemType', 'is', options.itemType);
-      }
-      if (options.tag) {
-        search.addCondition('tag', 'is', options.tag);
-      }
-      const ids: number[] = (await search.search()) || [];
-      return ids.slice(0, limit).map((id) => itemToGlobItem(id));
-    }
-
-    // Fallback: scan regular items in the user library
-    const libraryID = Zotero.Libraries?.userLibraryID;
-    const allItems = libraryID !== undefined ? Zotero.Items.getAll(libraryID, true) : [];
-    const matches: GlobItem[] = [];
-    for (const item of allItems as any[]) {
-      if (!item.isRegularItem?.()) {
-        continue;
-      }
-      if (options.itemType && item.itemType !== options.itemType) {
-        continue;
-      }
-      const haystack = [item.getField('title'), item.getField('abstractNote'), creatorNames(item).join(' ')].join(' ').toLowerCase();
-      if (haystack.includes(normalizedQuery)) {
-        matches.push(itemToGlobItem(item.id));
-        if (matches.length >= limit) {
-          break;
-        }
-      }
-    }
-    return matches;
-  } catch (e) {
-    ztoolkit.log('searchLibraryItems failed:', e);
-    return { error: `Search failed: ${String(e)}` };
-  }
 }
 
 function itemToGlobItem(itemId: number): GlobItem {
-  const item = Zotero.Items.get(itemId) as any;
-  const itemTypeID = item.itemTypeID;
-  const itemType = itemTypeID ? Zotero.ItemTypes.getName(itemTypeID) : item.itemType;
+  const item = getItem(itemId)!;
+  const creator = item.getCreators?.()[0];
+  const year = Number(String(item.getField('date') || '').match(/\b\d{4}\b/)?.[0]) || undefined;
   const result: GlobItem = {
     itemId,
     key: item.key,
-    title: (item.getField('title') as string) || '(no title)',
-    itemType: itemType || 'unknown',
+    title: String(item.getField('title') || '(no title)'),
+    itemType: item.itemTypeID ? Zotero.ItemTypes.getName(item.itemTypeID) : (item as any).itemType,
+    firstAuthor: creator?.lastName || creatorNames(item)[0],
+    year,
   };
-
-  if (item.isRegularItem?.() && !item.isAttachment?.()) {
-    const attachments = itemAttachments(itemId).map((attachment) => ({ id: attachment.id, title: attachmentSource(attachment).attachmentTitle }));
-    if (attachments.length > 1) {
-      result.attachments = attachments;
-    }
-  }
-
   return result;
+}
+
+async function detailedItem(id: number) {
+  const item = getItem(id);
+  if (!item || item.deleted || item.isNote?.() || item.isAnnotation?.()) return { itemId: id, error: 'Literature item unavailable' };
+  const parent = metadataItem(item);
+  const fields: Record<string, unknown> = {};
+  for (const field of ['volume', 'issue', 'pages', 'DOI', 'ISBN', 'ISSN', 'url', 'university', 'thesisType']) {
+    const value = parent.getField(field);
+    if (value) fields[['DOI', 'ISBN', 'ISSN'].includes(field) ? field.toLowerCase() : field] = value;
+  }
+  const attachments = await Promise.all(
+    itemAttachments(id).map(async (a) => {
+      const source = attachmentSource(a);
+      const status = source.contentType === 'application/pdf' ? await pdfIndexStatus(a.id).catch(() => ({ indexStatus: 'unknown' })) : undefined;
+      return {
+        attachmentId: a.id,
+        title: source.attachmentTitle,
+        contentType: source.contentType,
+        fileAvailable: await a.fileExists?.().catch(() => false),
+        ...status,
+      };
+    })
+  );
+  return {
+    ...itemToGlobItem(parent.id),
+    key: item.key,
+    ...getItemMetadata(id),
+    ...fields,
+    itemId: id,
+    parentItemId: parent.id !== id ? parent.id : undefined,
+    tags: parent.getTags?.().map((t) => t.tag),
+    attachments,
+  };
+}
+
+export async function getLibraryItems(input: GetItemsPayload, currentId: number | undefined, budget: number, signal?: AbortSignal) {
+  const source = input.source ?? (input.itemIds ? 'ids' : 'current');
+  if (source === 'current' && !currentId) return { error: 'No current reader document.' };
+  const { offset, limit } = input;
+  const selection = source === 'selected' ? getSelectedLibraryItems() : undefined;
+  const ids = source === 'ids' ? [...new Set(input.itemIds!)] : [currentId!];
+  const total = selection?.ids.length ?? ids.length;
+  const targets = (selection?.ids ?? ids).slice(offset, offset + limit);
+  const items = [];
+  for (const id of targets) {
+    signal?.throwIfAborted();
+    const record = await detailedItem(id);
+    const size = estimateTextTokens(JSON.stringify(record));
+    if (size > budget && items.length) break;
+    if (size > budget) return { error: 'Item metadata exceeds the available context.', itemId: id };
+    budget -= size;
+    items.push(record);
+  }
+  const next = offset + items.length;
+  return {
+    source,
+    selectedCount: selection?.selectedCount,
+    items,
+    total,
+    remaining: Math.max(0, total - next),
+    truncated: next < total,
+    nextOffset: next < total ? next : undefined,
+  };
+}
+
+export async function searchLibraryItems(input: GlobPayload, signal?: AbortSignal) {
+  const { query, itemType, tag, limit, offset, useRegex } = input;
+  const regex = useRegex ? compileSearchPattern(query) : undefined;
+  const search = new Zotero.Search();
+  (search as any).libraryID = Zotero.Libraries.userLibraryID;
+  search.addCondition('deleted', 'false');
+  if (itemType) search.addCondition('itemType', 'is', itemType);
+  if (tag) search.addCondition('tag', 'is', tag);
+  if (!regex) search.addCondition('quicksearch-fields', 'contains', query);
+  const ids = await search.search();
+  const matched = new Set<number>();
+  for (const [index, id] of ids.entries()) {
+    if (index % 100 === 0) {
+      signal?.throwIfAborted();
+      if (index) await Zotero.Promise.delay(0);
+    }
+    const raw = getItem(id);
+    if (!raw || raw.deleted || raw.isNote?.() || raw.isAnnotation?.()) continue;
+    const item = metadataItem(raw);
+    if (item.deleted || matched.has(item.id)) continue;
+    if (
+      regex &&
+      !['title', 'date', 'abstractNote', 'DOI']
+        .map((k) => String(item.getField(k) || ''))
+        .concat(creatorNames(item))
+        .some((value) => regex.matcher(value).find())
+    )
+      continue;
+    matched.add(item.id);
+  }
+  const items = [...matched].slice(offset, offset + limit).map((id) => itemToGlobItem(id));
+  const total = matched.size,
+    next = offset + items.length;
+  return { items, total, truncated: next < total, nextOffset: next < total ? next : undefined };
 }
 
 export type TreeOptions = {

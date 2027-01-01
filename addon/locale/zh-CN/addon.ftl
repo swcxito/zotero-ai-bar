@@ -206,6 +206,14 @@ image-unsupported-send-text = 仅发送文字
 
 # Agent / 工具调用
 tool-call-grep = 搜索文档
+tool-call-chars = 字符
+tool-call-index = 构建全文索引
+tool-call-scan = 识别图片
+tool-call-items = 获取文献信息
+tool-call-figure = 获取图片
+tool-call-full = 读取全文
+tool-call-selected = 获取选中文献
+tool-call-text = 读取正文
 tool-call-read = 读取条目
 tool-call-glob = 搜索文库
 tool-call-tree = 列出文库结构

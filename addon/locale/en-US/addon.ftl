@@ -206,6 +206,14 @@ image-unsupported-send-text = Send Text Only
 
 # Agent / tool calling
 tool-call-grep = Search document
+tool-call-chars = chars
+tool-call-index = Build full-text index
+tool-call-scan = Identify figures
+tool-call-items = Get item information
+tool-call-figure = Get figure
+tool-call-full = Read full text
+tool-call-selected = Get selected items
+tool-call-text = Read text
 tool-call-read = Read item
 tool-call-glob = Search library
 tool-call-tree = List library tree

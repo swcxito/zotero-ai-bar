@@ -44,7 +44,7 @@ models. It leaves the CLI signed in.
 ### Agent mode
 
 Agent mode gives the model AI Bar's own Zotero tools (`ask_user`, `grep`,
-`read`, `get_selected_items`, `glob`, `tree`, `search_papers`, `add_paper`,
+`read`, `get_items`, `get_figure`, `glob`, `tree`, `search_papers`, `add_paper`,
 `translate`, `capture_page`), the same handlers the API and Codex backends use.
 
 - The tools are served as an in-process ("sdk") MCP server named `zotero`, the
@@ -58,8 +58,9 @@ Agent mode gives the model AI Bar's own Zotero tools (`ask_user`, `grep`,
   turn may make at most 30 tool calls, and an identical repeated `add_paper`
   call returns the first result instead of adding the paper twice.
 - Each assistant message is rendered as its own block, so text written after a
-  tool call appears below that tool's card. `capture_page` also returns the
-  page image to the model.
+  tool call appears below that tool's card. `get_figure` and `capture_page` return
+  images to the model. Use `get_items` with `source: "selected"` for library selections.
+  Each `read` request must specify `fullText: true`, `figures: true`, `pageRange` or `lineRange`.
 - Normal and Full Text modes have no Zotero tools.
 
 ## Execution design

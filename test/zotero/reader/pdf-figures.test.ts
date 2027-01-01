@@ -1,3 +1,4 @@
+import { executeSharedTool, getSharedToolDefinitions } from '../../../src/modules/agentTools';
 import { assert } from 'chai';
 import { mountInputArea } from '../../../src/ui/hosts/chat/inputArea';
 import { getString } from '../../../src/utils/locale';
@@ -95,6 +96,49 @@ describe('PDF figure picker in isolated Zotero', function () {
       assert.isAbove(rgb[index === 1 ? 2 : 0], 225, detail);
       assert.isBelow(rgb[1], 40, detail);
     }
+  });
+
+  it('repairs a partial native index before reading or searching the full attachment', async function () {
+    const ft = (Zotero as any).FullText ?? (Zotero as any).Fulltext;
+    const key = 'fulltext.pdfMaxPages';
+    const previous = Zotero.Prefs.get(key);
+    const tools = getSharedToolDefinitions('article');
+    const context = { sessionKind: 'article', defaultItemId: attachment.id };
+    try {
+      Zotero.Prefs.set(key, 1);
+      await ft.indexItems([attachment.id]);
+      assert.equal((await ft.getPages(attachment.id)).indexedPages, 1);
+      const read = await executeSharedTool(tools.read, { fullText: true }, { context });
+      assert.equal(read.totalPages, 6);
+      assert.isTrue(read.extractionComplete);
+      assert.include(read.text, '[Page 6]');
+      assert.equal((await ft.getPages(attachment.id)).indexedPages, 6);
+      await ft.indexItems([attachment.id]);
+      const grep = await executeSharedTool(tools.grep, { pattern: 'MEASURED RESPONSES' }, { context });
+      assert.equal(grep.excerpts.at(-1).page, 5);
+      assert.equal((await ft.getPages(attachment.id)).indexedPages, 6);
+    } finally {
+      Zotero.Prefs.set(key, previous);
+    }
+  });
+
+  it('reads disjoint ranges and delivers numbered vector and raster figures to vision', async function () {
+    const tools = getSharedToolDefinitions('article');
+    const context = { sessionKind: 'article', defaultItemId: attachment.id, imageSupport: true };
+    const read = await executeSharedTool(tools.read, { pageRange: '1,3', figures: true }, { context });
+    assert.include(read.text, '[Page 3]');
+    assert.notInclude(read.text, '[Page 2]');
+    assert.deepEqual(
+      read.figures.map((x: any) => x.figureNumber),
+      ['1', '2']
+    );
+    const vector = await executeSharedTool(tools.get_figure, { figureNumber: '图 2b' }, { context });
+    assert.equal(vector.matchType, 'parent-figure');
+    assert.equal(vector.images[0].width, 1248);
+    const bitmap = await executeSharedTool(tools.get_figure, { figureNumber: 'Fig. 1' }, { context });
+    assert.equal(bitmap.images[0].width, 2);
+    assert.match(bitmap.images[0].dataUrl, /^data:image/);
+    assert.equal((await executeSharedTool(tools.get_figure, { figureNumber: 'S1' }, { context })).errorCode, 'FIGURE_NOT_FOUND');
   });
 
   it('scans from the reading page and identifies optional logos', async function () {

@@ -1,6 +1,6 @@
 import { assert } from 'chai';
-import { buildLibraryTree, getSelectedLibraryItems, isValidTreeItem } from '../../../src/utils/zoteroItemAccess';
-import { getSelectedItemsSchema } from '../../../src/utils/agentSchemas';
+import { buildLibraryTree, getLibraryItems, getSelectedLibraryItems, isValidTreeItem } from '../../../src/utils/zoteroItemAccess';
+import { itemsSchema } from '../../../src/utils/agentSchemas';
 
 function item(fields: Record<string, string>, options: { regular?: boolean; attachment?: boolean; note?: boolean; annotation?: boolean } = {}) {
   return {
@@ -45,56 +45,66 @@ describe('Zotero item access', function () {
       return entry;
     }
 
-    it('returns metadata and reads the current selection again on each call', function () {
+    const getSelection = (options = {}) => getLibraryItems(itemsSchema().parse({ source: 'selected', ...options }), undefined, 64000);
+
+    it('returns metadata and reads the current selection again on each call', async function () {
       selection = [paper(1)];
-      const result = getSelectedLibraryItems();
+      const result = await getSelection();
       assert.equal(result.items[0].itemId, 1);
       assert.equal(result.items[0].abstract, 'An abstract');
       assert.equal(result.items[0].publicationDate, '2026');
       selection = [paper(2)];
-      assert.equal(getSelectedLibraryItems().items[0].itemId, 2);
+      assert.equal((await getSelection()).items[0].itemId, 2);
     });
 
-    it('resolves child attachments, deduplicates parents and lists attachment choices', function () {
+    it('resolves child attachments, deduplicates parents and lists attachment choices', async function () {
       const parent = { ...paper(1), getAttachments: () => [2, 3] };
       stored.set(1, parent);
       const attachment = { ...item({ title: 'PDF' }, { regular: false, attachment: true }), id: 2, parentID: 1 };
       stored.set(2, attachment);
       stored.set(3, { ...attachment, id: 3 });
       selection = [attachment, parent];
-      const result = getSelectedLibraryItems();
+      const result = await getSelection();
       assert.equal(result.total, 1);
       assert.equal(result.selectedCount, 2);
       assert.equal(result.items[0].itemId, 1);
       assert.deepEqual(
-        result.items[0].attachments?.map((entry) => entry.id),
+        result.items[0].attachments?.map((entry) => entry.attachmentId),
         [2, 3]
       );
     });
 
-    it('keeps standalone attachments readable and skips notes, annotations and deleted items', function () {
+    it('keeps standalone attachments readable and skips notes, annotations and deleted items', async function () {
       const attachment = { ...item({ title: 'Standalone PDF' }, { regular: false, attachment: true }), id: 2 };
       stored.set(2, attachment);
       selection = [attachment, item({ title: 'Note' }, { note: true }), item({}, { annotation: true }), { ...paper(3), deleted: true }];
       assert.deepEqual(
-        getSelectedLibraryItems().items.map((entry) => entry.itemId),
+        (await getSelection()).items.map((entry) => entry.itemId),
         [2]
       );
     });
 
-    it('returns an explicit empty result and reports an unavailable pane', function () {
-      assert.deepEqual(getSelectedLibraryItems(), { items: [], selectedCount: 0, total: 0, truncated: false, nextOffset: undefined, remaining: 0 });
+    it('returns an explicit empty result and reports an unavailable pane', async function () {
+      assert.deepEqual(await getSelection(), {
+        source: 'selected',
+        items: [],
+        selectedCount: 0,
+        total: 0,
+        truncated: false,
+        nextOffset: undefined,
+        remaining: 0,
+      });
       scope.Zotero.getMainWindow = () => undefined;
       assert.throws(() => getSelectedLibraryItems(), /library pane is unavailable/);
     });
 
-    it('paginates multiple selections without dropping items', function () {
+    it('paginates multiple selections without dropping items', async function () {
       selection = Array.from({ length: 23 }, (_, index) => paper(index + 1));
-      const first = getSelectedLibraryItems();
+      const first = await getSelection();
       assert.lengthOf(first.items, 20);
       assert.equal(first.nextOffset, 20);
       assert.equal(first.remaining, 3);
-      const last = getSelectedLibraryItems({ offset: first.nextOffset });
+      const last = await getSelection({ offset: first.nextOffset });
       assert.deepEqual(
         last.items.map((entry) => entry.itemId),
         [21, 22, 23]
@@ -104,9 +114,9 @@ describe('Zotero item access', function () {
     });
 
     it('validates pagination bounds and defaults', function () {
-      assert.deepEqual(getSelectedItemsSchema.parse({}), { offset: 0, limit: 20 });
-      for (const input of [{ offset: -1 }, { offset: 0.5 }, { limit: 0 }, { limit: 51 }]) {
-        assert.isFalse(getSelectedItemsSchema.safeParse(input).success);
+      assert.deepEqual(itemsSchema().parse({}), { offset: 0, limit: 20 });
+      for (const input of [{ offset: -1 }, { offset: 0.5 }, { limit: 0 }, { limit: 101 }]) {
+        assert.isFalse(itemsSchema().safeParse(input).success);
       }
     });
   });

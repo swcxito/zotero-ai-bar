@@ -40,6 +40,7 @@ export interface ToolPresentationItem {
   details: CompactToolDetails;
   state: string;
   running: boolean;
+  label?: string;
   isError: boolean;
   defaultExpanded: boolean;
 }
@@ -162,11 +163,26 @@ function buildToolItem(part: any, index: number, t: TranslateFn): ToolPresentati
   const running = state === 'input-streaming' || state === 'input-available' || state === 'approval-requested';
   const isError = state === 'output-error' || state === 'output-denied' || (isCompactToolDisplayOutput(output) && !!output.isError);
 
+  const input = part.input;
+  let labelKey: string | undefined;
+  if (toolName === 'read') {
+    if (input?.fullText) labelKey = 'full';
+    else if (input?.lineRange || input?.pageRange) labelKey = 'text';
+    else labelKey = input?.figures ? 'scan' : 'read';
+  } else if (toolName === 'get_items') labelKey = input?.source === 'selected' ? 'selected' : 'items';
+  else if (toolName === 'get_figure') labelKey = 'figure';
+  else if (toolName === 'glob') labelKey = 'glob';
+  const label = labelKey ? t('tool-call-' + labelKey) : undefined;
   let summary: string;
   let details: CompactToolDetails;
 
   if (running) {
-    summary = t(state === 'approval-requested' ? 'tool-call-status-pending' : 'tool-call-status-running');
+    summary =
+      state === 'approval-requested'
+        ? t('tool-call-status-pending')
+        : label
+          ? String(input?.figureNumber ?? input?.pageRange ?? input?.lineRange ?? input?.query ?? '')
+          : t('tool-call-status-running');
     const deferred = part.toolMetadata?.zaibarUI;
     details = deferred?.kind === 'deferred-text' ? deferred : formatFallbackToolInput(part.input);
   } else if (state === 'output-denied' || state === 'output-error') {
@@ -193,7 +209,8 @@ function buildToolItem(part: any, index: number, t: TranslateFn): ToolPresentati
     state,
     running,
     isError,
-    defaultExpanded: toolName === 'capture_page',
+    label,
+    defaultExpanded: toolName === 'capture_page' || toolName === 'get_figure',
   };
 }
 
@@ -280,6 +297,7 @@ export function deriveMessagePresentation(snapshot: ChatMessageSnapshot, t: Tran
 
     if (typeof part.type === 'string' && isToolUIPart(part)) {
       const item = buildToolItem(part, i, t);
+      if (item?.running && snapshot.toolProgress?.[item.toolCallId]) item.summary = snapshot.toolProgress[item.toolCallId];
       if (item) rawItems.push(item);
       continue;
     }
@@ -446,7 +464,7 @@ export function deriveMessagePresentation(snapshot: ChatMessageSnapshot, t: Tran
     } else if (pendingAsk) {
       activityStatus = t('tool-call-status-pending');
     } else if (runningTool?.kind === 'tool') {
-      activityStatus = `${runningTool.toolName} · ${t('tool-call-status-running')}`;
+      activityStatus = runningTool.label || `${runningTool.toolName} · ${t('tool-call-status-running')}`;
     } else if (streamingReasoning) {
       activityStatus = t('thinking-card-title');
     } else if (hasPendingText) {

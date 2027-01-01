@@ -10,13 +10,18 @@ type ToolResultOutput = ToolResultPart['output'];
 import { z } from 'zod';
 import type { Session, AgentUserAnswer } from './chatManager';
 import type { ChatSessionKind } from './chatWorkspace';
-import { searchItemAttachments, getSelectedLibraryItems, readItemText, searchLibraryItems, buildLibraryTree } from '../utils/zoteroItemAccess';
+import { searchItemAttachments, getLibraryItems, readItemText, searchLibraryItems, buildLibraryTree } from '../utils/zoteroItemAccess';
 import { requestAskUser } from '../ui/hosts/chat/chatUI';
 import { getReaderByTabId } from './tabObserver';
 import { capturePageByNumber, getOrOpenPDFReaderForItem } from './capture';
-import { checkModelSupportsImage } from '../utils/providers';
+import { snapshotGlobalReaderContext } from '../utils/globalReaderContext';
+import { getNumberedFigure, figureIndex, readPDFPages } from './pdfFigures';
+import { calculateContextBudget, estimateTextTokens } from './contextCompaction';
+import type { ReadProgress } from '../utils/pdfText';
+import { splitToolPictures } from '../utils/toolPictures';
+import { checkModelSupportsImage, getActiveModelContextLimit } from '../utils/providers';
 import { addPaperToZotero, searchCrossrefPapers } from './literatureTools';
-import { attachmentSource, getItem, AttachmentSelectionError } from '../utils/attachments';
+import { attachmentSource, getItem, resolveAttachment, AttachmentSelectionError } from '../utils/attachments';
 import { getPref } from '../utils/prefs';
 import { getString } from '../utils/locale';
 import { sessionMessageContainer } from '../utils/chatSessionDOM';
@@ -26,7 +31,9 @@ import {
   grepSchema,
   readSchema,
   explicitItemIdSchema,
-  getSelectedItemsSchema,
+  itemsSchema,
+  globalReadSchema,
+  getFigureSchema,
   globSchema,
   treeSchema,
   translateSchema,
@@ -36,7 +43,8 @@ import {
   type AskUserPayload,
   type GrepPayload,
   type ReadPayload,
-  type GetSelectedItemsPayload,
+  type GetItemsPayload,
+  type GetFigurePayload,
   type GlobPayload,
   type TreePayload,
   type TranslatePayload,
@@ -49,6 +57,8 @@ export type {
   AskUserPayload,
   GrepPayload,
   ReadPayload,
+  GetItemsPayload,
+  GetFigurePayload,
   GlobPayload,
   TreePayload,
   TranslatePayload,
@@ -66,6 +76,9 @@ const sessionKindSchema = z.enum(['article', 'global-agent', 'translation']);
 
 export const documentToolContextSchema = z.object({
   sessionKind: sessionKindSchema,
+  contextLimit: z.number().positive().optional(),
+  systemTokens: z.number().nonnegative().optional(),
+  progress: z.custom<ReadProgress>((v) => typeof v === 'function').optional(),
   defaultItemId: z.number().int().positive().optional(),
 });
 export type DocumentToolContext = z.infer<typeof documentToolContextSchema>;
@@ -100,6 +113,8 @@ export interface AgentToolsContext extends Record<string, unknown> {
   ask_user: AskUserToolContext;
   grep: DocumentToolContext;
   read: ReadToolContext;
+  get_figure: ReadToolContext & { imageSupport: boolean };
+  get_items: DocumentToolContext;
   capture_page: CapturePageToolContext;
   add_paper: NonNullable<AddPaperToolContext>;
 }
@@ -169,7 +184,7 @@ function documentToolItemId(itemId: number | undefined, context: DocumentToolCon
   if (itemId !== undefined) return itemId;
   if (context?.sessionKind === 'global-agent') {
     throw new Error(
-      'The global assistant requires an explicit itemId. Use the current PDF attachment ID from the conversation or find an item with glob or get_selected_items.'
+      'The global assistant requires an explicit itemId. Use the current PDF attachment ID from the conversation or find an item with glob or get_items.'
     );
   }
   if (!context?.defaultItemId) throw new Error('No item specified and no current document is open.');
@@ -269,19 +284,31 @@ export function createAgentToolsContext(
     return promise;
   };
 
+  const system = requestPending?.systemMessage?.content;
   const docBase: DocumentToolContext = {
+    contextLimit: session.codexContextWindow || getActiveModelContextLimit(),
+    systemTokens: typeof system === 'string' ? estimateTextTokens(system) : 0,
+    progress: (phase, done, total, toolCallId) => {
+      if (!requestPending || session.pending !== requestPending || turnSignal?.aborted) return;
+      const label = phase === 'index' ? 'tool-call-index' : phase === 'figures' ? 'tool-call-scan' : 'tool-call-read';
+      const status = done < 0 ? '' : getString(label) + (total ? ' · ' + done + ' / ' + total : '');
+      requestPending.streamRunner?.chunks.pushTransientProgress({ status, toolCallId });
+    },
     sessionKind,
     ...(defaultItemId !== undefined ? { defaultItemId } : {}),
   };
 
+  const read: ReadToolContext = {
+    ...docBase,
+    sessionId,
+    chooseAttachment: (itemId, pdfs, signal) => chooseReadAttachment(itemId, pdfs, sessionId, turnSignal, signal),
+  };
   return {
     ask_user: { askUser },
     grep: { ...docBase },
-    read: {
-      ...docBase,
-      sessionId,
-      chooseAttachment: (itemId, pdfs, signal) => chooseReadAttachment(itemId, pdfs, sessionId, turnSignal, signal),
-    },
+    read,
+    get_items: { ...docBase },
+    get_figure: { ...read, imageSupport },
     capture_page: {
       ...docBase,
       ...(sourceTabId ? { sourceTabId } : {}),
@@ -316,72 +343,139 @@ const grepTool = defineDocumentTool({
   inputSchema: grepSchema,
   globalInputSchema: grepSchema.extend({ itemId: explicitItemIdSchema }),
   contextSchema: documentToolContextSchema,
-  execute: async (input: GrepPayload, options: { context?: DocumentToolContext; abortSignal?: AbortSignal }) => {
+  execute: async (input: GrepPayload, options: ToolOptions<DocumentToolContext>) => {
     const itemId = documentToolItemId(input.itemId, options.context);
-    return searchItemAttachments(itemId, input.pattern, input.useRegex ?? true, input.maxResults ?? 50, input.offset ?? 0, options.abortSignal);
+    try {
+      return await searchItemAttachments(
+        itemId,
+        input.pattern,
+        input.useRegex ?? true,
+        input.maxResults ?? 50,
+        input.offset ?? 0,
+        options.abortSignal,
+        readPDFPages,
+        toolProgress(options)
+      );
+    } finally {
+      options.context?.progress?.('read', -1, 0, options.toolCallId);
+    }
   },
 });
 
+type ToolOptions<C = ReadToolContext> = { context?: C; abortSignal?: AbortSignal; messages?: any[]; toolCallId?: string };
+function toolProgress(options: ToolOptions<DocumentToolContext>): ReadProgress {
+  return (phase, done, total) => options.context?.progress?.(phase, done, total, options.toolCallId);
+}
+function readBudget(options: ToolOptions<DocumentToolContext>) {
+  const { thresholdTokens, estimatedInputTokens } = calculateContextBudget({
+    messages: options.messages ?? [],
+    contextLimit: options.context?.contextLimit ?? getActiveModelContextLimit() ?? 64000,
+    outputAllowance: 4096,
+  });
+  const system = options.messages?.some((x) => x.role === 'system') ? 0 : (options.context?.systemTokens ?? 0);
+  return Math.max(0, thresholdTokens - estimatedInputTokens - system - 1024);
+}
+
+async function withAttachment(
+  input: { itemId?: number },
+  options: ToolOptions,
+  kind: 'pdf' | 'text',
+  run: (attachment: Zotero.Item) => Promise<object | undefined>
+) {
+  const ctx = options.context,
+    signal = options.abortSignal;
+  const id = documentToolItemId(input.itemId, ctx);
+  const strategy = getPref('chat.attachmentReadStrategy');
+  let attachment: Zotero.Item | undefined;
+  signal?.throwIfAborted();
+  try {
+    attachment = resolveAttachment(id, kind, strategy !== 'manual-choice' && strategy !== 'model-choice');
+  } catch (error) {
+    if (!(error instanceof AttachmentSelectionError)) throw error;
+    const candidates = error.candidates;
+    const pdfs = candidates
+      .filter((x) => x.contentType === 'application/pdf')
+      .map((x) => getItem(x.attachmentId))
+      .filter((x): x is Zotero.Item => !!x && !x.deleted);
+    if (strategy !== 'manual-choice' || pdfs.length < 2) return { error: error.message, candidates };
+    const chosen = ctx?.chooseAttachment
+      ? await ctx.chooseAttachment(id, pdfs, signal)
+      : await chooseReadAttachment(id, pdfs, ctx?.sessionId, undefined, signal);
+    if (!chosen) return { error: 'The user cancelled PDF selection. Do not retry or read another attachment for this item in this turn.' };
+    attachment = pdfs.find((x) => x.id === chosen && !x.deleted);
+  }
+  signal?.throwIfAborted();
+  if (!attachment) return { error: 'No readable attachment for item ' + id };
+  try {
+    const result = await run(attachment);
+    signal?.throwIfAborted();
+    return { itemId: id, ...attachmentSource(attachment), title: getItem(attachment.parentID || id)?.getField('title'), ...result };
+  } finally {
+    ctx?.progress?.('read', -1, 0, options.toolCallId);
+  }
+}
+
 const readTool = defineDocumentTool({
   description:
-    'Read metadata and text from a Zotero item by itemId. Supports page-based reading (pageNumber) or line-based reading (startLine/endLine) with surrounding context. Use the parent item ID to apply the user’s attachment reading strategy. If multiple attachment candidates are returned, choose one of those attachment IDs. To read a particular version, pass its attachment ID directly.',
+    'Read text and/or a numbered figure index. Explicitly request fullText:true, figures:true, pageRange or lineRange. Ranges support disjoint positions like 5-10,15,20-25. Pass remainingPageRange or remainingLineRange back as the corresponding range when truncated. Use get_items for metadata.',
   inputSchema: readSchema,
-  globalInputSchema: readSchema.extend({ itemId: explicitItemIdSchema }),
+  globalInputSchema: globalReadSchema,
   contextSchema: readToolContextSchema,
-  execute: async (input: ReadPayload, options: { context?: ReadToolContext; abortSignal?: AbortSignal }) => {
-    const ctx = options.context;
-    const itemId = documentToolItemId(input.itemId, ctx);
-    const { pageNumber, startLine, endLine, contextLines } = input;
-    const strategy = getPref('chat.attachmentReadStrategy');
-    const result = await readItemText(
-      itemId,
-      pageNumber,
-      startLine,
-      endLine,
-      contextLines,
-      strategy !== 'model-choice' && strategy !== 'manual-choice'
+  execute: async (input: ReadPayload, options: ToolOptions) =>
+    withAttachment(input, options, input.pageRange || input.figures ? 'pdf' : 'text', async (item) => {
+      const signal = options.abortSignal,
+        progress = toolProgress(options);
+      let budget = readBudget(options);
+      let index;
+      if (input.figures) {
+        try {
+          index = await figureIndex(item.id, input.pageRange, signal, progress);
+          budget -= estimateTextTokens(JSON.stringify(index));
+          if (budget < 0) return { error: 'Figure index exceeds budget. Request fewer pages with pageRange.', totalPages: index.totalPages };
+        } catch (error) {
+          signal?.throwIfAborted();
+          index = { figureIndexComplete: false, figureError: String(error) };
+        }
+      }
+      if (!input.fullText && !input.pageRange && !input.lineRange) return index;
+      return { ...index, ...(await readItemText(item, input, budget, readPDFPages, signal, progress)) };
+    }),
+});
+
+const figureTool = defineDocumentTool({
+  description:
+    'Get a numbered figure image by printed label. For panels, inspect the returned full figure. Cross-page figures can return multiple images. Requires vision. For unnumbered or ambiguous images use capture_page.',
+  inputSchema: getFigureSchema,
+  globalInputSchema: getFigureSchema.extend({ itemId: explicitItemIdSchema }),
+  contextSchema: readToolContextSchema.extend({ imageSupport: z.boolean() }),
+  toModelOutput: ({ output }) => capturePageOutputToModelOutput(output),
+  execute: async (input: GetFigurePayload, options: ToolOptions<ReadToolContext & { imageSupport: boolean }>) => {
+    if (!options.context?.imageSupport) return { error: 'Vision is required. Use read with figures:true for captions.' };
+    return withAttachment(input, options, 'pdf', (item) =>
+      getNumberedFigure(item.id, input.figureNumber, options.abortSignal, toolProgress(options))
     );
-    if (strategy !== 'manual-choice' || !('error' in result)) return result;
-
-    const pdfs = (result.candidates ?? [])
-      .filter((entry) => entry.contentType === 'application/pdf')
-      .map((entry) => getItem(entry.attachmentId))
-      .filter((item): item is Zotero.Item => !!item && !item.deleted);
-    if (pdfs.length < 2) return result;
-
-    const signal: AbortSignal | undefined = options.abortSignal;
-    const attachmentId = ctx?.chooseAttachment
-      ? await ctx.chooseAttachment(itemId, pdfs, signal)
-      : await chooseReadAttachment(itemId, pdfs, ctx?.sessionId, undefined, signal);
-    signal?.throwIfAborted();
-    if (!attachmentId) return { error: 'The user cancelled PDF selection. Do not retry or read another attachment for this item in this turn.' };
-    if (!pdfs.some((pdf) => pdf.id === attachmentId && !pdf.deleted)) return { error: 'The selected PDF is no longer available.' };
-    return readItemText(attachmentId, pageNumber, startLine, endLine, contextLines);
   },
 });
 
 export const globTool = defineSharedTool({
-  description: 'Search the Zotero library for items matching the query. Returns itemId, key, title, and itemType.',
+  description: 'Search Zotero by keyword or RE2 pattern. Returns lightweight matches and nextOffset. Use get_items for abstracts and attachment IDs.',
   inputSchema: globSchema,
-  execute: async (input: GlobPayload) => {
-    const result = await searchLibraryItems(input.query, {
-      itemType: input.itemType,
-      tag: input.tag,
-      limit: input.limit,
-    });
-    if ('error' in result) {
-      throw new Error(result.error);
-    }
-    return { items: result };
-  },
+  execute: (input: GlobPayload, options: ToolOptions) => searchLibraryItems(input, options.abortSignal),
 });
 
-export const getSelectedItemsTool = defineSharedTool({
-  description:
-    'Get the literature items currently selected in the Zotero library, including metadata and abstracts. Works from the global assistant without an open document. Child attachments resolve to their parent paper, duplicate papers are removed, and notes/annotations are skipped. An empty items array means no literature is selected. Use the returned itemId with read or grep for full text. Pass an attachment ID to read a specific version or when read returns candidates. For pagination, keep the library selection unchanged between calls.',
-  inputSchema: getSelectedItemsSchema,
-  execute: async (input: GetSelectedItemsPayload) => getSelectedLibraryItems(input),
-});
+function itemsTool(globalAssistant: boolean) {
+  return defineSharedTool({
+    description:
+      'Get metadata, abstracts and attachment status. Use source selected for library selection, current for the reader, or itemIds for known IDs. Paginate via nextOffset keeping the selection unchanged.' +
+      (globalAssistant ? ' Explicit source or itemIds required.' : ' Defaults to current article.'),
+    inputSchema: itemsSchema(globalAssistant),
+    contextSchema: documentToolContextSchema,
+    execute: (input: GetItemsPayload, options: ToolOptions<DocumentToolContext>) => {
+      const current = globalAssistant && input.source === 'current' ? snapshotGlobalReaderContext()?.attachmentId : options.context?.defaultItemId;
+      return getLibraryItems(input, current, readBudget(options), options.abortSignal);
+    },
+  });
+}
 
 export const treeTool = defineSharedTool({
   description:
@@ -460,28 +554,20 @@ export function capturePageOutputToModelOutput(output: any): ToolResultOutput {
   if (!output || typeof output !== 'object' || Array.isArray(output)) {
     return { type: 'json', value: output ?? null };
   }
-  const { dataUrl, ...rest } = output as Record<string, unknown>;
-  const imageMatch = typeof dataUrl === 'string' && /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=\r\n]+)$/i.exec(dataUrl);
-  if (!imageMatch) {
-    // Never serialize an invalid or unsupported capture as model-visible text.
-    return { type: 'json', value: dataUrl == null ? output : { ...rest, error: 'Invalid PDF capture image.' } };
-  }
+  const { rest, pictures } = splitToolPictures(output);
+  if (!pictures.length) return { type: 'json', value: rest };
   return {
     type: 'content',
     value: [
       { type: 'text', text: JSON.stringify(rest) },
-      {
-        type: 'file',
-        mediaType: imageMatch[1].toLowerCase(),
-        data: { type: 'data', data: imageMatch[2].replace(/[\r\n]/g, '') },
-      },
+      ...pictures.map(({ mimeType, data }) => ({ type: 'file' as const, mediaType: mimeType, data: { type: 'data' as const, data } })),
     ],
   };
 }
 
 const capturePageTool = defineDocumentTool({
   description:
-    'Capture a specific page of a PDF as an image and display it in the chat. Use this when the user wants to see or analyze a figure, table, diagram, or other visual content from a document. If the target PDF is not open in a reader, it is opened automatically in a background tab without switching away from the current tab. The returned pageNumber can be used with read(pageNumber) or grep/read searches to inspect the same page, nearby caption, and in-text references before explaining the image. Note: this tool produces an image output and requires a vision-capable model. If the current model does not support image input, you should inform the user and handle the request using text-only tools (grep, read) instead, or ask the user to switch to a vision model.',
+    'Capture a specific page of a PDF as an image and display it in the chat. Use this when the user wants to see or analyze a figure, table, diagram, or other visual content from a document. If the target PDF is not open in a reader, it is opened automatically in a background tab without switching away from the current tab. The returned pageNumber can be used with read with pageRange or grep/read searches to inspect the same page, nearby caption, and in-text references before explaining the image. Note: this tool produces an image output and requires a vision-capable model. If the current model does not support image input, you should inform the user and handle the request using text-only tools (grep, read) instead, or ask the user to switch to a vision model.',
   inputSchema: capturePageSchema,
   globalInputSchema: capturePageSchema.extend({ itemId: explicitItemIdSchema }),
   contextSchema: capturePageToolContextSchema,
@@ -532,7 +618,8 @@ export function buildTools(kind?: ChatSessionKind) {
     ask_user: askUserTool,
     grep: grepTool[scope],
     read: readTool[scope],
-    get_selected_items: getSelectedItemsTool,
+    get_items: itemsTool(scope === 'global'),
+    get_figure: figureTool[scope],
     glob: globTool,
     tree: treeTool,
     search_papers: searchPapersTool,

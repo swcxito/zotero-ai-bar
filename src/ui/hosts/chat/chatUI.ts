@@ -71,6 +71,7 @@ export function createChatViewCommands(options: {
       const session = resolveSession();
       showChatImages(anchor, images, index, options.sourceTabId ?? session?.sourceTabId);
     },
+    openPage: (id, page) => void openCitation(id, page),
     openUrl: (url) => {
       if (!/^https?:\/\//i.test(url.trim())) return;
       try {

@@ -145,10 +145,9 @@ export function buildTimeoutConfig(params: {
     // Only bound non-interactive local/search tools; ask_user, read (manual PDF
     // picker), capture_page, and add_paper intentionally have no forced timeout.
     base.tools = {
-      grepMs: 60_000,
       globMs: 30_000,
       treeMs: 30_000,
-      get_selected_itemsMs: 15_000,
+      get_itemsMs: 15_000,
       search_papersMs: 45_000,
     };
   }

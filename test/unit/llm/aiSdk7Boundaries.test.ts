@@ -185,14 +185,24 @@ describe('SDK 7 migration boundaries', function () {
       const calls = [1, 2].map((pageNumber) => ({
         type: 'tool-call' as const,
         toolCallId: 'c' + pageNumber,
-        toolName: 'capture_page',
-        input: { pageNumber },
+        toolName: pageNumber === 1 ? 'capture_page' : 'get_figure',
+        input: pageNumber === 1 ? { pageNumber } : { figureNumber: '4-20' },
       }));
       const results = calls.map(({ toolCallId, toolName, input }) => ({
         type: 'tool-result' as const,
         toolCallId,
         toolName,
-        output: capturePageOutputToModelOutput({ ...input, dataUrl: image }),
+        output: capturePageOutputToModelOutput(
+          toolName === 'capture_page'
+            ? { ...input, dataUrl: image }
+            : {
+                ...input,
+                images: [
+                  { pageNumber: 116, dataUrl: image },
+                  { pageNumber: 117, dataUrl: image },
+                ],
+              }
+        ),
       }));
       const messages: ModelMessage[] = [
         {
@@ -223,6 +233,7 @@ describe('SDK 7 migration boundaries', function () {
           replies.map((reply: any) => reply.call_id),
           ['c1', 'c2']
         );
+        assert.lengthOf(replies[1].output, 3);
         for (const reply of replies) {
           assert.notInclude(reply.output[0].text, 'iVBOR');
           assert.include(reply.output[1], { type: 'input_image', image_url: image });
@@ -241,7 +252,7 @@ describe('SDK 7 migration boundaries', function () {
       const images = body.messages.at(-1).content.filter((p: any) => p.type === 'image_url');
       assert.deepEqual(
         images.map((p: any) => p.image_url.url),
-        [image, image]
+        [image, image, image]
       );
     });
   }

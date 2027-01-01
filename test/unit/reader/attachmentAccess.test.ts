@@ -38,11 +38,10 @@ describe('shared attachment access', function () {
   it('requires an explicit file for ambiguous reads and preserves an explicit attachment', async function () {
     assert.throws(() => resolveAttachment(1), AttachmentSelectionError);
     assert.equal(resolveAttachment(12)?.id, 12);
-    const result = await readItemText(1, undefined, 1);
-    assert.property(result, 'candidates');
-    const text = await readItemText(12, undefined, 1, 2);
-    assert.include((text as any).text, 'needle C');
-    assert.equal((text as any).attachmentId, 12);
+    const text = await readItemText(resolveAttachment(12)!, { lineRange: '1-2' }, 5000, async () => {
+      throw new Error('Unexpected PDF read');
+    });
+    assert.include(text.text, 'needle C');
   });
 
   it('paginates across files, annotates provenance and never invents non-PDF pages', async function () {

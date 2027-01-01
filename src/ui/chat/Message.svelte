@@ -182,6 +182,9 @@
   {:else if item.kind === 'tool'}
     <ToolCard
       name={item.toolName}
+      label={item.label}
+      running={item.running}
+      openPage={commands?.openPage}
       summary={item.summary}
       details={item.details}
       expanded={isCardExpanded(item.key, item.defaultExpanded)}

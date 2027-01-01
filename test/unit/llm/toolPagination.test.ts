@@ -1,6 +1,6 @@
 import { assert } from 'chai';
 import { grepInTextPaginated } from '../../../src/utils/textSearch';
-import { formatLinesLimited } from '../../../src/utils/zoteroItemAccess';
+import { formatDocument } from '../../../src/utils/documentRead';
 
 describe('Agent tool pagination limits', function () {
   it('paginates grep results with exact continuation metadata', function () {
@@ -28,13 +28,13 @@ describe('Agent tool pagination limits', function () {
 
   it('caps read output by both lines and characters and exposes the continuation boundary', function () {
     const manyLines = Array.from({ length: 6000 }, (_, index) => `line ${index}`);
-    const lineCapped = formatLinesLimited(manyLines, 0, manyLines.length);
-    assert.equal(lineCapped.end, 5000);
+    const lineCapped = formatDocument(manyLines, { lineRange: '1-6000', contextLines: 0 }, Infinity, true);
+    assert.include(lineCapped, { remainingLineRange: '5001-6000' });
     assert.isTrue(lineCapped.truncated);
     const largeLines = Array.from({ length: 1000 }, () => 'x'.repeat(1000));
-    const charCapped = formatLinesLimited(largeLines, 0, largeLines.length);
+    const charCapped = formatDocument(largeLines, { lineRange: '1-1000' }, Infinity, true);
     assert.isBelow(charCapped.text.length, 250001);
     assert.isTrue(charCapped.truncated);
-    assert.isAbove(charCapped.end, 0);
+    assert.isNotEmpty(charCapped.text);
   });
 });

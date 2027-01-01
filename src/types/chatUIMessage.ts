@@ -64,6 +64,7 @@ export type CompactToolDetails =
   | string
   | { kind: 'deferred-text'; payloadRef: string; preview: string; length: number }
   | { kind: 'grep'; params: string[]; results?: string; payloadRef?: string }
+  | { kind: 'figures'; pages: { payloadRef: string; pageNumber: number }[]; attachmentId: number; caption: string; title?: string }
   | { kind: 'image'; payloadRef: string; pageNumber?: number }
   | { kind: 'answers'; answers: Answer[] }
   | { kind: 'error'; message: string };
@@ -100,6 +101,7 @@ export interface ChatMessageSnapshot {
   message: ChatUIMessage;
   /** Ephemeral status from transient `data-progress` events; never enters history. */
   transientStatus?: string;
+  toolProgress?: Record<string, string>;
   /** Authoritative final answer Markdown for copy/preview (excludes commentary, reasoning, tools, sources). */
   answerMarkdown: string;
   /** Assistant Markdown committed to non-agent history (excludes explicit commentary/pre-final text; preserves unphased multi-segment replies). */
@@ -152,6 +154,7 @@ export interface ChatViewCommands {
   submitAsk: (requestId: string, answers: Answer[]) => void;
   locateReference?: (location?: ReferenceLocation) => MessageProps['locate'];
   openImage: (anchor: HTMLElement, images: (string | ChatImage)[], index: number) => void;
+  openPage?: (attachmentId: number, page: number) => void;
   openUrl: (url: string) => void;
   copyText: (text: string) => boolean;
   retryMessage?: (messageId: string) => void;

@@ -77,7 +77,7 @@ describe('Selected library papers in real Zotero', function () {
   });
 
   async function selected(input = {}) {
-    return executeSharedTool(tools.get_selected_items, input, {});
+    return executeSharedTool(tools.get_items, { source: 'selected', ...input }, { context: createAgentToolsContext(session).get_items });
   }
 
   it('reads a real multi-selection from a global session and paginates it', async function () {
@@ -92,12 +92,24 @@ describe('Selected library papers in real Zotero', function () {
     assert.isFalse(next.truncated);
   });
 
+  it('searches the real library via native and regex search, then fetches details by ID', async function () {
+    for (const args of [{ query: 'Selected library paper' }, { query: '^selected library p.per$', useRegex: true }]) {
+      const found = await executeSharedTool(tools.glob, args, {});
+      assert.include(
+        found.items.map((i: any) => i.itemId),
+        first.id
+      );
+      const details = await executeSharedTool(tools.get_items, { itemIds: [first.id] }, { context: createAgentToolsContext(session).get_items });
+      assert.equal(details.items[0].attachments[0].attachmentId, attachment.id);
+    }
+  });
+
   it('passes a selected paper ID to the real read handler and extracts its PDF text', async function () {
     await pane.selectItem(first.id);
     const result = await selected();
     const read = await executeSharedTool(
       tools.read,
-      { itemId: result.items[0].itemId, pageNumber: 1 },
+      { itemId: result.items[0].itemId, pageRange: '1' },
       { context: createAgentToolsContext(session).read }
     );
     assert.equal(read.title, first.getField('title'));
@@ -131,7 +143,7 @@ describe('Selected library papers in real Zotero', function () {
 
   it('requires explicit document IDs in the global assistant and retains article defaults', async function () {
     const calls = [
-      ['read', { pageNumber: 1 }],
+      ['read', { pageRange: '1' }],
       ['grep', { pattern: 'fixture' }],
       ['capture_page', { pageNumber: 1 }],
     ] as const;
@@ -143,7 +155,7 @@ describe('Selected library papers in real Zotero', function () {
     }
     const articleRead = await executeSharedTool(
       article.read,
-      { pageNumber: 1 },
+      { pageRange: '1' },
       { context: { sessionKind: 'article', defaultItemId: attachment.id } }
     );
     assert.equal(articleRead.attachmentId, attachment.id);
@@ -566,7 +578,7 @@ describe('Selected library papers in real Zotero', function () {
     await translated.saveTx();
     const preference = getPref('chat.attachmentReadStrategy');
     try {
-      const read = (itemId: number) => executeSharedTool(tools.read, { itemId, pageNumber: 1 }, { context: createAgentToolsContext(session).read });
+      const read = (itemId: number) => executeSharedTool(tools.read, { itemId, pageRange: '1' }, { context: createAgentToolsContext(session).read });
       const candidateIds = async () => (await read(first.id)).candidates.map((entry: { attachmentId: number }) => entry.attachmentId);
       setPref('chat.attachmentReadStrategy', 'prefer-original');
       assert.equal((await read(first.id)).attachmentId, attachment.id);
@@ -597,7 +609,7 @@ describe('Selected library papers in real Zotero', function () {
     const doc = win.document;
     const originalId = second.getAttachments()[0];
     const turn = new win.AbortController();
-    const read = (input: { itemId: number; pageNumber?: number; startLine?: number }, signal = turn.signal) =>
+    const read = (input: { itemId: number; pageRange?: string; lineRange?: string }, signal = turn.signal) =>
       executeSharedTool(tools.read, input, {
         context: createAgentToolsContext(session, { turnSignal: signal }).read,
         abortSignal: signal,
@@ -636,7 +648,7 @@ describe('Selected library papers in real Zotero', function () {
     observer.observe(doc.body ?? doc.documentElement, { childList: true, subtree: true });
     try {
       setPref('chat.attachmentReadStrategy', 'manual-choice');
-      assert.equal((await read({ itemId: second.id, pageNumber: 1 })).attachmentId, originalId);
+      assert.equal((await read({ itemId: second.id, pageRange: '1' })).attachmentId, originalId);
 
       const translated = await Zotero.Attachments.importFromFile({ file: pdfPath, parentItemID: second.id });
       created.push(translated.id);
@@ -644,11 +656,11 @@ describe('Selected library papers in real Zotero', function () {
       translated.setField('title', 'Other paper-dual');
       await translated.saveTx();
 
-      assert.equal((await read({ itemId: second.id })).itemId, second.id);
-      assert.equal((await read({ itemId: originalId, pageNumber: 1 })).attachmentId, originalId);
+      assert.isFalse(tools.read.inputSchema.safeParse({ itemId: second.id }).success);
+      assert.equal((await read({ itemId: originalId, pageRange: '1' })).attachmentId, originalId);
       assert.equal(prompts, 0);
 
-      const results = await Promise.all([read({ itemId: second.id, pageNumber: 1 }), read({ itemId: second.id, startLine: 1 })]);
+      const results = await Promise.all([read({ itemId: second.id, pageRange: '1' }), read({ itemId: second.id, lineRange: '1' })]);
       if (dialogError) throw dialogError;
       assert.deepEqual(
         results.map((result) => result.attachmentId),
@@ -658,12 +670,12 @@ describe('Selected library papers in real Zotero', function () {
 
       accept = false;
       const nextTurn = new win.AbortController();
-      const cancelled = await read({ itemId: second.id, pageNumber: 1 }, nextTurn.signal);
+      const cancelled = await read({ itemId: second.id, pageRange: '1' }, nextTurn.signal);
       if (dialogError) throw dialogError;
       assert.include(cancelled.error, 'cancelled PDF selection');
       assert.notProperty(cancelled, 'text');
       assert.notProperty(cancelled, 'candidates');
-      await read({ itemId: second.id, pageNumber: 1 }, nextTurn.signal);
+      await read({ itemId: second.id, pageRange: '1' }, nextTurn.signal);
       if (dialogError) throw dialogError;
       assert.equal(prompts, 2);
     } finally {

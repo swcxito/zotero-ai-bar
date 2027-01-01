@@ -1280,6 +1280,7 @@ globalThis.__claudeToolsFixture = {
   end: (_session, ui) => toolEvents.push(['end', ui.toolName, ui.output?.error ? 'error' : (ui.output?.translatedText ?? 'ok')]),
 };
 let toolsCode = stripTypeScriptTypes(await source('../subscriptionTools'));
+toolsCode = toolsCode.replace(/import [^;]*splitToolPictures[^;]*;/, stripTypeScriptTypes(await source('../../utils/toolPictures')));
 toolsCode = toolsCode.replace(/import \{ asSchema[^;]+;/, 'const asSchema = (...a) => globalThis.__claudeToolsFixture.asSchema(...a);');
 toolsCode = toolsCode.replace(
   /import \{ createAgentToolsContext, executeSharedTool, getSharedToolDefinitions \} from '[^']+';/,

@@ -1062,6 +1062,7 @@ globalThis.__agyToolFixture = {
   end: (_s, info) => toolEvents.push(['end', info.toolName]),
 };
 let toolsCode = stripTypeScriptTypes(await source('../subscriptionTools'));
+toolsCode = toolsCode.replace(/import [^;]*splitToolPictures[^;]*;/, stripTypeScriptTypes(await source('../../utils/toolPictures')));
 toolsCode = toolsCode.replace(/import \{ asSchema[^;]+;/, 'const asSchema = globalThis.__agyToolFixture.asSchema;');
 toolsCode = toolsCode.replace(
   /import \{ createAgentToolsContext, executeSharedTool, getSharedToolDefinitions \} from '[^']+';/,

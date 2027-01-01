@@ -3,6 +3,8 @@
     grep: 'Search',
     read: 'Book',
     get_selected_items: 'Book',
+    get_items: 'Book',
+    get_figure: 'Screenshot',
     glob: 'FolderOpen',
     tree: 'Tree',
     search_papers: 'Search',
@@ -24,6 +26,9 @@
 
   let {
     name,
+    label,
+    running = false,
+    openPage,
     summary,
     details,
     expanded = $bindable(false),
@@ -34,6 +39,9 @@
     onElement,
   }: {
     name: string;
+    label?: string;
+    running?: boolean;
+    openPage?: (id: number, page: number) => void;
     summary: string;
     details: ToolDetails;
     expanded?: boolean;
@@ -111,8 +119,11 @@
     aria-expanded={expanded}
     onclick={handleToggle}
   >
-    <span class="tool-call-icon flex shrink-0 items-center justify-center"><Icon name={ICON_MAP[name] || 'Wrench'} /></span>
-    <span class="tool-call-name shrink-0 text-xs font-semibold leading-none text-skin-base">{name}</span>
+    <span class="tool-call-icon flex shrink-0 items-center justify-center" aria-busy={running}>
+      {#if running}<span class="size-3 animate-spin rounded-full border-2 border-current border-r-transparent motion-reduce:animate-none"
+        ></span>{:else}<Icon name={ICON_MAP[name] || 'Wrench'} />{/if}
+    </span>
+    <span class="tool-call-name shrink-0 text-xs font-semibold leading-none text-skin-base">{label || name}</span>
     <span class="tool-call-summary truncate text-xs leading-none text-skin-muted">{summary}</span>
     <span
       class="tool-call-chevron ml-auto flex shrink-0 items-center justify-center text-skin-muted transition-transform duration-300"
@@ -144,6 +155,21 @@
           </div>
           <div class="whitespace-pre-wrap">{resolvedGrepResults}</div>
         </div>
+      {:else if details.kind === 'figures'}
+        {@const figure = details}
+        {#if figure.title}<div class="mb-2">{figure.title}</div>{/if}
+        {#each figure.pages as page}
+          {@const src = resolvePayload?.(page.payloadRef)}
+          {#if src}
+            <button type="button" onclick={(event) => openImage?.(rootEl ?? event.currentTarget, [src], 0)}>
+              <img {src} alt={summary} class="max-h-96 max-w-full cursor-pointer rounded-skin-sm object-contain" />
+            </button>
+          {/if}
+          <button class="block cursor-pointer underline" type="button" onclick={() => openPage?.(figure.attachmentId, page.pageNumber)}
+            >p. {page.pageNumber}</button
+          >
+        {/each}
+        <div class="mt-1 whitespace-pre-wrap">{figure.caption}</div>
       {:else if details.kind === 'image'}
         {#if resolvedImageSrc}
           <button

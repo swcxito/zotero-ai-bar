@@ -17,7 +17,7 @@ export const compatibleToolImages: LanguageModelMiddleware = {
         continue;
       }
       const content = message.content.map((part) => {
-        if (part.type !== 'tool-result' || part.toolName !== 'capture_page' || part.output.type !== 'content') return part;
+        if (part.type !== 'tool-result' || !['capture_page', 'get_figure'].includes(part.toolName) || part.output.type !== 'content') return part;
         const text: string[] = [];
         const start = images.length;
         for (const item of part.output.value) {

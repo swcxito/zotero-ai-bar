@@ -5,6 +5,7 @@
  * This file is part of Zotero AI Bar.
  */
 
+import { parseRanges } from './readRanges';
 import { z } from 'zod';
 import { translationFields } from './translation';
 
@@ -65,36 +66,79 @@ export const grepSchema = z.object({
 
 export type GrepPayload = z.infer<typeof grepSchema>;
 
-export const readSchema = z.object({
-  itemId: z.number().optional().describe('The Zotero item or attachment ID to read. Omit to use the current document.'),
-  pageNumber: z.number().int().min(1).optional().describe('Read a specific page by page number (1-based).'),
-  startLine: z.number().int().min(1).optional().describe('Start line number (1-based). Use with endLine to read a line range.'),
-  endLine: z.number().int().min(1).optional().describe('End line number (inclusive).'),
-  contextLines: z.number().int().min(0).max(10).optional().describe('Context lines to include before and after the target range (default 2).'),
-});
-
+const range = z
+  .string()
+  .max(8192)
+  .superRefine((value, ctx) => {
+    try {
+      parseRanges(value);
+    } catch (error) {
+      ctx.addIssue({ code: 'custom', message: (error as Error).message });
+    }
+  });
+const readFields = z
+  .object({
+    itemId: z.number().int().positive().optional().describe('Zotero item or attachment ID. Defaults to this article.'),
+    fullText: z.boolean().optional().describe('Read the entire document text. Cannot be combined with a range.'),
+    figures: z.boolean().optional().describe('Return the numbered figure index without image data. Can combine with fullText or pageRange.'),
+    pageRange: range.optional().describe('One-based PDF pages, e.g. 5-10,15,20-25.'),
+    lineRange: range.optional().describe('One-based global lines, e.g. 15,30-42.'),
+    contextLines: z.number().int().min(0).max(10).optional().describe('Surrounding lines for lineRange only (default 2).'),
+  })
+  .strict();
+function validateRead(input: z.infer<typeof readFields>, ctx: z.RefinementCtx) {
+  if (!input.fullText && !input.figures && !input.pageRange && !input.lineRange)
+    ctx.addIssue({ code: 'custom', message: 'MISSING_READ_TARGET: Specify fullText: true, figures: true, pageRange, or lineRange.' });
+  if (
+    [input.fullText, input.pageRange, input.lineRange].filter(Boolean).length > 1 ||
+    (input.lineRange && input.figures) ||
+    (input.contextLines !== undefined && !input.lineRange)
+  )
+    ctx.addIssue({
+      code: 'custom',
+      message: 'Choose one of fullText, pageRange or lineRange. Only lineRange accepts contextLines and cannot include figures.',
+    });
+}
+export const readSchema = readFields.superRefine(validateRead);
+export const globalReadSchema = readFields.extend({ itemId: explicitItemIdSchema }).superRefine(validateRead);
 export type ReadPayload = z.infer<typeof readSchema>;
+export const getFigureSchema = z
+  .object({
+    itemId: z.number().int().positive().optional().describe('Zotero item or attachment ID. Defaults to this article.'),
+    figureNumber: z.string().trim().min(1).max(100).describe('Printed figure label, e.g. 2, 3b, 4-20, A-3, S1, Extended Data 2.'),
+  })
+  .strict();
+export type GetFigurePayload = z.infer<typeof getFigureSchema>;
 
-export const getSelectedItemsSchema = z.object({
-  offset: z.number().int().min(0).optional().default(0).describe('Zero-based offset for paginating the selected literature items.'),
-  limit: z.number().int().min(1).max(50).optional().default(20).describe('Maximum selected items to return (default 20, max 50).'),
-});
-
-export type GetSelectedItemsPayload = z.infer<typeof getSelectedItemsSchema>;
+const pagination = { offset: z.number().int().nonnegative().default(0), limit: z.number().int().min(1).max(100).default(20) };
+export function itemsSchema(globalAssistant = false) {
+  return z
+    .object({
+      source: z
+        .enum(['current', 'selected', 'ids'])
+        .optional()
+        .describe('Current reader, selected library items, or explicit IDs. Inferred from itemIds; defaults to current in article mode.'),
+      itemIds: z.array(explicitItemIdSchema).min(1).optional(),
+      ...pagination,
+    })
+    .strict()
+    .superRefine(({ source, itemIds }, ctx) => {
+      if ((source === 'ids' && !itemIds) || (source && source !== 'ids' && itemIds) || (globalAssistant && !source && !itemIds))
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Specify current, selected or a non-empty itemIds list. Do not combine current or selected with itemIds.',
+        });
+    });
+}
+export type GetItemsPayload = z.infer<ReturnType<typeof itemsSchema>>;
 
 export const globSchema = z.object({
-  query: z.string().describe('Search query string (title, author, abstract, etc.).'),
-  itemType: z.string().optional().describe('Filter by Zotero item type, e.g. journalArticle, book.'),
-  tag: z.string().optional().describe('Filter by tag.'),
-  limit: z
-    .number()
-    .int()
-    .min(1)
-    .max(50)
-    .optional()
-    .describe(
-      'Maximum number of results to return. Use the returned itemId with the `read` tool to inspect the full text or metadata of any result.'
-    ),
+  query: z.string().trim().min(1).describe('Search title, creators, year, abstract and DOI.'),
+  useRegex: z.boolean().default(false).describe('Use a case-insensitive RE2 pattern instead of ordinary search.'),
+  itemType: z.string().optional(),
+  tag: z.string().optional(),
+  offset: pagination.offset,
+  limit: z.number().int().min(1).max(500).default(50),
 });
 
 export type GlobPayload = z.infer<typeof globSchema>;

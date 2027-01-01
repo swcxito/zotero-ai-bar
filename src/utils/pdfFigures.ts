@@ -12,6 +12,8 @@ interface Line extends Box {
 }
 export interface FigureRegion extends Box {
   filtered?: boolean;
+  pixels?: [number, number];
+  panels?: string[];
   caption?: string;
 }
 interface TextItem {
@@ -111,7 +113,25 @@ function linesOf(page: PageLayout) {
 }
 
 const figureStart =
-  /^(?:(?:supplementary\s+|extended data\s+)?fig(?:ure)?\.?\s*|[图圖]\s*)(?:[a-z]?\d+(?:[.\-–]\d+)*[a-z]?|[一二三四五六七八九十]+)(?![a-z0-9])/i;
+  /^(?:(?:(supplementary|extended\s+data)\s+)?fig(?:ure)?\.?\s*|[图圖]\s*)([a-z][-–.]?\d+(?:[.\-–]\d+)*|\d+(?:[.\-–]\d+)*|[一二三四五六七八九十]+)(?:([a-z])|\(([a-z])\))?(?![a-z0-9])/i;
+
+export function figureLabel(value: string, caption = false) {
+  let text = value.normalize('NFKC').trim().replace(/[–—−]/g, '-');
+  if (!caption && !figureStart.test(text))
+    text = /^(supplementary|extended\s+data)\s+/i.test(text) ? text.replace(/^(supplementary|extended\s+data)\s+/i, '$1 Figure ') : 'Figure ' + text;
+  const match = figureStart.exec(text);
+  if (!match || (!caption && match[0] !== text)) return;
+  let number = match[2].toUpperCase();
+  if (/^[一二三四五六七八九十]+$/.test(number)) {
+    const digits = '〇一二三四五六七八九';
+    const [a, b] = number.split('十');
+    number = String(b === undefined ? digits.indexOf(a) : (a ? digits.indexOf(a) : 1) * 10 + digits.indexOf(b));
+  }
+  if (match[1]) number = /extended/i.test(match[1]) ? 'Extended Data ' + number : /^S\d/.test(number) ? number : 'Supplementary ' + number;
+  const panel = (match[3] || match[4] || '').toLowerCase();
+  return { number: number + panel, parent: number, panel };
+}
+
 const tableStart = /^(?:(?:supplementary\s+)?tab(?:le)?\.?|表)\s*(?:[a-z]?\d+(?:[.\-–]\d+)*[a-z]?|[ivxlcdm]+|[一二三四五六七八九十]+)(?![a-z0-9])/i;
 
 interface Caption extends Line {
@@ -125,7 +145,7 @@ function captionsOf(lines: Line[]) {
     const prefix = table ?? line.text.match(figureStart);
     if (
       !prefix ||
-      /^\s*(?:shows?\b|illustrates?\b|depicts?\b|presents?\b|summarizes?\b|lists?\b|compares?\b|is\b|所示|显示|展示|中|列出|给出)/i.test(
+      /^\s*(?:\([a-z]\)\s*(?:and|shows?)\b|with\s+Equation\b|shows?\b|illustrates?\b|depicts?\b|presents?\b|summarizes?\b|lists?\b|compares?\b|is\b|所示|显示|展示|中|列出|给出)/i.test(
         line.text.slice(prefix[0].length)
       )
     )
@@ -179,7 +199,7 @@ function graphics(page: PageLayout, includePaths: boolean) {
   const stack: number[][] = [];
   const images: Box[] = [],
     paths: Box[] = [];
-  function add(m: number[], rect = [0, 0, 1, 1], vector = false) {
+  function add(m: number[], rect = [0, 0, 1, 1], vector = false, pixels?: [number, number]) {
     const box = bounds(m, rect);
     box.left = Math.max(0, box.left);
     box.top = Math.max(0, box.top);
@@ -190,7 +210,10 @@ function graphics(page: PageLayout, includePaths: boolean) {
     if (!(w >= 0 && h >= 0) || (w > page.width * 0.94 && h > page.height * 0.94)) return;
     if (vector) {
       if (w + h > 2 && paths.length < 20000) paths.push(box);
-    } else if (w >= 24 && h >= 24 && w * h >= 1600) images.push(box);
+    } else if (w >= 24 && h >= 24 && w * h >= 1600) {
+      if (pixels && pixels[0] > 0 && pixels[1] > 0) Object.assign(box, { pixels: Math.abs(m[1]) > Math.abs(m[0]) ? [pixels[1], pixels[0]] : pixels });
+      images.push(box);
+    }
   }
   const { fnArray, argsArray } = page.operators;
   for (let i = 0; i < fnArray.length; i++) {
@@ -213,7 +236,7 @@ function graphics(page: PageLayout, includePaths: boolean) {
       case Op.Mask:
       case Op.Image:
       case Op.Inline:
-        add(matrix);
+        add(matrix, undefined, false, [args[1] ?? args[0]?.width, args[2] ?? args[0]?.height]);
         break;
       case Op.InlineGroup:
         for (const entry of args[1]) add(multiply(matrix, entry.transform));
@@ -310,7 +333,12 @@ export function findPdfFigures(page: PageLayout): FigureRegion[] {
   const { images, paths } = graphics(page, captions.length > 0);
   const figures: FigureRegion[] = [];
   const assigned = new Map<Line, FigureRegion>();
-  const candidates = [...images, ...vectorRegions(paths)].sort(byPosition);
+  const candidates = [
+    ...images,
+    ...vectorRegions(paths).filter(
+      (v) => !images.some((i) => v.left <= i.left + 1 && v.right >= i.right - 1 && Math.abs(i.top - v.top) < 2 && Math.abs(i.bottom - v.bottom) < 17)
+    ),
+  ].sort(byPosition);
   const raster = new Set(images);
   const headings = headingsOf(captions, candidates);
   for (const box of candidates) {
@@ -335,8 +363,10 @@ export function findPdfFigures(page: PageLayout): FigureRegion[] {
       continue;
     }
     const previous = assigned.get(best);
-    if (previous) Object.assign(previous, union(previous, box));
-    else {
+    if (previous) {
+      Object.assign(previous, union(previous, box));
+      delete previous.pixels;
+    } else {
       const figure = { ...box, caption: best.text };
       assigned.set(best, figure);
       figures.push(figure);
@@ -353,11 +383,56 @@ export function findPdfFigures(page: PageLayout): FigureRegion[] {
         captions.some((caption) => line.bottom >= caption.top && line.top <= caption.bottom && (caption === ownCaption || overlap(caption, line) > 0))
       )
         continue;
-      Object.assign(figure, union(figure, line));
+      const expanded = union(figure, line);
+      if (width(expanded) > width(figure) + 1 || height(expanded) > height(figure) + 1) delete figure.pixels;
+      Object.assign(figure, expanded);
     }
   }
   for (const figure of figures) {
+    const panels = lines
+      .filter((l) => l.top >= figure.top - 2 && l.bottom <= figure.bottom + 32 && overlap(figure, l) > 0 && /^\([a-z]\)(?:\s|$)/i.test(l.text))
+      .map((l) => l.text[1].toLowerCase());
+    if (panels.length) {
+      figure.panels = panels;
+      for (const l of lines)
+        if (l.top >= figure.bottom - 1 && l.bottom <= figure.bottom + 32 && overlap(figure, l) > 0 && /^\([a-z]\)/i.test(l.text)) {
+          Object.assign(figure, union(figure, l));
+          delete figure.pixels;
+        }
+    }
     if (!figure.caption && looksDecorative(figure, page, lines, figures)) figure.filtered = true;
   }
   return figures.sort(byPosition);
+}
+
+export function agentFigureSize(region: FigureRegion) {
+  const [w, h] = region.pixels ?? [width(region), height(region)];
+  const scale = 1248 / Math.max(w, h);
+  const ratio = region.pixels ? Math.min(1, scale) : scale;
+  return { width: Math.max(1, Math.round(w * ratio)), height: Math.max(1, Math.round(h * ratio)) };
+}
+
+export function numberedFigures(pages: Map<number, FigureRegion[]>) {
+  const entries = [];
+  for (const [pageNumber, regions] of pages) {
+    for (const region of regions) {
+      if (!region.caption) continue;
+      const label = figureLabel(region.caption, true);
+      if (!label) continue;
+      const parts = [{ pageNumber, region }];
+      const previous = pages.get(pageNumber - 1)?.at(-1);
+      // A caption under panel (b) on the next page can cover an uncaptioned
+      // (a) at the foot of the previous page. Do not join mere text references.
+      if (previous && !previous.caption && previous.panels?.at(-1) === 'a' && region.panels?.[0] === 'b' && region === regions[0])
+        parts.unshift({ pageNumber: pageNumber - 1, region: previous });
+      entries.push({
+        figureNumber: label.number,
+        caption: region.caption,
+        pageNumber: parts[0].pageNumber,
+        pageNumbers: parts.map((p) => p.pageNumber),
+        parts,
+      });
+    }
+  }
+  return entries;
 }
