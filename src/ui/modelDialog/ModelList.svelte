@@ -4,6 +4,7 @@
   import InlineButton from '../shared/InlineButton.svelte';
   import IconButton from '../shared/IconButton.svelte';
   import Icon from '../shared/Icon.svelte';
+  import ChoiceControl from '../shared/ChoiceControl.svelte';
   let {
     models,
     t,
@@ -21,15 +22,15 @@
 <div class="model-card-list flex flex-col gap-2" id={subscription ? subscription.key + '-model-list' : undefined} class:px-4={!!edit}>
   {#each models as row (edit ? row : row.id)}
     <div data-model-id={row.id} class="flex items-center gap-3 rounded-skin-sm bg-skin-raised p-2 transition-all duration-300">
-      <input
-        type="checkbox"
-        aria-label={t('model-dialog-model-label') + ': ' + row.name}
+      <ChoiceControl
+        kind="checkbox"
+        ariaLabel={t('model-dialog-model-label') + ': ' + row.name}
         checked={row.enabled}
-        onchange={(e) => {
-          row.enabled = e.currentTarget.checked;
+        class="mx-1"
+        onchange={(next) => {
+          row.enabled = next;
           if (subscription) enableModel?.(subscription.providerId, row.id, row.enabled);
         }}
-        class="mx-1 h-4 w-4 shrink-0 cursor-pointer rounded border-skin-control bg-skin-surface accent-skin-accent"
       />
       <div class="relative flex min-w-0 flex-1 items-center">
         {#if edit}

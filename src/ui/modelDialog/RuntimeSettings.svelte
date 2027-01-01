@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { DialogProps, Subscription } from './contract';
+  import ChoiceControl from '../shared/ChoiceControl.svelte';
   let { card, t }: { card: Subscription; t: DialogProps['t'] } = $props();
   const options = $derived(card.settings);
   const button =
@@ -31,15 +32,14 @@
       class="my-2 w-full rounded-skin-sm border border-skin-control bg-skin-raised px-3 py-2 text-skin-base"
     />
     {#if options.onAllowCustom}
-      <label class="my-2 flex cursor-pointer items-start gap-2 text-skin-base">
-        <input
-          type="checkbox"
+      <label class="my-2 flex cursor-pointer items-center gap-2 text-skin-base">
+        <ChoiceControl
+          kind="checkbox"
           id="claude-code-allow-custom-settings"
-          class="mt-0.5 shrink-0 accent-skin-accent"
           disabled={card.busy}
           checked={options.allowCustom}
-          onchange={(e) => {
-            options.allowCustom = e.currentTarget.checked;
+          onchange={(next) => {
+            options.allowCustom = next;
             options.onAllowCustom?.(options.allowCustom, options.path.trim());
           }}
         />

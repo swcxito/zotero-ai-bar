@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { AppsData, DialogProps } from './contract';
   import InlineButton from '../shared/InlineButton.svelte';
+  import ChoiceControl from '../shared/ChoiceControl.svelte';
   let { apps, t }: Pick<DialogProps, 't'> & { apps: AppsData } = $props();
 </script>
 
@@ -18,13 +19,12 @@
     <p role="status" class="text-skin-muted">{apps.loading ? t('codex-apps-loading') : apps.status}</p>
     {#each apps.rows as row (row.id)}
       <div class="flex flex-wrap items-center gap-2">
-        <label class="flex items-center gap-2">
-          <input
-            type="checkbox"
-            class="accent-skin-accent"
+        <label class="flex cursor-pointer items-center gap-2">
+          <ChoiceControl
+            kind="checkbox"
             checked={row.selected}
             disabled={!row.accessible && !row.selected}
-            onchange={(e) => apps.select(row.id, e.currentTarget.checked)}
+            onchange={(next) => apps.select(row.id, next)}
           />
           <span title={row.description}>{row.name} · {t(row.accessible ? 'codex-apps-accessible' : 'codex-apps-unavailable')}</span>
         </label>

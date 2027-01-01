@@ -172,7 +172,11 @@ html[data-zaibar-skin] body,
 }
 
 [data-zaibar-skin] .agent-ask-user {
+  background: var(--za-surface);
   border-width: var(--za-border-width);
+  border-color: color-mix(in srgb, var(--za-accent) 46%, var(--za-control-line));
+  backdrop-filter: var(--za-surface-backdrop-filter);
+  clip-path: var(--za-card-clip-path);
 }
 
 /* Composer & selection hint bar */
