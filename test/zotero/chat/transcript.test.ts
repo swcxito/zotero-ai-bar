@@ -1,5 +1,7 @@
 import { assert } from 'chai';
 import { getChatUI } from '../../../src/runtime/chatRuntime';
+import { getPref, setPref } from '../../../src/utils/prefs';
+import { createUnifiedStreamRunner } from '../../../src/modules/uiMessageStream';
 import { getString } from '../../../src/utils/locale';
 import { bindSessionPageToStore, clearChatMessages, copyTranscriptEntry } from '../../../src/ui/hosts/chat/messages';
 import { createChatViewCommands } from '../../../src/ui/hosts/chat/chatUI';
@@ -125,6 +127,83 @@ describe('History transcript rendering in real Zotero', function () {
 
     afterEach(function () {
       cleanup();
+    });
+
+    it('restores opted-in thinking and tool cards without including them in the answer or model context', async function () {
+      const previous = getPref('chat.saveActivity');
+      const manager = new ChatManager('activity-history');
+      await manager.initializeHistory();
+      const id = 'activity-' + Date.now();
+      session.conversationId = id;
+      session.persistedTurns = [];
+      const restored = new ChatManager('activity-restored');
+      try {
+        for (const [index, enabled] of [false, true, true, false].entries()) {
+          setPref('chat.saveActivity', enabled);
+          const runner = createUnifiedStreamRunner({ sessionId: session.id, requestId: index, messageId: 'msg-' + index, backend: 'api' });
+          session.pending = { streamRunner: runner, displayUserText: 'Question ' + index };
+          const { chunks } = runner;
+          chunks.pushReasoningStart('r');
+          chunks.pushReasoningDelta('r', 'Thought ' + index);
+          chunks.pushReasoningEnd('r');
+          if (index !== 2) {
+            chunks.pushTextDelta('pre', 'Checking document', 'commentary');
+            chunks.endText('pre');
+            chunks.push({ type: 'tool-input-available', toolCallId: 'tc', toolName: 'read', input: { fullText: true }, dynamic: true });
+            chunks.push({
+              type: 'tool-output-available',
+              toolCallId: 'tc',
+              output: { text: 'Excerpt ' + 'x'.repeat(5000), returnedPageRange: '1-271' },
+              dynamic: true,
+            });
+          }
+          chunks.pushTextDelta('final', 'Answer ' + index, 'final_answer');
+          chunks.finish();
+          manager.recordCompletedTurn(session, (await runner.done).answerMarkdown);
+          session.pending = {};
+        }
+        await manager.flushHistory();
+        const exported = manager.historyStore.getSnapshot().conversations.find((entry) => entry.id === id)!;
+        assert.notMatch(JSON.stringify(exported.contextMessages), /Thought|Checking document|Excerpt/);
+        assert.deepEqual(
+          exported.turns.map((turn) => !!turn.activity),
+          [false, true, true, false]
+        );
+        const stored = JSON.stringify(exported.turns[1].activity);
+        assert.notMatch(stored, /payloadRef|toolCallId|providerMetadata|x{300}/);
+        await restored.initializeHistory();
+        restored.sessionsMap.set(session.id, session);
+        assert.isTrue(restored.activateConversation(session, id));
+        for (let i = 0; i < 60 && !messages.querySelector('.chat-tool-commentary')?.textContent; i++) await Zotero.Promise.delay(20);
+        const replies = messages.querySelectorAll<HTMLElement>('[data-chat-role="assistant"]');
+        assert.lengthOf(replies, 4);
+        assert.lengthOf(messages.querySelectorAll('.chat-reasoning'), 2);
+        assert.lengthOf(messages.querySelectorAll('.chat-tool-activity'), 1);
+        const reply = replies[1];
+        const toggle = reply.querySelector<HTMLButtonElement>('.chat-tool-activity-toggle')!;
+        assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+        toggle.click();
+        assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+        assert.include(reply.querySelector('.chat-reasoning-text')?.textContent, 'Thought 1');
+        assert.include(reply.querySelector('.chat-tool-commentary')?.textContent, 'Checking document');
+        assert.include(reply.querySelector('.tool-call-box:not(.chat-reasoning) .tool-call-summary')?.textContent, '1-271');
+        assert.include(reply.querySelector('.tool-call-box:not(.chat-reasoning) .tool-call-details')?.textContent, 'Excerpt');
+        assert.equal(reply.dataset.chatPreviewText, 'Answer 1');
+        const entry = chatStreamStore.getState(session.id).entries[3];
+        const copied: string[] = [];
+        for (const markdown of [true, false]) copyTranscriptEntry(entry, reply, markdown, (text) => !!copied.push(text));
+        assert.deepEqual(copied, ['Answer 1', 'Answer 1']);
+        assert.include(replies[2].querySelector('.chat-reasoning-text')?.textContent, 'Thought 2');
+        assert.notMatch(JSON.stringify(session.conversationHistory), /Thought|Checking document|Excerpt/);
+        restored.deleteConversation(session, id);
+        await restored.flushHistory();
+        assert.isUndefined(restored.historyStore.get(id));
+      } finally {
+        setPref('chat.saveActivity', previous);
+        await restored.flushHistory();
+        manager.historyStore.delete(id);
+        await manager.flushHistory();
+      }
     });
 
     it('restores local image-only turns and captions after a disk round trip and drops deleted attachments', async function () {

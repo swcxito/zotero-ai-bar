@@ -119,6 +119,8 @@
       return;
     }
 
+    // Leave the native thumb draggable, including on overlay-scrollbar platforms.
+    rail.style.right = Math.max(8, messageContainer.offsetWidth - messageContainer.clientWidth) + 'px';
     const containerTop = messageContainer.getBoundingClientRect().top;
     const scrollTop = messageContainer.scrollTop;
     anchorOffsets = turns.map((turn) => turn.anchor.getBoundingClientRect().top - containerTop + scrollTop);
@@ -346,31 +348,24 @@
     position: relative;
     z-index: 20;
     display: none;
-    flex: 0 0 0;
-    width: 0;
-    min-width: 0;
+    grid-area: 1 / 1;
+    justify-self: end;
+    pointer-events: none;
+    width: 36px;
     height: 100%;
     overflow: visible;
     outline: none;
     cursor: pointer;
     user-select: none;
-    transition:
-      flex-basis 160ms ease,
-      width 160ms ease,
-      min-width 160ms ease;
+    transition: width 160ms ease;
   }
 
   :global(.chat-turn-navigator-shell[data-navigator-visible='true']) .chat-turn-navigator {
     display: block;
-    flex-basis: 36px;
-    width: 36px;
-    min-width: 36px;
   }
 
   :global(.chat-turn-navigator-shell[data-navigator-visible='true'][data-navigator-compact='true']) .chat-turn-navigator {
-    flex-basis: 10px;
     width: 10px;
-    min-width: 10px;
   }
 
   .chat-turn-navigator::before {
@@ -411,6 +406,18 @@
     z-index: 1;
     inset: 0;
     pointer-events: none;
+  }
+
+  /* Only intercept input at the markers. The rest of the transcript
+     stays selectable and scrollable right up to the scrollbar. */
+  .chat-turn-navigator-markers::before {
+    position: absolute;
+    top: var(--chat-turn-navigator-mask-top);
+    right: 0;
+    width: 100%;
+    height: var(--chat-turn-navigator-mask-height);
+    pointer-events: auto;
+    content: '';
   }
 
   .chat-turn-navigator-marker {

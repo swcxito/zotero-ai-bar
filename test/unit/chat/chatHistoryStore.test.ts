@@ -855,6 +855,66 @@ describe('chatHistoryStore', function () {
       return { schema: WEBDAV_SYNC_SCHEMA, exportedAt: 1, chatHistory: { version: 2, activeByScope: {}, conversations: [] }, userPrompts: [] };
     }
 
+    it('syncs saved activity by default and keeps each side’s cards when activity sync is off', async function () {
+      await withDevice(async function () {
+        let local = payload().chatHistory;
+        let cloud: WebDavSyncPayload | undefined;
+        const first = conversation(1);
+        first.turns[0].activity = [{ kind: 'reasoning', summary: 'Done', text: 'First thought', aborted: false }];
+        local.conversations = [first];
+        (globalThis as any).addon.chatManager = {
+          flushHistory: async () => {},
+          historyStore: { getSnapshot: () => structuredClone(local) },
+          applyRemoteHistoryMerge(remote: PersistedChatHistoryFile) {
+            const result = mergeHistoryFiles(local, remote);
+            local = result.merged;
+            return result;
+          },
+        };
+        const fetcher = (async (_url: string, init: any) => {
+          if (init.method === 'GET') return { status: cloud ? 200 : 404, headers: { get: () => '"v1"' }, text: async () => JSON.stringify(cloud) };
+          if (init.method === 'PUT') cloud = JSON.parse(init.body);
+          return { status: 200, text: async () => '' };
+        }) as typeof fetch;
+        const cards = (history: PersistedChatHistoryFile, id: number) =>
+          history.conversations.find((c) => c.id === 'conversation-' + id)?.turns[0]?.activity;
+        await syncWithWebDav('sync', connection, fetcher);
+        assert.deepEqual(cards(cloud!.chatHistory, 1), first.turns[0].activity);
+
+        const second = conversation(2);
+        second.turns[0].activity = [{ kind: 'tool', toolName: 'read', summary: 'Read', details: 'Private excerpt', isError: false }];
+        local = { ...payload().chatHistory, conversations: [second] };
+        setPref('sync.includeActivity', false);
+        for (const mode of ['pull', 'sync', 'push'] as const) {
+          await syncWithWebDav(mode, connection, fetcher);
+          assert.isUndefined(cards(local, 1), mode);
+          assert.deepEqual(cards(local, 2), second.turns[0].activity, mode);
+          assert.deepEqual(cards(cloud!.chatHistory, 1), first.turns[0].activity, mode);
+          assert.notInclude(JSON.stringify(cloud), 'Private excerpt', mode);
+        }
+        assert.lengthOf(cloud!.chatHistory.conversations, 2);
+        assert.notProperty(cloud!.settings!, 'sync.includeActivity');
+        setPref('sync.includeActivity', true);
+        setPref('chat.saveActivity', false);
+        await syncWithWebDav('sync', connection, fetcher);
+        assert.deepEqual(cards(local, 1), first.turns[0].activity);
+        assert.deepEqual(cards(cloud!.chatHistory, 2), second.turns[0].activity);
+        assert.notProperty(cloud!.settings!, 'chat.saveActivity');
+        assert.notInclude(JSON.stringify(local.conversations.map((c) => c.contextMessages)), 'Private excerpt');
+      })();
+    });
+
+    it('filters malformed activity and never revives transient payload references from remote turns', function () {
+      const remote = conversation(1);
+      (remote.turns[0] as any).activity = [
+        { kind: 'reasoning', text: 'Visible', summary: 'Done', aborted: false, providerMetadata: { secret: true } },
+        { kind: 'ask', requestId: 'stale' },
+        { kind: 'tool', toolName: 'read', isError: false, summary: 'Done', details: { kind: 'deferred-text', payloadRef: 'stale' } },
+      ];
+      const merged = mergeHistoryFiles(payload().chatHistory, { ...payload().chatHistory, conversations: [remote] }).merged;
+      assert.deepEqual(merged.conversations[0].turns[0].activity, [{ kind: 'reasoning', text: 'Visible', summary: 'Done', aborted: false }]);
+    });
+
     it('preserves prompt edits while GET and PUT are pending', async function () {
       await withDevice(async function () {
         let uploaded: any;

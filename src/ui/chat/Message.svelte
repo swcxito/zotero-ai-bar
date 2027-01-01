@@ -61,7 +61,7 @@
   );
 
   const presentation = $derived(currentSnapshot?.presentation);
-  // Restored transcripts and skin preview are text-only. Live snapshots include all cards.
+  // Older turns, replies saved without activity and simple skin previews only have text.
   const savedText = $derived.by(() => {
     if (presentation || !currentSnapshot) return;
     const part = currentSnapshot.message.parts[0];
@@ -101,7 +101,7 @@
     const ready = Boolean(presentation?.hasFinalAnswer || complete);
     if (active && ready && !autoFolded) {
       autoFolded = true;
-      if (element && activityExpanded) commands?.beforeActivityFold?.(element);
+      if (element && activityExpanded && response !== 'saved') commands?.beforeActivityFold?.(element);
       activityExpanded = false;
     }
   });

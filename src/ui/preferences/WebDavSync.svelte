@@ -28,6 +28,7 @@
     if (next.username !== undefined) form.username = next.username;
     if (next.remoteFolder !== undefined) form.remoteFolder = next.remoteFolder;
     if (next.autoSync !== undefined) form.autoSync = next.autoSync;
+    if (next.includeActivity !== undefined) form.includeActivity = next.includeActivity;
     if (next.includeApiKeys !== undefined) form.includeApiKeys = next.includeApiKeys;
     if (next.password !== undefined) {
       form.password = next.password;
@@ -142,6 +143,15 @@
         onchange={(event) => updateField('includeApiKeys', event.currentTarget.checked)}
       />
       <span>{labels.includeApiKeys}</span>
+    </label>
+    <label class="checkbox-label">
+      <input
+        id={id('sync-include-activity')}
+        type="checkbox"
+        checked={form.includeActivity}
+        onchange={(event) => updateField('includeActivity', event.currentTarget.checked)}
+      />
+      <span>{labels.includeActivity}</span>
     </label>
   </div>
 

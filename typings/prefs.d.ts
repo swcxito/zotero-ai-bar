@@ -37,6 +37,7 @@ declare namespace _ZoteroTypes {
       "chat.skin": string;
       "poem.token": string;
       "chat.startConversationMode": string;
+      "chat.saveActivity": boolean;
       "chat.autoAttachItemData": boolean;
       "chat.attachmentReadStrategy": string;
       "chat.openOnStartup": boolean;
@@ -58,6 +59,7 @@ declare namespace _ZoteroTypes {
       "sync.remoteFolder": string;
       "sync.autoSync": boolean;
       "sync.includeApiKeys": boolean;
+      "sync.includeActivity": boolean;
       "sync.lastSyncAt": string;
       "claudeCode.runtimePath": string;
       "claudeCode.modelsVersion": string;

@@ -110,6 +110,8 @@ pref-prompteditor-drag = 拖动排序
 
 pref-context-rounds = 上下文保留轮数
 pref-context-rounds-desc = Agent模式不生效
+pref-chat-save-activity =
+    .label = 保存思考和工具调用过程
 pref-chat-start-conversation-mode = 打开聊天时
 pref-chat-start-conversation-mode-desc = 在文章或全局 Agent 首次打开时生效，不会替换当前对话
 pref-chat-start-conversation-new =
@@ -160,6 +162,8 @@ pref-sync-password = 应用密码
 pref-sync-remote-folder = 远端目录
 pref-sync-auto-sync =
     .label = 启动时及每 30 分钟自动同步
+pref-sync-include-activity =
+    .label = 同步已保存的思考和工具调用过程
 pref-sync-include-api-keys =
     .label = 同步模型提供商 API 密钥
 pref-sync-test-connection = 测试连接

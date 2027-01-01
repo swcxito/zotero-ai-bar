@@ -1,4 +1,5 @@
 import type { ModelMessage } from 'ai';
+import { sanitizeActivity, type SavedActivity } from './chatHistoryActivity';
 import { HistoryImages } from './chatHistoryImages';
 import { createCheckpointMessage, isCheckpointMessage, type ContextCheckpoint } from './contextCompaction';
 import { sanitizeCodexBinding, type CodexBinding } from './codex/policy';
@@ -22,6 +23,8 @@ export interface PersistedTurn {
   /** Where the quoted text sits in its PDF. Missing in chats saved before it was recorded. */
   referenceLocation?: ReferenceLocation;
   assistantMarkdown: string;
+  /** Completed display cards only. Never replayed as model context. */
+  activity?: SavedActivity[];
   sourceLabel?: string;
   /** Token counts of the reply, so its usage badge is drawn again when the chat is reopened. */
   usage?: TokenCounts;
@@ -285,7 +288,8 @@ function sanitizeConversation(value: any): PersistedConversation | undefined {
   const updatedAt = typeof value.updatedAt === 'number' && Number.isFinite(value.updatedAt) ? Math.max(value.updatedAt, lastMessageAt) : undefined;
   const favorite = value.favorite === true;
   const turns = Array.isArray(value.turns)
-    ? value.turns.filter(isTurn).map(({ usage, referenceLocation, referenceContext, references, ...turn }: PersistedTurn) => {
+    ? value.turns.filter(isTurn).map(({ usage, referenceLocation, referenceContext, references, activity, ...turn }: PersistedTurn) => {
+        const cards = sanitizeActivity(activity);
         const context = referenceContext === null ? null : sanitizeReferenceContext(referenceContext);
         const counts = persistedTokenCounts(usage);
         const location = sanitizeReferenceLocation(referenceLocation);
@@ -301,6 +305,7 @@ function sanitizeConversation(value: any): PersistedConversation | undefined {
           : [];
         return {
           ...turn,
+          ...(cards.length && { activity: cards }),
           ...(passages.length && { references: passages }),
           ...(context !== undefined && { referenceContext: context }),
           ...(location && { referenceLocation: location }),
@@ -433,6 +438,17 @@ export interface MergeHistoryResult {
   unchanged: number;
 }
 
+// A device may only know the answer for an otherwise identical completed turn.
+export function mergeTurnLists(older: PersistedTurn[], newer: PersistedTurn[]): PersistedTurn[] {
+  const turns = new Map(older.map((turn) => [turn.id, { ...turn }]));
+  for (const turn of newer) {
+    const previous = turns.get(turn.id);
+    const activity = turn.activity ?? (previous?.assistantMarkdown === turn.assistantMarkdown ? previous.activity : undefined);
+    turns.set(turn.id, { ...turn, ...(activity && { activity }) });
+  }
+  return Array.from(turns.values()).sort((a, b) => a.createdAt - b.createdAt);
+}
+
 export function mergeHistoryFiles(localRaw: PersistedChatHistoryFile, remoteRaw: PersistedChatHistoryFile, zoteroGlobal?: any): MergeHistoryResult {
   const local = sanitizeHistoryFile(JSON.parse(JSON.stringify(localRaw))) || emptyHistoryFile();
   const remote = sanitizeHistoryFile(JSON.parse(JSON.stringify(remoteRaw))) || emptyHistoryFile();
@@ -483,10 +499,7 @@ export function mergeHistoryFiles(localRaw: PersistedChatHistoryFile, remoteRaw:
     const newerTurnSide = remoteConv.lastMessageAt > existing.lastMessageAt ? remoteConv : existing;
     const olderTurnSide = newerTurnSide === remoteConv ? existing : remoteConv;
 
-    const turnMap = new Map<string, PersistedTurn>();
-    for (const t of olderTurnSide.turns) turnMap.set(t.id, t);
-    for (const t of newerTurnSide.turns) turnMap.set(t.id, t);
-    const mergedTurns = Array.from(turnMap.values()).sort((a, b) => a.createdAt - b.createdAt);
+    const mergedTurns = mergeTurnLists(olderTurnSide.turns, newerTurnSide.turns);
 
     const itemKey = newer.itemKey ?? older.itemKey;
     const libraryType = newer.libraryType ?? older.libraryType;

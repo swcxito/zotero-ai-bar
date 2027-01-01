@@ -32,6 +32,7 @@ export interface WebDavConnectionConfig {
   password: string;
   remoteFolder: string;
   includeApiKeys: boolean;
+  includeActivity: boolean;
 }
 
 export interface WebDavSyncMetadata {
@@ -953,6 +954,7 @@ async function readConnectionConfig(override?: Partial<WebDavConnectionConfig>):
     username: (override?.username ?? (getPref('sync.username' as any) as string) ?? '').trim(),
     password: override?.password ?? (await getWebDavPassword()),
     remoteFolder: (override?.remoteFolder ?? (getPref('sync.remoteFolder' as any) as string) ?? 'zotero-ai-bar').trim() || 'zotero-ai-bar',
+    includeActivity: override?.includeActivity ?? getPref('sync.includeActivity') !== false,
     includeApiKeys: override?.includeApiKeys ?? Boolean(getPref('sync.includeApiKeys' as any) ?? false),
   };
 }
@@ -1201,6 +1203,21 @@ export async function testWebDavConnection(override?: Partial<WebDavConnectionCo
   if (del.status !== 200 && del.status !== 204) throw formatHttpError(del.status, 'WebDAV test DELETE failed');
 }
 
+// A WebDAV PUT replaces the whole snapshot. With activity sync off, keep only
+// cards already present at the destination, for turns that survived the merge.
+// Both arguments are detached snapshots, never live store entries.
+function retainDestinationActivity(history: PersistedChatHistoryFile, destination?: PersistedChatHistoryFile) {
+  const conversations = new Map(destination?.conversations.map((conversation) => [conversation.id, conversation.turns]));
+  for (const conversation of history.conversations) {
+    const turns = new Map(conversations.get(conversation.id)?.map((turn) => [turn.id, turn]));
+    for (const turn of conversation.turns) {
+      const prior = turns.get(turn.id);
+      if (prior?.activity && prior.assistantMarkdown === turn.assistantMarkdown) turn.activity = prior.activity;
+      else delete turn.activity;
+    }
+  }
+}
+
 export async function syncWithWebDav(
   mode: 'sync' | 'push' | 'pull' = 'sync',
   override?: Partial<WebDavConnectionConfig>,
@@ -1218,6 +1235,9 @@ export async function syncWithWebDav(
       let remoteMaxTs = 0;
       try {
         const probeGet = await webdavRequest(fileUrl, { method: 'GET' }, config, customFetch);
+        if (!config.includeActivity && probeGet.status !== 404 && (probeGet.status < 200 || probeGet.status >= 300)) {
+          throw formatHttpError(probeGet.status, 'WebDAV GET failed');
+        }
         if (probeGet.status >= 200 && probeGet.status < 300) {
           const text = await probeGet.text();
           if (text.trim()) {
@@ -1231,14 +1251,20 @@ export async function syncWithWebDav(
             }
           }
         }
-      } catch {
-        // ignore probe GET errors during force push
+      } catch (error) {
+        // The existing snapshot is required to preserve remote-only activity.
+        if (!config.includeActivity) throw error;
       }
       const localPayload = await collectLocalPayload(config.includeApiKeys, {
         isPush: true,
         minTimestamp: remoteMaxTs,
         remoteToOverwrite: existingRemote,
       });
+      if (!config.includeActivity) {
+        const remote = sanitizeHistoryFile(existingRemote?.chatHistory);
+        if (existingRemote && (!remote || remote === 'unsupported')) throw new Error('Unsupported or invalid WebDAV sync snapshot');
+        retainDestinationActivity(localPayload.chatHistory, remote && remote !== 'unsupported' ? remote : undefined);
+      }
       const putRes = await webdavRequest(
         fileUrl,
         {
@@ -1299,6 +1325,7 @@ export async function syncWithWebDav(
       }
 
       if (mode === 'sync') {
+        if (!config.includeActivity) retainDestinationActivity(payloadToUpload.chatHistory, remotePayload?.chatHistory);
         if (getRes.status !== 404 && (!getRes.etag || getRes.etag.startsWith('W/'))) {
           throw new Error('WebDAV server must provide a strong ETag for safe bidirectional sync');
         }
@@ -1322,6 +1349,7 @@ export async function syncWithWebDav(
       }
       // Preserve local edits made during network I/O, including the final PUT.
       const latest = await collectLocalPayload(config.includeApiKeys, { isPull: mode === 'pull' });
+      if (!config.includeActivity) retainDestinationActivity(payloadToUpload.chatHistory, latest.chatHistory);
       const final = mergeSyncPayloads(latest, payloadToUpload, { includeApiKeys: config.includeApiKeys, preferRemote: mode === 'pull' });
       const historyStats = await applyMergedPayloadToLocal(final.mergedPayload, payloadToUpload.chatHistory, config.includeApiKeys);
       const syncedAt = Date.now();

@@ -10,7 +10,12 @@ import { getString } from '../../../src/utils/locale';
 describe('review regressions in isolated Zotero', function () {
   let doc: Document;
   let host: HTMLElement;
-  const wait = () => Zotero.Promise.delay(80);
+  // Observers enqueue work for the next frame, which can be throttled
+  // while Zotero is closing a dialog from the previous suite.
+  const wait = async () => {
+    await Zotero.Promise.delay(80);
+    await new Promise<void>((resolve) => doc.defaultView!.requestAnimationFrame(() => resolve()));
+  };
 
   before(function () {
     assert.include(PathUtils.profileDir.replace(/\\/g, '/'), '/.scaffold/test/profile');
@@ -176,6 +181,35 @@ describe('review regressions in isolated Zotero', function () {
       assert.lengthOf(rail.querySelectorAll('.chat-turn-navigator-marker'), 99);
     } finally {
       navigator.destroy();
+    }
+  });
+
+  it('overlays the navigator on the full-width transcript above the composer', async function () {
+    const page = getChatUI(doc).sessionPage(host, { sidebar: true, t: getString, turnLabel: String, translationLabel: String });
+    const { shell, messageContainer } = page;
+    try {
+      shell.style.cssText = 'height:320px;--chat-composer-height:80px';
+      messageContainer.style.overflow = 'auto';
+      for (let i = 0; i < 4; i++) {
+        const row = doc.createElement('div');
+        row.dataset.chatRole = 'user';
+        row.style.minHeight = '120px';
+        messageContainer.appendChild(row);
+      }
+      for (const width of [1000, 540]) {
+        shell.style.width = width + 'px';
+        await wait();
+        const rail = shell.querySelector<HTMLElement>('.chat-turn-navigator')!.getBoundingClientRect();
+        const transcript = messageContainer.getBoundingClientRect();
+        assert.closeTo(transcript.width, shell.clientWidth, 1);
+        assert.closeTo(transcript.height, 240, 1);
+        assert.isAbove(rail.width, 0);
+        assert.closeTo(rail.bottom, transcript.bottom, 1);
+        assert.isAtMost(rail.right, transcript.left + messageContainer.clientWidth + 1);
+        assert.isAbove(rail.left, transcript.right - 64);
+      }
+    } finally {
+      page.destroy();
     }
   });
 

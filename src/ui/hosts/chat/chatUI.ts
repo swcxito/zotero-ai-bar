@@ -171,7 +171,7 @@ export async function renderPersistedTranscript(session: Session, container: HTM
       commands,
     });
     insert(pop);
-    const content = pop.querySelector<HTMLElement>('.chat-message-content');
+    const content = pop.querySelector<HTMLElement>('.chat-message > .chat-message-content');
     if (content) {
       content.innerHTML = html;
       attachMarkdownHandlers(content);

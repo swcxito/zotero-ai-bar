@@ -6,6 +6,7 @@ import type {
   SessionTranscriptState,
 } from '../types/chatUIMessage';
 import type { ChatImage } from '../utils/chatImages';
+import { savedPresentation } from './chatHistoryActivity';
 import { readHistoryImages } from './chatHistoryImages';
 import { displayReferences } from './chatReferences';
 import type { PersistedTurn } from './chatHistoryStore';
@@ -50,6 +51,7 @@ export function buildSavedAssistantSnapshot(sessionId: string, turn: PersistedTu
   const text = turn.assistantMarkdown || '';
   return {
     revision: 1,
+    ...(turn.activity?.length && { presentation: savedPresentation(turn.activity, text) }),
     message: {
       id: messageId,
       role: 'assistant',

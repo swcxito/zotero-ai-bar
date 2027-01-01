@@ -69,6 +69,7 @@ import {
   ChatHistoryStore,
   getConversationScope,
   makeConversationTitle,
+  mergeTurnLists,
   turnsToContextMessages,
   type ConversationScope,
   type MergeHistoryResult,
@@ -77,6 +78,7 @@ import {
   type PersistedTurn,
 } from './chatHistoryStore';
 import { clearChatMessages } from '../ui/hosts/chat/messages';
+import { completedActivity } from './chatHistoryActivity';
 import { chatStreamStore } from './chatStreamStore';
 import { sharedAskUserRegistry, sharedDisplayPayloadStore, type UnifiedStreamRunner } from './uiMessageStream';
 import { openChatConfirmDialog } from '../runtime/chatDialog';
@@ -384,13 +386,6 @@ export class ChatManager {
     await this.historyStore.flush();
   }
 
-  private mergeTurnLists(olderTurns: PersistedTurn[], newerTurns: PersistedTurn[]): PersistedTurn[] {
-    const turnMap = new Map<string, PersistedTurn>();
-    for (const t of olderTurns) turnMap.set(t.id, { ...t });
-    for (const t of newerTurns) turnMap.set(t.id, { ...t });
-    return Array.from(turnMap.values()).sort((a, b) => a.createdAt - b.createdAt);
-  }
-
   applyRemoteHistoryMerge(remoteFile: PersistedChatHistoryFile): MergeHistoryResult {
     const result = this.historyStore.mergeRemote(remoteFile);
     this.synchronizePrunedSessions();
@@ -401,7 +396,9 @@ export class ChatManager {
       const turnsChanged =
         updated.lastMessageAt !== session.conversationLastMessageAt ||
         updated.turns.length !== session.persistedTurns.length ||
-        updated.turns.some((turn, index) => turn.id !== session.persistedTurns[index].id);
+        updated.turns.some(
+          (turn, index) => turn.id !== session.persistedTurns[index].id || !!turn.activity !== !!session.persistedTurns[index].activity
+        );
       if (!turnsChanged) {
         session.conversationTitle = updated.title;
         session.favorite = updated.favorite;
@@ -409,7 +406,7 @@ export class ChatManager {
       }
       if (session.pending.abortController) {
         this.pendingSyncedConversations.add(session.conversationId);
-        session.persistedTurns = this.mergeTurnLists(session.persistedTurns, updated.turns);
+        session.persistedTurns = mergeTurnLists(session.persistedTurns, updated.turns);
         if (updated.title) session.conversationTitle = updated.title;
         session.favorite = updated.favorite;
         session.conversationCreatedAt =
@@ -678,7 +675,7 @@ export class ChatManager {
     const existingInStore = session.conversationId ? this.historyStore.get(session.conversationId) : undefined;
     const storeHasNewTurns = existingInStore ? existingInStore.turns.some((t) => !preStoreTurnIds.has(t.id)) : false;
     if (existingInStore) {
-      session.persistedTurns = this.mergeTurnLists(existingInStore.turns, session.persistedTurns);
+      session.persistedTurns = mergeTurnLists(existingInStore.turns, session.persistedTurns);
       if (existingInStore.title && (!session.conversationTitle || (existingInStore.updatedAt ?? 0) > (session.conversationLastMessageAt ?? 0))) {
         session.conversationTitle = existingInStore.title;
       }
@@ -687,6 +684,11 @@ export class ChatManager {
         session.conversationCreatedAt !== undefined ? Math.min(session.conversationCreatedAt, existingInStore.createdAt) : existingInStore.createdAt;
     }
     if (session.pending.displayImages?.length) this.historyStore.images.stage(session.conversationId!, turn.id, session.pending.displayImages);
+    const presentation = session.pending.streamRunner?.getLatestSnapshot().presentation;
+    if (presentation && getPref('chat.saveActivity') === true) {
+      const activity = completedActivity(presentation);
+      if (activity.length) turn.activity = activity;
+    }
     session.persistedTurns.push(turn);
     session.conversationTitle ??= makeConversationTitle(
       turn.userText || turn.references?.[0]?.comment || turn.references?.[0]?.text,

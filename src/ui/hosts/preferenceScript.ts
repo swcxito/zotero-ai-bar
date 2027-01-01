@@ -113,6 +113,7 @@ function readWebDavForm(): WebDavSyncForm {
     remoteFolder: String(getPref('sync.remoteFolder' as any) ?? DEFAULT_REMOTE_FOLDER),
     password: '',
     autoSync: Boolean(getPref('sync.autoSync' as any) ?? false),
+    includeActivity: getPref('sync.includeActivity') !== false,
     includeApiKeys: Boolean(getPref('sync.includeApiKeys' as any) ?? false),
   };
 }
@@ -391,7 +392,8 @@ export async function registerPrefsScripts(_window: Window) {
       await setWebDavPassword(password);
       setPref('sync.remoteFolder' as any, remoteFolder);
       setPref('sync.includeApiKeys' as any, includeApiKeys);
-      return { webdavUrl, username, password, remoteFolder, includeApiKeys };
+      setPref('sync.includeActivity', form.includeActivity);
+      return { webdavUrl, username, password, remoteFolder, includeApiKeys, includeActivity: form.includeActivity };
     };
     webDavSyncView = ui.webDavSync(syncHost, {
       prefix: config.addonRef,
@@ -403,6 +405,7 @@ export async function registerPrefsScripts(_window: Window) {
         remoteFolder: getString('pref-sync-remote-folder'),
         password: getString('pref-sync-password'),
         autoSync: getString('pref-sync-auto-sync', 'label'),
+        includeActivity: getString('pref-sync-include-activity', 'label'),
         includeApiKeys: getString('pref-sync-include-api-keys', 'label'),
         testConnection: getString('pref-sync-test-connection'),
         syncNow: getString('pref-sync-now'),
@@ -421,6 +424,7 @@ export async function registerPrefsScripts(_window: Window) {
         if (key === 'webdavUrl') setPref('sync.webdavUrl' as any, value);
         else if (key === 'username') setPref('sync.username' as any, value);
         else if (key === 'remoteFolder') setPref('sync.remoteFolder' as any, value);
+        else if (key === 'includeActivity') setPref('sync.includeActivity', Boolean(value));
         else if (key === 'includeApiKeys') setPref('sync.includeApiKeys' as any, value);
         else if (key === 'autoSync') {
           setPref('sync.autoSync' as any, value);

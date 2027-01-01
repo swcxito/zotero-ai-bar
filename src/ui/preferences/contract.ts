@@ -36,6 +36,7 @@ export interface WebDavSyncForm {
   password: string;
   autoSync: boolean;
   includeApiKeys: boolean;
+  includeActivity: boolean;
 }
 
 export type WebDavSyncAction = 'test' | 'sync' | 'push' | 'pull';
@@ -47,6 +48,7 @@ export interface WebDavSyncLabels {
   password: string;
   autoSync: string;
   includeApiKeys: string;
+  includeActivity: string;
   testConnection: string;
   syncNow: string;
   push: string;

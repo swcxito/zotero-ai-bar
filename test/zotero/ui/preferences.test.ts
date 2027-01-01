@@ -21,6 +21,7 @@ describe('Svelte preferences custom widgets in isolated Zotero', function () {
 
   it('mounts SkinPicker, PromptPreview, and WebDavSync inside the native preferences pane', async function () {
     const originalSkin = getPref('chat.skin');
+    const originalSaveActivity = getPref('chat.saveActivity');
     const originalPrompts = addon.data.userPrompts;
     const originalDefault = getPref('chat.defaultReplyStyle');
     const originalSync = {
@@ -28,6 +29,7 @@ describe('Svelte preferences custom widgets in isolated Zotero', function () {
       username: getPref('sync.username' as any),
       remoteFolder: getPref('sync.remoteFolder' as any),
       autoSync: getPref('sync.autoSync' as any),
+      includeActivity: getPref('sync.includeActivity'),
       includeApiKeys: getPref('sync.includeApiKeys' as any),
       lastSyncAt: getPref('sync.lastSyncAt' as any),
     };
@@ -60,6 +62,11 @@ describe('Svelte preferences custom widgets in isolated Zotero', function () {
       assert.isNotNull(doc.getElementById('zaibar-model-edit-button'));
       assert.isNotNull(doc.getElementById('zaibar-prompt-edit-button'));
       assert.isNotNull(doc.getElementById('zaibar-translate-target-language'));
+
+      const saveActivity = doc.getElementById('zaibar-chat-save-activity') as HTMLInputElement;
+      assert.equal(saveActivity.checked, originalSaveActivity);
+      saveActivity.click();
+      await wait(() => getPref('chat.saveActivity') === !originalSaveActivity, 'activity checkbox did not change the preference');
 
       // SkinPicker renders all 10 skins with localized labels and syncs both click and external pref changes
       const skinGrid = doc.getElementById('zaibar-chat-skin')!;
@@ -139,6 +146,12 @@ describe('Svelte preferences custom widgets in isolated Zotero', function () {
       // WebDavSync uses localized labels (including Fluent .label attributes) and native Zotero styles
       const autoCheckbox = doc.getElementById('zaibar-sync-auto') as HTMLInputElement;
       const keysCheckbox = doc.getElementById('zaibar-sync-include-keys') as HTMLInputElement;
+      const activityCheckbox = doc.getElementById('zaibar-sync-include-activity') as HTMLInputElement;
+      assert.equal(activityCheckbox.closest('label')!.textContent!.trim(), getString('pref-sync-include-activity', 'label'));
+      assert.equal(activityCheckbox.checked, originalSync.includeActivity);
+      activityCheckbox.click();
+      await wait(() => getPref('sync.includeActivity') === !originalSync.includeActivity, 'activity sync checkbox did not change the preference');
+      assert.equal(getPref('chat.saveActivity'), !originalSaveActivity);
       const autoLabel = autoCheckbox.closest('label')!.textContent!.trim();
       const keysLabel = keysCheckbox.closest('label')!.textContent!.trim();
       assert.equal(autoLabel, getString('pref-sync-auto-sync', 'label'));
@@ -185,6 +198,8 @@ describe('Svelte preferences custom widgets in isolated Zotero', function () {
         () => prefWin!.document.querySelectorAll('#zaibar-chat-skin .zaibar-skin-choice').length === CHAT_SKINS.length,
         'reopened preferences did not remount'
       );
+      assert.equal((prefWin!.document.getElementById('zaibar-sync-include-activity') as HTMLInputElement).checked, !originalSync.includeActivity);
+      assert.equal((prefWin!.document.getElementById('zaibar-chat-save-activity') as HTMLInputElement).checked, !originalSaveActivity);
       assert.equal(prefWin!.document.querySelectorAll('#zaibar-prompt-table-container tbody tr').length, 3);
       assert.equal(prefWin!.document.querySelector<HTMLSelectElement>('#zaibar-default-reply-style')!.value, 'p1');
     } finally {
@@ -192,6 +207,7 @@ describe('Svelte preferences custom widgets in isolated Zotero', function () {
       addon.data.userPrompts = originalPrompts;
       setPref('chat.defaultReplyStyle', originalDefault || '');
       setPref('chat.skin', originalSkin || 'rose');
+      setPref('chat.saveActivity', originalSaveActivity);
       for (const [key, value] of Object.entries(originalSync)) {
         if (value === undefined) clearPref(`sync.${key}`);
         else setPref(`sync.${key}` as any, value);
@@ -218,6 +234,7 @@ describe('Svelte preferences custom widgets in isolated Zotero', function () {
         remoteFolder: 'folder-a',
         password: '',
         autoSync: false,
+        includeActivity: true,
         includeApiKeys: false,
       },
       initialStatus: { text: 'Idle', isError: false },
@@ -227,6 +244,7 @@ describe('Svelte preferences custom widgets in isolated Zotero', function () {
         remoteFolder: 'Folder',
         password: 'Password',
         autoSync: 'Auto Sync',
+        includeActivity: 'Include Activity',
         includeApiKeys: 'Include Keys',
         testConnection: 'Test',
         syncNow: 'Sync',

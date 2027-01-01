@@ -110,6 +110,8 @@ pref-prompteditor-drag = Drag to reorder
 
 pref-context-rounds = Context History Rounds
 pref-context-rounds-desc = Not used in Agent mode
+pref-chat-save-activity =
+    .label = Save thinking and tool calls
 pref-chat-start-conversation-mode = When opening chat
 pref-chat-start-conversation-mode-desc = Applies when an article or Global Agent chat is first opened; it does not replace the current conversation
 pref-chat-start-conversation-new =
@@ -160,6 +162,8 @@ pref-sync-password = App Password
 pref-sync-remote-folder = Remote Folder
 pref-sync-auto-sync =
     .label = Auto-sync on startup and every 30 minutes
+pref-sync-include-activity =
+    .label = Sync saved thinking and tool calls
 pref-sync-include-api-keys =
     .label = Sync provider API keys
 pref-sync-test-connection = Test Connection
