@@ -1,60 +1,32 @@
-# Claude Code integration (local experimental build)
+# Claude Code integration
 
-This change adds an independent `claude-code-local` provider to Zotero AI Bar.
-It runs the user's unmodified, separately installed official Claude Code CLI.
-Sign in using the official CLI's own authentication flow. AI Bar does not read,
-copy, store or exchange OAuth tokens. By default, this adapter checks for a
-`claude.ai` login and does not fall back to API-key billing. Users who have
-already configured a third-party endpoint, API key, Bedrock/Vertex/Foundry, or
-custom model mapping in `~/.claude/settings.json` or their CLI environment can
-opt in via **Allow existing third-party / custom CLI settings** in Runtime
-settings (disabled by default). Claude's own subscription limits, third-party
-billing, and any extra usage settings still apply.
-
-## Requirements
-
-- Zotero and a working AI Bar build from this source tree.
-- A native Claude Code executable (`claude.exe` on Windows).
-- A subscription login in the official Claude Code CLI. Run `claude` in a
-  terminal to sign in; `claude auth status --json` should report
-  `loggedIn: true` and `authMethod: "claude.ai"`.
-- A CLI version supporting the required flags. Detection checks capabilities,
-  not just a hardcoded version. Local diagnostics were checked with 2.1.168.
-
-## Build and install
-
-From this repository, with Node.js 22.18+ (Node 24 recommended) and pnpm:
-
-```powershell
-pnpm install --frozen-lockfile
-pnpm test:ai:claude-code
-pnpm typecheck
-pnpm build
-```
-
-The dependency lockfile is unchanged. No new third-party dependency is added.
-Install the generated `.xpi` under `.scaffold/build` using Zotero's
-Tools > Plugins > Install Plugin From File. This is a local development build,
-not a published upstream release. It retains the original plugin ID and
-version; installing it replaces the original AI Bar installation and an
-upstream update can replace these changes. To roll back, install the original
-upstream XPI. This patch does not change library records or credentials.
+Zotero AI Bar calls the official Claude Code CLI installed on your machine.
+The stable [plugin release](https://github.com/swcxito/zotero-ai-bar/releases/latest)
+includes this integration. Claude Code manages authentication. AI Bar does
+not copy or exchange OAuth tokens.
 
 ## Set up
 
-1. Open AI Bar's model manager (Edit Models).
-2. Find the **Claude Code** panel.
-3. Leave the executable path blank for automatic detection, or select the
-   native executable. Windows `.cmd`, `.bat` and `.ps1` wrappers are not
-   supported; install the official native CLI if needed.
-4. Click **Check login and enable / 检查登录并启用**.
-5. Close the model manager and choose **Claude Code · sonnet** in the chat's
-   model menu. `opus` and `haiku` aliases are also provided; availability is
-   determined by your Claude account, not guaranteed by this list.
-6. Choose Normal or Full Text mode, then ask about the selected passage/paper.
+1. Install the [native Claude Code CLI](https://code.claude.com/docs/en/setup).
+   If you have Node.js and npm, you can also use **Edit Models → Connect Claude Code → Runtime settings → Install CLI**.
+2. Run `claude` in a terminal and sign in. By default AI Bar checks for a
+   `claude.ai` subscription login and does not fall back to API billing.
+   Check the account with `claude auth status --json`.
+3. Open **Settings → AI Bar → Edit Models → Connect Claude Code**.
+   The card checks the login automatically. If it is already open, click **Check login**.
+   Leave the path empty for auto-detection, or use **Choose executable**.
+   On Windows choose `claude.exe`. Command and PowerShell wrappers are unsupported.
+4. Enable the models you want on the card, then select one in chat.
+   Model availability and usage limits depend on your account.
 
-Removing the provider only removes its AI Bar configuration and stops its
-running subprocesses; it does not log you out of the official CLI.
+If you use a custom endpoint, an API key, Bedrock, Vertex, Foundry, or a custom
+model mapping, enable **Allow existing third-party / custom CLI settings**
+under **Runtime settings** and check login again. This setting is off by
+default. Check which service and account your CLI configuration will use
+before sending document content.
+
+**Disconnect** stops AI Bar’s Claude processes and removes its Claude Code
+models. It leaves the CLI signed in.
 
 ## Supported behavior
 
@@ -66,7 +38,8 @@ running subprocesses; it does not log you out of the official CLI.
   request timeout.
 - Translation cards, including alternative translation model selection.
 - Existing AI Bar history and export/sync behavior applies to completed turns.
-  This change introduces no independent cloud conversation store.
+- Normal, Full Text, and Agent chats can use Claude Code’s built-in WebSearch.
+  Translation requests run separately with search disabled.
 
 ### Agent mode
 
@@ -78,9 +51,8 @@ Agent mode gives the model AI Bar's own Zotero tools (`ask_user`, `grep`,
   Claude Agent SDK's protocol: the CLI sends `mcp_message` control requests on
   stdout and AI Bar answers on stdin. No port, HTTP server or extra process is
   involved, and the model sees the tools as `mcp__zotero__<name>`.
-- `--allowedTools mcp__zotero` pre-approves exactly that server under
-  `--permission-mode dontAsk`. Claude Code's built-in file, shell and web tools
-  remain disabled (`--tools=`), and `--strict-mcp-config` ignores any other
+- AI Bar allows `WebSearch` and the `mcp__zotero` server in Agent mode.
+  File and shell tools stay disabled. `--strict-mcp-config` excludes other
   configured MCP servers.
 - Arguments are validated with each tool's schema before any Zotero access. A
   turn may make at most 30 tool calls, and an identical repeated `add_paper`
@@ -88,18 +60,19 @@ Agent mode gives the model AI Bar's own Zotero tools (`ask_user`, `grep`,
 - Each assistant message is rendered as its own block, so text written after a
   tool call appears below that tool's card. `capture_page` also returns the
   page image to the model.
-- Normal and Full Text modes stay tool-free, as with API models.
+- Normal and Full Text modes have no Zotero tools.
 
 ## Execution design
 
 - Gecko's `Subprocess` launches the native executable directly, without a shell.
 - The working directory is a dedicated folder under the Zotero profile.
-- Each request sends the current AI Bar history over stdin, and does not reuse
-  a hidden Claude session. Clear, retry and switching papers therefore use
-  exactly the history AI Bar supplies. `--no-session-persistence` avoids an
-  additional CLI transcript. No promise of cost-free/unlimited use is made.
-- Built-in tools, discovered MCP servers, hooks, slash commands, Chrome
-  integration and auto memory are disabled for these reading requests.
+- A chat can reuse a running CLI process when the model, effort, Agent mode,
+  system prompt, custom settings flag, and conversation history still match.
+  Follow-ups then send just the new turn, allowing prompt cache reuse.
+  A fresh process receives the current history from AI Bar. Translation always
+  uses a separate process. `--no-session-persistence` disables CLI transcripts.
+- Hooks, slash commands, Chrome integration, external MCP servers, and auto
+  memory are disabled.
 - `--bare` is deliberately not used: it disables subscription authentication.
 - By default, the adapter does not inherit API keys or provider overrides and
   passes `--setting-sources=`. Login remains managed by the official CLI. Normal
@@ -117,34 +90,18 @@ Agent mode gives the model AI Bar's own Zotero tools (`ask_user`, `grep`,
   produce a diagnostic rather than silently choosing a route.
 - Stream errors are reported without automatic model retries or API fallback.
 
-## Validation and remaining checks
+## Validation
 
-`pnpm test:ai:claude-code` uses Node's built-in test runner and TypeScript stripping;
-it does not require package installation. It covers protocol chunk boundaries,
-Unicode, image/history input, auth detection, cancellation/cleanup, error paths,
-backend rendering, translation and Agent-mode tool calls (MCP handshake, tool
-validation, limits, images and stream segments) with mocked subprocess and UI
-boundaries. These tests are not a live Zotero integration test.
-
-The development environment verified that the installed official CLI reports
-a Pro subscription. Network restrictions prevented installing npm dependencies,
-so the full build/typecheck and actual Zotero UI/model round trip have **not**
-been verified here. Before treating the build as ready for everyday use:
-
-1. Run `pnpm typecheck` and `pnpm lint:check` after dependencies are installed. Run `pnpm build` to create the XPI for installation.
-2. In Zotero, test one selection, a full-text question and a screenshot.
-3. Ask a follow-up, retry it, stop a response, then clear the conversation.
-4. Test translation with and without an alternative model.
-5. Reopen Zotero and verify the selected provider/history remains available.
+Run `pnpm test:ai:claude-code` for offline tests covering authentication,
+streaming, process reuse, history, cancellation, translation, and tool calls.
+For a live check in Zotero, try a PDF selection, a screenshot, and a follow-up.
+Check that stopping, retrying, and clearing a chat use the expected history.
 
 ## 中文快速说明
 
-先在终端运行 `claude`，通过官方流程登录 Pro 账号。构建并安装插件后，
-进入 AI Bar 的模型管理，找到 Claude Code 面板，点击“检查登录并启用”。
-回到聊天窗口选择 Claude 模型，可使用普通、全文或 Agent 模式。Agent 模式下模型
-只能使用 AI Bar 的文献库工具，Claude Code 自带的文件和命令工具保持关闭。
-对话不会自动同步到 Claude 网页聊天记录。
-模型请求仍受你订阅的额度及官方额外用量设置约束。
+安装[正式版插件](https://github.com/swcxito/zotero-ai-bar/releases/latest)和 Claude Code CLI，在终端运行 `claude` 登录。打开「设置 → AI 工具栏 → 编辑模型 → 连接 Claude Code」，检查登录并勾选模型。若要复用现有第三方服务，在「运行时设置」中启用自定义配置，确认请求目标和计费账号。
+
+普通、全文和 Agent 对话均可使用 WebSearch。Agent 还可调用 Zotero 文献工具。翻译请求不启用搜索，文件和终端工具始终关闭。断开连接会移除插件内的模型，保留 CLI 登录。
 
 ## References
 

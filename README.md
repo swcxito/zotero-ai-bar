@@ -6,7 +6,7 @@
 
 **English** | [简体中文](docs/README_zh-CN.md)
 
-An AI reading companion for Zotero. Select text in a paper to explain, translate, clean copied text, summarize, or ask a question—then switch to full-document reading or an autonomous agent across your document and Zotero library when you need more context.
+Select text in the Zotero reader to explain a term, translate a passage, clean up copied text, or ask a question. Jump back to the source from chat or ask Agent to find and compare papers in your library.
 
 [Project website](https://zotero.fukeke.com) · [Documentation](https://zotero.fukeke.com/en/guides/install) · [Download the latest release](https://github.com/swcxito/zotero-ai-bar/releases/latest/download/zotero-ai-bar.xpi) · [All releases](https://github.com/swcxito/zotero-ai-bar/releases)
 
@@ -14,30 +14,40 @@ An AI reading companion for Zotero. Select text in a paper to explain, translate
 
 ## Highlights
 
-- **Selection toolbar in the PDF reader.** Select text to trigger **Explain**, **Translate** (structured word, abbreviation, and passage cards, with optional auto-translation, dedicated translation model, and separate translation tab), **Smart Copy** (strips PDF artifacts and converts formulas to LaTeX), **Summarize**, custom prompts, or a direct follow-up question with optional surrounding context.
-- **Workspaces and chat modes.** Work in **Article Q&A** (bound to the open reader tab), **Global Assistant** (library-wide Agent mode that can also follow the active PDF), or a dedicated **Translation** tab. Switch between **Normal**, **Full Text**, and **Agent** modes, and dock the chat in the main-window sidebar or pop it out into a standalone window.
-- **Agent tools for your library and papers.** In Agent mode, the model can search and read document text by page or line (`grep`, `read`), inspect your library structure and selected items (`glob`, `tree`, `get_selected_items`), capture PDF pages as images for visual analysis (`capture_page`, opening unopened PDFs in the background when needed), ask clarifying questions (`ask_user`), and search Crossref by title to import papers into Zotero with duplicate checks (`search_papers`, `add_paper`). When an item has multiple PDFs, the reading strategy can prefer the original file, let the model choose, or prompt you to pick manually.
-- **API providers and local subscription runtimes.** Browse the built-in and `models.dev` catalog (OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter, Alibaba Cloud, Volcano Engine, Zhipu, MiniMax, Moonshot, xAI, Azure, Amazon Bedrock, Google Vertex, or any OpenAI-compatible custom endpoint). You can also connect a **ChatGPT subscription** via the local Codex App Server runtime (with optional ChatGPT apps in Agent mode) or a **Claude subscription** via the local Claude Code CLI.
-- **Rich rendering, citations, and visual input.** Capture regions from a PDF or paste up to 9 images into the composer. Responses render GFM Markdown, syntax-highlighted code blocks, tables, KaTeX math, and clickable Zotero citations (`[cite:...]`) that preview metadata on hover and jump to the cited PDF page or line. Select any part of a reply to copy it as Markdown (preserving tables and LaTeX) or plain text.
-- **History, context compaction, and WebDAV sync.** Conversations are saved locally with favorites, renaming, turn navigation, per-response token usage, context-window tracking, and automatic context checkpoint compaction for long threads. Optional **WebDAV sync** merges chat history, custom prompts, provider/model configs, and settings across devices (re-linking items across libraries by item key, DOI, ISBN, or title/author/year).
-- **Customizable interface.** Choose from ten visual skins (**Rose**, **Paper**, **Abyss**, **Misty Forest**, **Tactical**, **B&W**, **Ink**, **Aurora**, **Amber**, and the WCAG AAA **High contrast**), adjust chat font size, and set per-session reasoning effort (`none` to `xhigh` / `max`).
+- **Read a passage.** Select text to explain, translate, summarize, or ask a question. Smart Copy cleans up PDF line breaks and converts formulas to LaTeX. Translation supports automatic lookup, a dedicated model, and a separate tab.
+- **Choose what the model reads.** Switch between Normal, Full Text, and Agent in Article Q&A. Global Assistant uses Agent mode to follow the active PDF or compare selected library items. Dock the chat in the sidebar or open a separate window.
+- **Check the evidence.** Agent can search the library, read by page or line, and open PDFs in the background to capture pages. It can also search Crossref, check for duplicates, and import papers. For items with multiple PDFs, prefer the original, let the model choose, or pick a file yourself.
+- **Ask about images.** Capture a PDF region or paste up to nine images per message. Replies support Markdown, highlighted code, tables, KaTeX math, clickable citations, and copying as Markdown or plain text.
+- **Find a passage again.** Press **Ctrl+F** (**⌘F** on macOS) in chat to search the current conversation. Hover over a quote with a saved location to highlight the passage in the PDF, then click to jump to it.
+- **Personalize replies.** Use custom prompts as selection actions or apply one as a reply style for the conversation. Set a default style for new chats, adjust reasoning effort and font size, and choose from ten skins.
+- **Track history and usage.** Rename, favorite, and navigate saved conversations. Long threads can be compacted automatically. The ring in the composer shows context usage, and replies show token counts and prompt cache usage when available.
 
-![Provider and model configuration](docs/assets/providers.png)
+## Beta features
+
+[Stable v1.6.17](https://github.com/swcxito/zotero-ai-bar/releases/tag/v1.6.17) follows the stable update channel. Install [v1.7.1-beta.4](https://github.com/swcxito/zotero-ai-bar/releases/tag/v1.7.1-beta.4) to try these features and receive beta updates.
+
+- **Extract PDF figures.** Browse by page and insert an image with or without its caption, or just the caption. Turn off filtering or capture a region manually if a figure is missing.
+- **Collect quotes and comments.** Add several passages to a draft, edit each comment, then ask one question. Choose whether toolbar messages continue the current chat and whether Enter sends or adds a comment.
+- **Organize prompts.** Use Tool for the reader toolbar, Style for reply styles, or General for both.
 
 ## Install and get started
 
 1. Download `zotero-ai-bar.xpi` from [the latest release](https://github.com/swcxito/zotero-ai-bar/releases/latest/download/zotero-ai-bar.xpi). Keep the `.xpi` file compressed.
 2. In Zotero, open **Tools → Plugins** (or **Tools → Add-ons**), click the gear menu, and choose **Install Plugin From File…**.
-3. Open **Edit → Settings → AI Bar**, click **Edit Models**, add an API provider or connect a local subscription runtime, and enable your models.
+3. Open **Edit → Settings → AI Bar**, click **Edit Models**, add an API provider or connect ChatGPT, Claude Code, or Antigravity, and enable your models.
 4. Open a PDF in the reader, select text to use the popup toolbar, or open the AI Bar sidebar / window to start chatting.
 
 See the [installation guide](https://zotero.fukeke.com/en/guides/install) and [model setup guide](https://zotero.fukeke.com/en/guides/addmodel) for details. API and subscription usage is governed by your provider's account terms.
 
-## Subscription runtime integrations & sync notes
+## Models and sync
 
-- **ChatGPT subscription (Codex):** On macOS and Windows, AI Bar can launch a local Codex runtime (`0.154.0-alpha.6.2+`) over stdio and reuse your ChatGPT login, including optional connected ChatGPT apps in Agent mode. See [docs/codex-integration.md](docs/codex-integration.md) and [docs/codex-apps.md](docs/codex-apps.md).
-- **Claude subscription (Claude Code):** AI Bar can invoke an installed official `claude` CLI signed in via `claude.ai`, exposing Zotero library tools in Agent mode through an in-process SDK MCP server while keeping built-in shell and file tools disabled. See [docs/claude-code-integration.md](docs/claude-code-integration.md).
-- **WebDAV cloud sync:** Configure bidirectional merge, push, pull, or 30-minute auto-sync under **Settings → AI Bar → WebDAV Cloud Sync**. WebDAV app passwords are stored in Zotero's Login Manager; API key syncing is opt-in. See [docs/webdav-sync.md](docs/webdav-sync.md).
+- **API providers.** Choose from the bundled catalog, refresh it from `models.dev`, or configure an OpenAI-compatible endpoint. Supported models on the official Google, OpenAI, and Anthropic APIs can use native web search.
+- **ChatGPT subscription (Codex).** On macOS and Windows, AI Bar can launch a local Codex runtime (`0.154.0-alpha.6.2+`) over stdio and reuse your ChatGPT login, including optional connected ChatGPT apps in Agent mode. See [docs/codex-integration.md](docs/codex-integration.md) and [docs/codex-apps.md](docs/codex-apps.md).
+- **Claude Code.** Sign in with `claude`, then choose **Connect Claude Code**. Subscription login is the default. Existing custom CLI settings are opt-in. Chat can use WebSearch, and Agent adds Zotero tools. See [Claude Code integration](docs/claude-code-integration.md).
+- **Antigravity.** Sign in with `agy` in a terminal, choose **Connect Antigravity**, check login, and enable models. If detection fails, use **Choose executable** under **Runtime settings**.
+- **WebDAV cloud sync.** Configure bidirectional merge, push, pull, or 30-minute auto-sync under **Settings → AI Bar → WebDAV Cloud Sync**. WebDAV app passwords are stored in Zotero's Login Manager; API key syncing is opt-in. See [docs/webdav-sync.md](docs/webdav-sync.md).
+
+![Provider and model configuration](docs/assets/providers.png)
 
 ## Screenshots
 
@@ -53,7 +63,7 @@ Requires Node.js (22.18+ recommended), `pnpm` (`pnpm@10.28.0`), and Zotero 7+.
 pnpm install --frozen-lockfile
 pnpm typecheck      # Check TypeScript and Svelte without packaging
 pnpm build          # Package an installable XPI in .scaffold/build
-pnpm start          # Start zotero-plugin dev server
+pnpm start          # Start dev server, preserving chat and drafts on CSS-only changes
 pnpm lint:check     # Run Prettier and ESLint checks
 pnpm test           # Run all offline Zotero integration tests
 pnpm test:unit      # Run all offline pure-Node unit tests (domains + AI backends)

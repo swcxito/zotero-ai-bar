@@ -1,11 +1,11 @@
 # Codex App Server 应用接入
 
-此迭代在现有 Codex App Server 后端上增加 ChatGPT 应用工具支持。应用由官方运行时执行；AI Bar 不读取应用 token，也不自行实现 Notion API。
+AI Bar 通过 Codex App Server 在 Agent 模式下调用 ChatGPT 应用。应用由官方运行时执行；AI Bar 不读取应用 token，也不自行实现 Notion API。
 
 ## 使用
 
-1. 安装此版本 XPI，在 AI Bar 的模型管理窗口连接 ChatGPT。
-2. 展开 Codex 卡片。「ChatGPT 应用（Agent 模式）」会自动读取一次应用列表，只列出已在 ChatGPT 中连接的应用（以及已勾选但失去访问权限的应用）；目录中其余未连接的应用只显示数量。
+1. 在 AI Bar 的模型管理窗口[连接 ChatGPT](codex-integration.md)。
+2. 展开订阅卡片中的「ChatGPT 应用（Agent 模式）」。插件会读取一次应用列表，只列出已在 ChatGPT 中连接的应用（以及已勾选但失去访问权限的应用）；目录中其余未连接的应用只显示数量。
 3. 找不到 Notion 时，先在 ChatGPT 中连接 Notion，再点击「刷新应用」。
 4. 勾选 Notion，选择 Codex 模型并使用 Agent 模式。例如：
    「读取我选中的三篇论文，将方法、训练数据和实验结论的比较追加到 Notion 的文献综述页面，保留已有内容。」
