@@ -1,5 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { agentFigureSize, numberedFigures, figureLabel, figurePageOrder, findPdfFigures, type FigureRegion } from '../utils/pdfFigures';
+import {
+  agentFigureSize,
+  figureLabel,
+  figurePageOrder,
+  figureSafeBounds,
+  findPdfFigures,
+  numberedFigures,
+  type Box,
+  type FigureRegion,
+} from '../utils/pdfFigures';
 import type { FigureProgress, PdfFigure } from '../ui/chat/contract';
 import { rangeNumbers, splitRanges, parseRanges } from '../utils/readRanges';
 import { indexedPDFPages, type PageReader, type ReadProgress } from '../utils/pdfText';
@@ -12,14 +21,149 @@ function unwrap(value: any) {
   return value.wrappedJSObject ?? value;
 }
 
+// Verify and refine vector/composite figure boundaries against rendered pixels,
+// expanding to rescue clipped strokes/glyphs (strictly within barrier-free safeBounds)
+// and trimming empty outer margins while preserving crisp visual breathing room.
+async function refineRegionFromRender(win: any, page: any, region: FigureRegion): Promise<FigureRegion> {
+  if (region.pixels) return region;
+  const vp1 = page.getViewport(Components.utils.cloneInto({ scale: 1 }, win));
+  const pageBox: Box = { left: 0, top: 0, right: vp1.width, bottom: vp1.height };
+  const safe = figureSafeBounds(region) ?? pageBox;
+  const clampSafe = (b: Box): Box => ({
+    left: Math.max(pageBox.left, safe.left, b.left),
+    top: Math.max(pageBox.top, safe.top, b.top),
+    right: Math.min(pageBox.right, safe.right, b.right),
+    bottom: Math.min(pageBox.bottom, safe.bottom, b.bottom),
+  });
+
+  const probeMargin = 16;
+  const probe = clampSafe({
+    left: region.left - probeMargin,
+    top: region.top - probeMargin,
+    right: region.right + probeMargin,
+    bottom: region.bottom + probeMargin,
+  });
+  const pw = probe.right - probe.left;
+  const ph = probe.bottom - probe.top;
+  if (!(pw >= 8 && ph >= 8)) return region;
+
+  const scale = Math.min(1.5, 640 / Math.max(pw, ph));
+  const cw = Math.max(1, Math.ceil(pw * scale));
+  const ch = Math.max(1, Math.ceil(ph * scale));
+  const canvas = win.document.createElement('canvas');
+  canvas.width = cw;
+  canvas.height = ch;
+  try {
+    const ctx = canvas.getContext('2d', Components.utils.cloneInto({ willReadFrequently: true }, win));
+    ctx.skipBlender = true;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, cw, ch);
+    const viewport = page.getViewport(Components.utils.cloneInto({ scale, offsetX: -probe.left * scale, offsetY: -probe.top * scale }, win));
+    const options = new win.Object();
+    options.canvasContext = ctx;
+    options.viewport = viewport;
+    options.annotationMode = 0;
+    await page.render(options).promise;
+
+    const data = ctx.getImageData(0, 0, cw, ch).data as Uint8ClampedArray;
+    // Estimate background color from outer corners (handles tinted/white pages alike).
+    const corners = [0, (cw - 1) * 4, (ch - 1) * cw * 4, ((ch - 1) * cw + (cw - 1)) * 4];
+    let bgR = 255,
+      bgG = 255,
+      bgB = 255;
+    let lightCorners = 0;
+    for (const off of corners) {
+      if (data[off] >= 240 && data[off + 1] >= 240 && data[off + 2] >= 240) lightCorners++;
+    }
+    if (lightCorners < 2) {
+      bgR = Math.round(corners.reduce((s, off) => s + data[off], 0) / 4);
+      bgG = Math.round(corners.reduce((s, off) => s + data[off + 1], 0) / 4);
+      bgB = Math.round(corners.reduce((s, off) => s + data[off + 2], 0) / 4);
+    }
+
+    const rowHasInk = new Uint8Array(ch);
+    const colHasInk = new Uint8Array(cw);
+    let inkCount = 0;
+    for (let y = 0; y < ch; y++) {
+      let rowOffset = y * cw * 4;
+      for (let x = 0; x < cw; x++, rowOffset += 4) {
+        if (Math.abs(data[rowOffset] - bgR) + Math.abs(data[rowOffset + 1] - bgG) + Math.abs(data[rowOffset + 2] - bgB) > 28) {
+          rowHasInk[y] = 1;
+          colHasInk[x] = 1;
+          inkCount++;
+        }
+      }
+    }
+    if (inkCount < 12) return region;
+
+    // Map original region into probe canvas pixel coordinates.
+    const origL = Math.max(0, Math.floor((region.left - probe.left) * scale));
+    const origT = Math.max(0, Math.floor((region.top - probe.top) * scale));
+    const origR = Math.min(cw - 1, Math.ceil((region.right - probe.left) * scale));
+    const origB = Math.min(ch - 1, Math.ceil((region.bottom - probe.top) * scale));
+
+    // Scan outward from the original region edge across small gaps (<= 6pt) to rescue clipped ink
+    // without jumping across whitespace into unrelated page markings.
+    const maxBridgePx = Math.max(2, Math.ceil(6 * scale));
+    const scanOut = (hasInk: Uint8Array, start: number, dir: -1 | 1, limit: number) => {
+      let best = start;
+      let gap = 0;
+      for (let i = start + dir; dir < 0 ? i >= limit : i <= limit; i += dir) {
+        if (hasInk[i]) {
+          best = i;
+          gap = 0;
+        } else {
+          gap++;
+          if (gap > maxBridgePx) break;
+        }
+      }
+      return best;
+    };
+
+    // Trim pure whitespace inside the original edge if no outward expansion occurred.
+    const trimIn = (hasInk: Uint8Array, start: number, dir: -1 | 1, limit: number) => {
+      for (let i = start; dir > 0 ? i <= limit : i >= limit; i += dir) {
+        if (hasInk[i]) return i;
+      }
+      return start;
+    };
+
+    let pxL = scanOut(colHasInk, origL, -1, 0);
+    if (pxL === origL && !colHasInk[origL]) pxL = trimIn(colHasInk, origL, 1, origR);
+    let pxR = scanOut(colHasInk, origR, 1, cw - 1);
+    if (pxR === origR && !colHasInk[origR]) pxR = trimIn(colHasInk, origR, -1, origL);
+    let pxT = scanOut(rowHasInk, origT, -1, 0);
+    if (pxT === origT && !rowHasInk[origT]) pxT = trimIn(rowHasInk, origT, 1, origB);
+    let pxB = scanOut(rowHasInk, origB, 1, ch - 1);
+    if (pxB === origB && !rowHasInk[origB]) pxB = trimIn(rowHasInk, origB, -1, origT);
+
+    if (pxR <= pxL + 2 || pxB <= pxT + 2) return region;
+
+    const pad = 3.5;
+    const refined = clampSafe({
+      left: probe.left + pxL / scale - pad,
+      top: probe.top + pxT / scale - pad,
+      right: probe.left + (pxR + 1) / scale + pad,
+      bottom: probe.top + (pxB + 1) / scale + pad,
+    });
+    if (refined.right - refined.left < 16 || refined.bottom - refined.top < 12) return region;
+    return { ...region, ...refined };
+  } catch {
+    return region;
+  } finally {
+    canvas.width = canvas.height = 0;
+  }
+}
+
 // Keep the option objects in the reader compartment: PDF.js cannot destructure
 // plugin objects through Firefox Xrays. Render only the crop, even on large pages.
 async function renderRegion(win: any, pageNumber: number, region: FigureRegion, thumbnail: boolean, agent = false) {
   const page = unwrap(await win.PDFViewerApplication.pdfDocument.getPage(pageNumber));
+  const target = agent ? await refineRegionFromRender(win, page, region) : region;
   const padding = agent ? 0 : 2;
-  const width = region.right - region.left + 2 * padding;
-  const height = region.bottom - region.top + 2 * padding;
-  const size = agentFigureSize(region);
+  const width = target.right - target.left + 2 * padding;
+  const height = target.bottom - target.top + 2 * padding;
+  const size = agentFigureSize(target);
   const scale = agent ? size.width / width : Math.min(thumbnail ? 1 : 4, (thumbnail ? 360 : 2048) / Math.max(width, height));
   const canvas = win.document.createElement('canvas');
   canvas.width = agent ? size.width : Math.ceil(width * scale);
@@ -29,8 +173,8 @@ async function renderRegion(win: any, pageNumber: number, region: FigureRegion, 
       Components.utils.cloneInto(
         {
           scale,
-          offsetX: (padding - region.left) * scale,
-          offsetY: (padding - region.top) * scale,
+          offsetX: (padding - target.left) * scale,
+          offsetY: (padding - target.top) * scale,
         },
         win
       )
@@ -44,7 +188,7 @@ async function renderRegion(win: any, pageNumber: number, region: FigureRegion, 
     if (agent) options.transform = Components.utils.cloneInto([1, 0, 0, size.height / (height * scale), 0, 0], win);
     options.annotationMode = 0;
     await page.render(options).promise;
-    return canvas.toDataURL(thumbnail ? 'image/jpeg' : 'image/png', 0.85) as string;
+    return { dataUrl: canvas.toDataURL(thumbnail ? 'image/jpeg' : 'image/png', 0.85) as string, size };
   } finally {
     canvas.width = canvas.height = 0;
   }
@@ -93,13 +237,13 @@ export async function scanPdfFigures(
       for (const region of regions) {
         if (cancelled()) return;
         try {
-          const thumbnail = await renderRegion(win, pageNumber, region, true);
+          const { dataUrl: thumbnail } = await renderRegion(win, pageNumber, region, true);
           figures.push({
             page: pageNumber,
             filtered: region.filtered,
             caption: region.caption,
             thumbnail,
-            render: () => renderRegion(win, pageNumber, region, false),
+            render: async () => (await renderRegion(win, pageNumber, region, false)).dataUrl,
           });
         } catch (error) {
           incomplete = true;
@@ -144,13 +288,15 @@ function scanPage(win: any, pageNumber: number) {
       }),
       page.getOperatorList(),
     ]);
+    const unwrappedContent = unwrap(content);
     const regions = findPdfFigures({
       pageNumber,
       totalPages: doc.numPages,
       width: viewport.width,
       height: viewport.height,
       transform: viewport.transform,
-      text: unwrap(content).items,
+      text: unwrappedContent.items,
+      styles: unwrappedContent.styles,
       operators: unwrap(operators),
     });
     return { regions, incomplete };
@@ -278,8 +424,8 @@ export async function getNumberedFigure(id: number, requested: string, signal?: 
   const images = [];
   for (const { region, pageNumber } of parts) {
     signal?.throwIfAborted();
-    const dataUrl = await renderRegion(win, pageNumber, region, false, true);
-    images.push({ pageNumber, ...agentFigureSize(region), dataUrl });
+    const { dataUrl, size } = await renderRegion(win, pageNumber, region, false, true);
+    images.push({ pageNumber, ...size, dataUrl });
   }
   return {
     figureNumber,

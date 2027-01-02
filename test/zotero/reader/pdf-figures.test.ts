@@ -373,4 +373,126 @@ describe('PDF figure picker in isolated Zotero', function () {
       await IOUtils.remove(path, { ignoreAbsent: true });
     }
   });
+
+  it('retrieves side-placed and multi-row vector figures while rejecting wrapped prose references', async function () {
+    const stream = [
+      // Figure 1: two stacked vector rows (red top row, blue bottom row) with (a)/(b) labels above caption
+      'q 0.9 0.1 0.1 rg 90 660 150 65 re f Q',
+      'q 0.9 0.1 0.1 rg 280 660 150 65 re f Q',
+      'BT /F1 9 Tf 155 644 Td ((a)) Tj 190 0 Td ((b)) Tj ET',
+      'q 0.1 0.2 0.9 rg 90 555 340 65 re f Q',
+      'BT /F1 9 Tf 200 532 Td (Figure 1. Multi-row vector diagram.) Tj ET',
+      // Figure 2: green vector diagram on the left, side-placed caption on the right
+      'q 0.1 0.75 0.2 rg 80 350 180 110 re f Q',
+      'BT /F1 9 Tf 295 415 Td (Figure 2. Side-placed caption) Tj 0 -12 Td (beside a vector schematic.) Tj ET',
+      // Wrapped prose paragraph mentioning Fig. 3 at start of second line (must NOT be indexed as a figure)
+      'BT /F1 10 Tf 72 260 Td (Consider the circuit behavior previously illustrated in) Tj 0 -13 Td (Fig. 3. For example, the gain drops as frequency increases.) Tj ET',
+    ].join('\n');
+    const path = PathUtils.join(PathUtils.tempDir, `zaibar-vector-layout-${Date.now()}.pdf`);
+    await Zotero.File.putContentsAsync(path, figurePdf(stream));
+    const item = await Zotero.Attachments.importFromFile({ file: path });
+    let other: typeof reader | undefined;
+    try {
+      other = (await Zotero.Reader.open(item.id)) as typeof reader;
+      await other._initPromise;
+      const tools = getSharedToolDefinitions('article');
+      const context = { sessionKind: 'article', defaultItemId: item.id, imageSupport: true };
+      const read = await executeSharedTool(tools.read, { pageRange: '1', figures: true }, { context });
+      assert.deepEqual(
+        read.figures.map((x: any) => x.figureNumber),
+        ['1', '2']
+      );
+      assert.equal((await executeSharedTool(tools.get_figure, { figureNumber: '3' }, { context })).errorCode, 'FIGURE_NOT_FOUND');
+
+      const doc = Zotero.getMainWindow().document;
+      const samplePixel = async (dataUrl: string, rx: number, ry: number) => {
+        const img = doc.createElementNS('http://www.w3.org/1999/xhtml', 'img');
+        img.src = dataUrl;
+        await img.decode();
+        const canvas = doc.createElementNS('http://www.w3.org/1999/xhtml', 'canvas');
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext('2d')!;
+        ctx.drawImage(img, 0, 0);
+        return {
+          width: img.naturalWidth,
+          height: img.naturalHeight,
+          rgba: Array.from(ctx.getImageData(Math.floor(img.naturalWidth * rx), Math.floor(img.naturalHeight * ry), 1, 1).data),
+        };
+      };
+
+      // Figure 1 must contain BOTH the top red row (ry=0.18) and the bottom blue row (ry=0.82).
+      const fig1 = await executeSharedTool(tools.get_figure, { figureNumber: '1' }, { context });
+      assert.equal(fig1.matchType, 'exact');
+      const topRow = await samplePixel(fig1.images[0].dataUrl, 0.25, 0.18);
+      const bottomRow = await samplePixel(fig1.images[0].dataUrl, 0.5, 0.82);
+      assert.isAbove(topRow.rgba[0], 180, 'top row red channel: ' + topRow.rgba.join(','));
+      assert.isBelow(topRow.rgba[2], 80, 'top row blue channel: ' + topRow.rgba.join(','));
+      assert.isAbove(bottomRow.rgba[2], 180, 'bottom row blue channel: ' + bottomRow.rgba.join(','));
+      assert.isBelow(bottomRow.rgba[0], 80, 'bottom row red channel: ' + bottomRow.rgba.join(','));
+
+      // Figure 2 must recover the green left-side graphic.
+      const fig2 = await executeSharedTool(tools.get_figure, { figureNumber: '2' }, { context });
+      assert.equal(fig2.matchType, 'exact');
+      const center = await samplePixel(fig2.images[0].dataUrl, 0.5, 0.5);
+      assert.isAbove(center.rgba[1], 160, 'side figure green channel: ' + center.rgba.join(','));
+      assert.isBelow(center.rgba[0], 80, 'side figure red channel: ' + center.rgba.join(','));
+    } finally {
+      other?.close();
+      await Zotero.Items.erase(item.id);
+      await IOUtils.remove(path, { ignoreAbsent: true });
+    }
+  });
+
+  it('refines rendered vector crop boundaries to include thick stroke overhangs without bleeding into the caption', async function () {
+    const stream = [
+      // Thick red stroked rectangle: stroke width 14pt extends 7pt outside the nominal path bounds [120..300, 520..620].
+      'q 0.9 0.1 0.1 RG 14 w 120 520 180 100 re S Q',
+      'BT /F1 10 Tf 120 492 Td (Figure 1. Thick stroked vector frame.) Tj ET',
+    ].join('\n');
+    const path = PathUtils.join(PathUtils.tempDir, `zaibar-render-refine-${Date.now()}.pdf`);
+    await Zotero.File.putContentsAsync(path, figurePdf(stream));
+    const item = await Zotero.Attachments.importFromFile({ file: path });
+    let other: typeof reader | undefined;
+    try {
+      other = (await Zotero.Reader.open(item.id)) as typeof reader;
+      await other._initPromise;
+      const tools = getSharedToolDefinitions('article');
+      const context = { sessionKind: 'article', defaultItemId: item.id, imageSupport: true };
+      const res = await executeSharedTool(tools.get_figure, { figureNumber: '1' }, { context });
+      assert.equal(res.matchType, 'exact');
+      const doc = Zotero.getMainWindow().document;
+      const img = doc.createElementNS('http://www.w3.org/1999/xhtml', 'img');
+      img.src = res.images[0].dataUrl;
+      await img.decode();
+      const canvas = doc.createElementNS('http://www.w3.org/1999/xhtml', 'canvas');
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      const isWhite = (x: number, y: number) => {
+        const off = (y * canvas.width + x) * 4;
+        return data[off] > 240 && data[off + 1] > 240 && data[off + 2] > 240;
+      };
+      // Outer 1px rim should remain clean white padding (no clipped stroke touching the image edge).
+      assert.isTrue(isWhite(Math.floor(canvas.width / 2), 0), 'top border should have white margin');
+      assert.isTrue(isWhite(Math.floor(canvas.width / 2), canvas.height - 1), 'bottom border should have white margin');
+      assert.isTrue(isWhite(0, Math.floor(canvas.height / 2)), 'left border should have white margin');
+      assert.isTrue(isWhite(canvas.width - 1, Math.floor(canvas.height / 2)), 'right border should have white margin');
+      // And no dark black caption text should appear inside the rendered crop (all non-white ink is red stroke).
+      let blackPixels = 0;
+      let redPixels = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] > 180 && data[i + 1] < 80 && data[i + 2] < 80) redPixels++;
+        else if (data[i] < 80 && data[i + 1] < 80 && data[i + 2] < 80) blackPixels++;
+      }
+      assert.isAbove(redPixels, 5000, 'should capture the thick red vector frame');
+      assert.equal(blackPixels, 0, 'caption text must not bleed into the refined crop');
+    } finally {
+      other?.close();
+      await Zotero.Items.erase(item.id);
+      await IOUtils.remove(path, { ignoreAbsent: true });
+    }
+  });
 });
