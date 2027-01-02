@@ -116,20 +116,46 @@ export function figureSafeBounds(region: FigureRegion): Box | undefined {
   return safeBoundsMap.get(region);
 }
 
-function multiply([a, b, c, d, e, f]: number[], [g, h, i, j, k, l]: number[]) {
+function multiply(m1: number[], m2: number[]) {
+  const a = m1[0],
+    b = m1[1],
+    c = m1[2],
+    d = m1[3],
+    e = m1[4],
+    f = m1[5];
+  const g = m2[0],
+    h = m2[1],
+    i = m2[2],
+    j = m2[3],
+    k = m2[4],
+    l = m2[5];
   return [a * g + c * h, b * g + d * h, a * i + c * j, b * i + d * j, a * k + c * l + e, b * k + d * l + f];
 }
 
-function bounds([a, b, c, d, e, f]: number[], [x, y, u, v]: number[]): Box {
-  const xs = [a * x, a * u],
-    ys = [b * x, b * u],
-    xt = [c * y, c * v],
-    yt = [d * y, d * v];
+function bounds(m: number[], r: number[]): Box {
+  const a = m[0],
+    b = m[1],
+    c = m[2],
+    d = m[3],
+    e = m[4],
+    f = m[5];
+  const x = r[0],
+    y = r[1],
+    u = r[2],
+    v = r[3];
+  const ax = a * x,
+    au = a * u;
+  const bx = b * x,
+    bu = b * u;
+  const cy = c * y,
+    cv = c * v;
+  const dy = d * y,
+    dv = d * v;
   return {
-    left: e + Math.min(...xs) + Math.min(...xt),
-    right: e + Math.max(...xs) + Math.max(...xt),
-    top: f + Math.min(...ys) + Math.min(...yt),
-    bottom: f + Math.max(...ys) + Math.max(...yt),
+    left: e + (ax < au ? ax : au) + (cy < cv ? cy : cv),
+    right: e + (ax > au ? ax : au) + (cy > cv ? cy : cv),
+    top: f + (bx < bu ? bx : bu) + (dy < dv ? dy : dv),
+    bottom: f + (bx > bu ? bx : bu) + (dy > dv ? dy : dv),
   };
 }
 
@@ -175,11 +201,23 @@ const startsWithLabelNumber = /^(?:[a-z][-–.]?\d+(?:[.\-–]\d+)*|\d+(?:[.\-�
 function extractText(page: PageLayout): { lines: Line[]; rotated: RotatedText[] } {
   const runs: TextRun[] = [];
   const rotated: RotatedText[] = [];
-  const pageScale = Math.hypot(page.transform[0], page.transform[1]) || 1;
-  for (const item of page.text) {
-    const text = item.str?.trim();
+  const pt = page.transform;
+  const pageTransform = [pt[0], pt[1], pt[2], pt[3], pt[4], pt[5]];
+  const pageScale = Math.hypot(pageTransform[0], pageTransform[1]) || 1;
+  const textItems = page.text;
+  for (let idx = 0, n = textItems.length; idx < n; idx++) {
+    const item = textItems[idx];
+    const rawStr = item.str;
+    if (!rawStr) continue;
+    const text = rawStr.trim();
     if (!text) continue;
-    const [a, b, c, d, x, y] = multiply(page.transform, item.transform);
+    const it = item.transform;
+    const a = pageTransform[0] * it[0] + pageTransform[2] * it[1];
+    const b = pageTransform[1] * it[0] + pageTransform[3] * it[1];
+    const c = pageTransform[0] * it[2] + pageTransform[2] * it[3];
+    const d = pageTransform[1] * it[2] + pageTransform[3] * it[3];
+    const x = pageTransform[0] * it[4] + pageTransform[2] * it[5] + pageTransform[4];
+    const y = pageTransform[1] * it[4] + pageTransform[3] * it[5] + pageTransform[5];
     const size = Math.hypot(c, d) || Math.hypot(a, b) || item.height * pageScale;
     if (!(size > 0)) continue;
     if (a > 0 && Math.abs(b) <= a * 0.2) {
@@ -559,8 +597,10 @@ interface GraphicsState {
 
 function extractGraphics(page: PageLayout, includePaths: boolean) {
   const pageBox: Box = { left: 0, top: 0, right: page.width, bottom: page.height };
+  const pt = page.transform;
+  const baseTransform = [pt[0], pt[1], pt[2], pt[3], pt[4], pt[5]];
   const initial = (): GraphicsState => ({
-    matrix: page.transform,
+    matrix: baseTransform,
     clip: null,
     fillWhite: false,
     strokeWhite: false,
@@ -575,6 +615,7 @@ function extractGraphics(page: PageLayout, includePaths: boolean) {
   const inkPaths: Box[] = [];
   const rulePaths: Box[] = [];
   const filledRects: Box[] = [];
+  const unitRect = [0, 0, 1, 1];
 
   function addBox(m: number[], rect: number[], kind: 'image' | 'path', pixels?: [number, number], strokePad = 0, isFilledBox = false) {
     let box = bounds(m, rect);
@@ -612,65 +653,99 @@ function extractGraphics(page: PageLayout, includePaths: boolean) {
     }
   }
 
-  const { fnArray, argsArray } = page.operators;
-  for (let i = 0; i < fnArray.length; i++) {
-    const args = argsArray[i];
-    switch (fnArray[i]) {
+  // Cache length and read argsArray[i] lazily inside matching cases to avoid
+  // Firefox cross-compartment wrapper (CCW) overhead on ignored text/state ops.
+  const fnArray = page.operators.fnArray;
+  const argsArray = page.operators.argsArray;
+  const opCount = fnArray.length;
+  for (let i = 0; i < opCount; i++) {
+    const op = fnArray[i];
+    switch (op) {
       case Op.Save:
         stack.push({ ...state });
         break;
-      case Op.FormBegin:
+      case Op.FormBegin: {
         stack.push({ ...state });
-        if (args?.[0]) state.matrix = multiply(state.matrix, args[0]);
-        if (args?.[1]?.length === 4) {
-          const fb = clampBox(bounds(state.matrix, args[1]), pageBox);
+        const args = argsArray[i];
+        const fm = args?.[0];
+        if (fm) state.matrix = multiply(state.matrix, fm);
+        const fbox = args?.[1];
+        if (fbox && fbox.length === 4) {
+          const fb = clampBox(bounds(state.matrix, fbox), pageBox);
           state.clip = state.clip ? intersect(state.clip, fb) : fb;
         }
         break;
+      }
       case Op.Restore:
       case Op.FormEnd:
         state = stack.pop() ?? initial();
         break;
-      case Op.Transform:
+      case Op.Transform: {
+        const args = argsArray[i];
         if (args) state.matrix = multiply(state.matrix, args);
         break;
-      case Op.SetLineWidth:
-        if (typeof args?.[0] === 'number') state.lineWidth = args[0];
+      }
+      case Op.SetLineWidth: {
+        if (!includePaths) break;
+        const args = argsArray[i];
+        const lw = args?.[0];
+        if (typeof lw === 'number') state.lineWidth = lw;
         break;
-      case Op.SetGState:
-        if (Array.isArray(args?.[0])) {
-          for (const entry of args[0]) {
+      }
+      case Op.SetGState: {
+        if (!includePaths) break;
+        const list = argsArray[i]?.[0];
+        if (Array.isArray(list)) {
+          for (let j = 0, m = list.length; j < m; j++) {
+            const entry = list[j];
             if (Array.isArray(entry) && entry.length >= 2) {
-              if (entry[0] === 'ca' && typeof entry[1] === 'number') state.fillTransparent = entry[1] <= 0.001;
-              if (entry[0] === 'CA' && typeof entry[1] === 'number') state.strokeTransparent = entry[1] <= 0.001;
+              const key = entry[0];
+              const val = entry[1];
+              if (key === 'ca' && typeof val === 'number') state.fillTransparent = val <= 0.001;
+              else if (key === 'CA' && typeof val === 'number') state.strokeTransparent = val <= 0.001;
             }
           }
         }
         break;
+      }
       case Op.SetFillRGBColor:
+        if (!includePaths) break;
         state.fillTransparent = false;
-        state.fillWhite = isWhiteRGB(args);
+        state.fillWhite = isWhiteRGB(argsArray[i]);
         break;
       case Op.SetStrokeRGBColor:
+        if (!includePaths) break;
         state.strokeTransparent = false;
-        state.strokeWhite = isWhiteRGB(args);
+        state.strokeWhite = isWhiteRGB(argsArray[i]);
         break;
-      case Op.SetFillGray:
+      case Op.SetFillGray: {
+        if (!includePaths) break;
         state.fillTransparent = false;
-        state.fillWhite = typeof args?.[0] === 'number' && args[0] >= 0.98;
+        const g = argsArray[i]?.[0];
+        state.fillWhite = typeof g === 'number' && g >= 0.98;
         break;
-      case Op.SetStrokeGray:
+      }
+      case Op.SetStrokeGray: {
+        if (!includePaths) break;
         state.strokeTransparent = false;
-        state.strokeWhite = typeof args?.[0] === 'number' && args[0] >= 0.98;
+        const g = argsArray[i]?.[0];
+        state.strokeWhite = typeof g === 'number' && g >= 0.98;
         break;
-      case Op.SetFillCMYKColor:
+      }
+      case Op.SetFillCMYKColor: {
+        if (!includePaths) break;
         state.fillTransparent = false;
-        state.fillWhite = args?.length >= 4 && args[0] <= 0.02 && args[1] <= 0.02 && args[2] <= 0.02 && args[3] <= 0.02;
+        const args = argsArray[i];
+        state.fillWhite = Boolean(args && args.length >= 4 && args[0] <= 0.02 && args[1] <= 0.02 && args[2] <= 0.02 && args[3] <= 0.02);
         break;
-      case Op.SetStrokeCMYKColor:
+      }
+      case Op.SetStrokeCMYKColor: {
+        if (!includePaths) break;
         state.strokeTransparent = false;
-        state.strokeWhite = args?.length >= 4 && args[0] <= 0.02 && args[1] <= 0.02 && args[2] <= 0.02 && args[3] <= 0.02;
+        const args = argsArray[i];
+        state.strokeWhite = Boolean(args && args.length >= 4 && args[0] <= 0.02 && args[1] <= 0.02 && args[2] <= 0.02 && args[3] <= 0.02);
         break;
+      }
       case Op.SetFillColor:
       case Op.SetFillColorN:
         state.fillTransparent = false;
@@ -689,26 +764,35 @@ function extractGraphics(page: PageLayout, includePaths: boolean) {
         break;
       case Op.Mask:
       case Op.Image:
-      case Op.Inline:
-        addBox(state.matrix, [0, 0, 1, 1], 'image', [args?.[1] ?? args?.[0]?.width, args?.[2] ?? args?.[0]?.height]);
+      case Op.Inline: {
+        const args = argsArray[i];
+        const a0 = args?.[0];
+        addBox(state.matrix, unitRect, 'image', [args?.[1] ?? a0?.width, args?.[2] ?? a0?.height]);
         break;
+      }
       case Op.MaskGroup:
-      case Op.InlineGroup:
-        if (Array.isArray(args?.[1])) {
-          for (const entry of args[1]) addBox(multiply(state.matrix, entry.transform), [0, 0, 1, 1], 'image');
+      case Op.InlineGroup: {
+        const group = argsArray[i]?.[1];
+        if (Array.isArray(group)) {
+          for (let j = 0, m = group.length; j < m; j++) addBox(multiply(state.matrix, group[j].transform), unitRect, 'image');
         }
         break;
+      }
       case Op.Repeat:
-      case Op.MaskRepeat:
+      case Op.MaskRepeat: {
+        const args = argsArray[i];
         if (args) {
-          const [, sx, sy, points] = args;
+          const sx = args[1],
+            sy = args[2],
+            points = args[3];
           if (points) {
-            for (let j = 0; j < points.length; j += 2) {
-              addBox(multiply(state.matrix, [sx, 0, 0, sy, points[j], points[j + 1]]), [0, 0, 1, 1], 'image');
+            for (let j = 0, m = points.length; j < m; j += 2) {
+              addBox(multiply(state.matrix, [sx, 0, 0, sy, points[j], points[j + 1]]), unitRect, 'image');
             }
           }
         }
         break;
+      }
       case Op.ShadingFill:
         if (includePaths && state.clip) {
           const w = width(state.clip);
@@ -719,19 +803,52 @@ function extractGraphics(page: PageLayout, includePaths: boolean) {
         }
         break;
       case Op.Path: {
+        const args = argsArray[i];
         if (!args) break;
+        const a0 = args[0];
         let paintOp: number | undefined;
         let rect: number[] | undefined;
-        if (typeof args[0] === 'number') {
+        if (typeof a0 === 'number') {
           // PDF.js 5.x (Zotero 9–10): args = [paintOp, [Float32Array | Path2D], minMax]
-          paintOp = args[0];
-          rect = args[2]?.length === 4 ? args[2] : undefined;
-        } else if (Array.isArray(args[0])) {
+          paintOp = a0;
+          if (paintOp === Op.EndPath) break;
+          const isClip = paintOp === Op.Clip || paintOp === Op.EoClip;
+          if (!isClip) {
+            if (!includePaths) break;
+            const isStroke = paintOp === Op.Stroke || paintOp === Op.CloseStroke;
+            const isFill = paintOp === Op.Fill || paintOp === Op.EoFill;
+            const isBoth =
+              paintOp === Op.FillStroke || paintOp === Op.EoFillStroke || paintOp === Op.CloseFillStroke || paintOp === Op.CloseEOFillStroke;
+            if (!isStroke && !isFill && !isBoth) break;
+            if (isFill && (state.fillTransparent || state.fillWhite)) break;
+            if (isStroke && (state.strokeTransparent || state.strokeWhite)) break;
+            if (isBoth && (state.fillTransparent || state.fillWhite) && (state.strokeTransparent || state.strokeWhite)) break;
+          }
+          const a2 = args[2];
+          if (!a2 || a2.length !== 4) break;
+          if (isClip) {
+            const cb = clampBox(bounds(state.matrix, a2), pageBox);
+            state.clip = state.clip ? intersect(state.clip, cb) : cb;
+            break;
+          }
+          const isStroke = paintOp === Op.Stroke || paintOp === Op.CloseStroke;
+          const isFill = paintOp === Op.Fill || paintOp === Op.EoFill;
+          const isBoth =
+            paintOp === Op.FillStroke || paintOp === Op.EoFillStroke || paintOp === Op.CloseFillStroke || paintOp === Op.CloseEOFillStroke;
+          const scale = Math.hypot(state.matrix[0], state.matrix[1]) || 1;
+          const pad = isStroke || isBoth ? Math.min(3.5, Math.max(0.4, (state.lineWidth * scale) / 2)) : 0;
+          addBox(state.matrix, a2, 'path', undefined, pad, isFill || isBoth);
+          break;
+        }
+        if (Array.isArray(a0)) {
           // PDF.js 4.x (Zotero 7–8): args = [subOps, coords, minMax], paintOp is next op
           paintOp = fnArray[i + 1];
-          rect = pathRect4x(args[0], args[1], args[2]);
+          const isClip = paintOp === Op.Clip || paintOp === Op.EoClip;
+          if (!isClip && (!includePaths || paintOp === Op.EndPath)) break;
+          rect = pathRect4x(a0, args[1], args[2]);
         } else {
-          rect = args[2]?.length === 4 ? args[2] : undefined;
+          const a2 = args[2];
+          rect = a2 && a2.length === 4 ? a2 : undefined;
         }
         if (!rect) break;
         if (paintOp === Op.Clip || paintOp === Op.EoClip) {

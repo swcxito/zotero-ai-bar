@@ -78,6 +78,23 @@ export async function indexedPDFPages(item: Zotero.Item) {
   return status?.indexStatus === 'complete' ? pages : undefined;
 }
 
+// Returns whatever pages Zotero has already cached on disk (including partial
+// indexes such as the default first 100 pages of large books) without indexing.
+// Preserves raw form-feed parts because Zotero's pdf-worker calls `.trim()`,
+// which strips leading/trailing `\f` separators when cover/blank pages have no text.
+export async function cachedIndexedPDFParts(item: Zotero.Item): Promise<{ parts: string[]; indexedPages: number } | undefined> {
+  const status = await pdfIndexStatus(item.id).catch(() => undefined);
+  const indexedPages = status?.indexedPages;
+  if (!(indexedPages && indexedPages > 0)) return undefined;
+  const file = fullText()?.getItemCacheFile?.(item);
+  const text = file?.exists?.() ? await Zotero.File.getContentsAsync(file) : '';
+  if (typeof text !== 'string' || !text) return undefined;
+  const parts = text.split('\f');
+  if (parts.length === indexedPages + 1 && !parts.at(-1)?.trim()) parts.pop();
+  if (!parts.length || parts.length > indexedPages) return undefined;
+  return { parts, indexedPages };
+}
+
 export interface ExtractedPDF {
   pages: string[];
   failedPages: number[];

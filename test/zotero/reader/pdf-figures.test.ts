@@ -495,4 +495,70 @@ describe('PDF figure picker in isolated Zotero', function () {
       await IOUtils.remove(path, { ignoreAbsent: true });
     }
   });
+
+  it('locates figures across partial indexes with a text-free cover page without triggering reindexing', async function () {
+    // Page 1: image-only cover (no text -> Zotero pdf-worker .trim() drops its leading \f).
+    // Page 2: Figure 1 (inside partial 2-page index). Page 5: Figure 2 (outside partial index).
+    const coverPage = 'q 200 0 0 120 72 520 cm /Photo Do Q';
+    const fig1Page = ['q 0.1 0.2 0.9 rg 90 520 180 100 re f Q', 'BT /F1 10 Tf 90 495 Td (Figure 1. Inside partial index.) Tj ET'].join('\n');
+    const fig2Page = ['q 0.1 0.7 0.2 rg 90 520 180 100 re f Q', 'BT /F1 10 Tf 90 495 Td (Figure 2. Beyond partial index.) Tj ET'].join('\n');
+    const blankTextPage = 'BT /F1 10 Tf 72 700 Td (Body paragraph without figures.) Tj ET';
+    const rgb = 'FF0000FF0000FF0000FF0000>';
+    const pageStreams = [coverPage, fig1Page, blankTextPage, blankTextPage, fig2Page, blankTextPage];
+    const objects: string[] = [
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      `<< /Type /Pages /Kids [${pageStreams.map((_, i) => `${5 + i * 2} 0 R`).join(' ')}] /Count ${pageStreams.length} >>`,
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+      `<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length ${rgb.length} >>\nstream\n${rgb}\nendstream`,
+    ];
+    for (let i = 0; i < pageStreams.length; i++) {
+      const streamObjNum = 6 + i * 2;
+      objects.push(
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> /XObject << /Photo 4 0 R >> >> /Contents ${streamObjNum} 0 R >>`
+      );
+      objects.push(`<< /Length ${pageStreams[i].length} >>\nstream\n${pageStreams[i]}\nendstream`);
+    }
+    let pdf = '%PDF-1.4\n';
+    const offsets: string[] = [];
+    objects.forEach((object, i) => {
+      offsets.push(String(pdf.length).padStart(10, '0') + ' 00000 n \n');
+      pdf += `${i + 1} 0 obj\n${object}\nendobj\n`;
+    });
+    const xref = pdf.length;
+    pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+
+    const ft = (Zotero as any).FullText ?? (Zotero as any).Fulltext;
+    const key = 'fulltext.pdfMaxPages';
+    const previous = Zotero.Prefs.get(key);
+    const path = PathUtils.join(PathUtils.tempDir, `zaibar-partial-cover-${Date.now()}.pdf`);
+    await Zotero.File.putContentsAsync(path, pdf);
+    const item = await Zotero.Attachments.importFromFile({ file: path });
+    let other: typeof reader | undefined;
+    try {
+      Zotero.Prefs.set(key, 2);
+      await ft.indexItems([item.id]);
+      assert.equal((await ft.getPages(item.id)).indexedPages, 2);
+
+      other = (await Zotero.Reader.open(item.id)) as typeof reader;
+      await other._initPromise;
+      const tools = getSharedToolDefinitions('article');
+      const context = { sessionKind: 'article', defaultItemId: item.id, imageSupport: true };
+
+      const fig1 = await executeSharedTool(tools.get_figure, { figureNumber: '1' }, { context });
+      assert.equal(fig1.matchType, 'exact');
+      assert.deepEqual(fig1.pageNumbers, [2]);
+
+      const fig2 = await executeSharedTool(tools.get_figure, { figureNumber: '2' }, { context });
+      assert.equal(fig2.matchType, 'exact');
+      assert.deepEqual(fig2.pageNumbers, [5]);
+
+      // Candidate probing must never trigger Zotero full-text reindexing.
+      assert.equal((await ft.getPages(item.id)).indexedPages, 2);
+    } finally {
+      Zotero.Prefs.set(key, previous);
+      other?.close();
+      await Zotero.Items.erase(item.id);
+      await IOUtils.remove(path, { ignoreAbsent: true });
+    }
+  });
 });
