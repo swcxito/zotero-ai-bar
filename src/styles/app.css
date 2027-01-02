@@ -414,18 +414,53 @@
   }
 }
 
+/* Smooth exact-height expand/collapse for tool cards (without max-height overshoot). */
+.tool-call-details {
+  display: grid;
+  grid-template-rows: 0fr;
+  max-height: none;
+  opacity: 0;
+  visibility: hidden;
+  contain: layout style;
+  transition:
+    grid-template-rows 200ms cubic-bezier(0.2, 0, 0, 1),
+    opacity 160ms ease,
+    visibility 0s 200ms;
+}
+
+.tool-call-details.max-h-0 {
+  max-height: none;
+}
+
+.tool-call-details.is-expanded {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+.tool-call-details-viewport {
+  min-height: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tool-call-details {
+    transition: none;
+  }
+}
+
 /* Transparent thumbs preserve geometry while keeping idle scroll areas quiet. */
-:is(.message-container, .tool-call-details) {
+:is(.message-container, .tool-call-details, .tool-call-details-viewport) {
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;
 }
 
-:is(.message-container, .tool-call-details):is(:hover, :focus-within) {
+:is(.message-container, .tool-call-details, .tool-call-details-viewport):is(:hover, :focus-within) {
   scrollbar-color: var(--za-muted, #64748b) transparent;
 }
 
 @media (forced-colors: active) {
-  :is(.message-container, .tool-call-details) {
+  :is(.message-container, .tool-call-details, .tool-call-details-viewport) {
     scrollbar-color: auto;
   }
 }

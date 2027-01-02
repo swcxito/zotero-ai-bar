@@ -9,6 +9,7 @@ import {
 } from '../../../src/modules/uiMessageStream';
 import { ChatStreamStore } from '../../../src/modules/chatStreamStore';
 import { deriveMessagePresentation, resolveToolIcon } from '../../../src/utils/chatMessagePresentation';
+import { TOOL_TEXT_INITIAL_CHARS, formatFigureIndexForUI, sliceToolText } from '../../../src/utils/toolCardDisplay';
 import { Icons } from '../../../src/utils/icons';
 import type { ChatMessageSnapshot } from '../../../src/types/chatUIMessage';
 import { buildHugeToolOutputFixture, buildMultiToolInterleavedFixture, buildSmallDeltasFixture } from '../../fixtures/streamReplayFixtures';
@@ -712,5 +713,60 @@ describe('Stage 2 unified streaming pipeline and Svelte snapshot architecture', 
     const finalSnap = await runner.done;
     const doneFig = finalSnap.presentation!.activityItems.find((i) => i.kind === 'tool' && i.toolCallId === 'fig-1') as any;
     assert.isFalse(doneFig.defaultExpanded, 'get_figure auto-collapses once final answer completes');
+  });
+
+  it('slices huge tool text at newline boundaries, formats figure indexes compactly, and keeps figure dimensions', function () {
+    const line = '0123456789'.repeat(10) + '\n'; // 101 chars per line
+    const huge = line.repeat(300); // 30,300 chars
+    const first = sliceToolText(huge, TOOL_TEXT_INITIAL_CHARS);
+    assert.isTrue(first.truncated);
+    assert.equal(first.total, huge.length);
+    assert.isAtMost(first.shown, TOOL_TEXT_INITIAL_CHARS);
+    assert.isTrue(huge[first.shown] === '\n', 'should snap cleanly to a newline boundary');
+
+    const noBreaks = 'x'.repeat(20_000);
+    const hardCut = sliceToolText(noBreaks, TOOL_TEXT_INITIAL_CHARS);
+    assert.isTrue(hardCut.truncated);
+    assert.equal(hardCut.shown, TOOL_TEXT_INITIAL_CHARS);
+
+    const short = sliceToolText('short output', TOOL_TEXT_INITIAL_CHARS);
+    assert.isFalse(short.truncated);
+    assert.equal(short.visible, 'short output');
+
+    const payloadStore = new DisplayPayloadStore();
+    const figures = Array.from({ length: 120 }, (_, i) => ({
+      figureNumber: `1.${i + 1}`,
+      pageNumber: i + 10,
+      caption: `Sample caption for figure 1.${i + 1}`,
+    }));
+    const readCompacted = compactToolOutputForUI({
+      toolName: 'read',
+      input: { figures: true },
+      output: { figures, figureCount: figures.length },
+      payloadStore,
+      payloadKey: 'read-figs',
+    });
+    assert.equal((readCompacted.details as any).kind, 'deferred-text');
+    const storedIndex = payloadStore.get((readCompacted.details as any).payloadRef)!;
+    assert.equal(storedIndex, formatFigureIndexForUI(figures));
+    assert.include(storedIndex, 'Fig. 1.1 (p. 10) — Sample caption for figure 1.1');
+    assert.notInclude(storedIndex, '"figureNumber"');
+
+    const figCompacted = compactToolOutputForUI({
+      toolName: 'get_figure',
+      input: { figureNumber: '2.11' },
+      output: {
+        figureNumber: '2.11',
+        pageNumbers: [33],
+        attachmentId: 7,
+        caption: 'Figure 2.11 MOSFET symbol.',
+        images: [{ pageNumber: 33, width: 1248, height: 954, dataUrl: 'data:image/png;base64,AAAA' }],
+      },
+      payloadStore,
+      payloadKey: 'fig-dims',
+    });
+    assert.equal((figCompacted.details as any).kind, 'figures');
+    assert.equal((figCompacted.details as any).pages[0].width, 1248);
+    assert.equal((figCompacted.details as any).pages[0].height, 954);
   });
 });

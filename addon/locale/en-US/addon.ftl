@@ -225,6 +225,9 @@ tool-call-status-running = Running...
 tool-call-status-done = Done
 tool-call-status-error = Error
 tool-call-status-pending = Waiting for user...
+tool-call-showing-chars = Showing { $shown } / { $total } chars
+tool-call-load-more = Load more
+tool-call-copy-all = Copy all
 
 thinking-effort-none = —
 thinking-effort-low = L

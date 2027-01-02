@@ -67,8 +67,14 @@ export type CompactToolDetails =
   | string
   | { kind: 'deferred-text'; payloadRef: string; preview: string; length: number }
   | { kind: 'grep'; params: string[]; results?: string; payloadRef?: string }
-  | { kind: 'figures'; pages: { payloadRef: string; pageNumber: number }[]; attachmentId: number; caption: string; title?: string }
-  | { kind: 'image'; payloadRef: string; pageNumber?: number }
+  | {
+      kind: 'figures';
+      pages: { payloadRef: string; pageNumber: number; width?: number; height?: number }[];
+      attachmentId: number;
+      caption: string;
+      title?: string;
+    }
+  | { kind: 'image'; payloadRef: string; pageNumber?: number; width?: number; height?: number }
   | { kind: 'answers'; answers: Answer[] }
   | { kind: 'error'; message: string };
 

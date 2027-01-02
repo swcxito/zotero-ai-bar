@@ -116,12 +116,13 @@
   }
 
   function isCardExpanded(key: string, defaultExpanded: boolean): boolean {
-    return Object.prototype.hasOwnProperty.call(toolExpanded, key) ? toolExpanded[key] : defaultExpanded;
+    const override = toolExpanded[key];
+    return override !== undefined ? override : defaultExpanded;
   }
 
   function setCardExpanded(key: string, next: boolean) {
     flushSync(() => {
-      toolExpanded = { ...toolExpanded, [key]: next };
+      toolExpanded[key] = next;
     });
   }
 
@@ -174,6 +175,7 @@
     <ToolCard
       name="thinking"
       icon="Brain"
+      {t}
       running={item.streaming}
       summary={item.summary}
       details={{ kind: 'reasoning', text: item.text }}
@@ -186,6 +188,7 @@
       name={item.toolName}
       icon={item.icon}
       label={item.label}
+      {t}
       running={item.running}
       openPage={commands?.openPage}
       summary={item.summary}
@@ -193,6 +196,7 @@
       expanded={isCardExpanded(item.key, item.defaultExpanded)}
       onToggle={(next) => setCardExpanded(item.key, next)}
       resolvePayload={commands?.resolvePayload}
+      copyText={commands?.copyText}
       openImage={commands?.openImage}
     />
   {:else if item.kind === 'ask'}
@@ -200,6 +204,7 @@
   {:else if item.kind === 'resolved-ask'}
     <ToolCard
       name="ask_user"
+      {t}
       summary={item.summary}
       details={{ kind: 'answers', answers: item.answers }}
       expanded={isCardExpanded(item.key, false)}

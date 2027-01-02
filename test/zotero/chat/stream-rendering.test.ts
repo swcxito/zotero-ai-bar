@@ -1057,4 +1057,109 @@ describe('API text streaming in isolated Zotero', function () {
     assert.isEmpty(session.conversationHistory);
     assert.isEmpty(session.pending);
   });
+
+  it('chunks large full-text read cards on expand and lazily mounts get_figure images with async decoding', async function () {
+    const hugeText = Array.from({ length: 1600 }, (_, i) => `[Line ${i + 1}] ` + 'abcdefghij'.repeat(12)).join('\n');
+    const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const outcome = await pumpStream([
+      { type: 'tool-call', toolCallId: 'big-read', toolName: 'read', input: { fullText: true } },
+      { type: 'tool-result', toolCallId: 'big-read', toolName: 'read', output: { text: hugeText, totalCharacters: hugeText.length } },
+      { type: 'tool-call', toolCallId: 'big-fig', toolName: 'get_figure', input: { figureNumber: '1' } },
+      {
+        type: 'tool-result',
+        toolCallId: 'big-fig',
+        toolName: 'get_figure',
+        output: {
+          figureNumber: '1',
+          pageNumbers: [3],
+          attachmentId: 1,
+          caption: 'Figure 1. Test diagram.',
+          images: [{ pageNumber: 3, width: 1248, height: 624, dataUrl: tinyPng }],
+        },
+      },
+      { type: 'finish-step', finishReason: 'tool-calls' },
+      { type: 'start-step' },
+      { type: 'text-delta', text: '分析完成。' },
+      { type: 'finish-step', finishReason: 'stop' },
+    ]);
+    assert.isFalse(outcome.failed);
+
+    const activity = pop.querySelector('.chat-tool-activity')!;
+    activity.querySelector<HTMLButtonElement>('.chat-tool-activity-toggle')!.click();
+    const cards = [...activity.querySelectorAll<HTMLElement>('.tool-call-box')];
+    assert.lengthOf(cards, 2);
+    const [readCard, figCard] = cards;
+
+    // Collapsed get_figure card must not keep <img> mounted in the DOM.
+    assert.isTrue(figCard.querySelector('.tool-call-details')!.classList.contains('max-h-0'));
+    assert.isNull(figCard.querySelector('img'), 'collapsed figure card should not mount img');
+
+    // Expanding get_figure lazily mounts async-decoded image with intrinsic dimensions; collapsing unmounts it.
+    const figHeader = figCard.querySelector<HTMLButtonElement>('.tool-call-header')!;
+    figHeader.click();
+    const img = figCard.querySelector<HTMLImageElement>('img')!;
+    assert.exists(img);
+    assert.equal(img.getAttribute('decoding'), 'async');
+    assert.equal(img.getAttribute('width'), '1248');
+    assert.equal(img.getAttribute('height'), '624');
+    figHeader.click();
+    assert.isNull(figCard.querySelector('img'), 'collapsing figure card unmounts img');
+
+    // Expanding a 200k-char full-text card renders only the bounded initial chunk, not the entire string.
+    const readHeader = readCard.querySelector<HTMLButtonElement>('.tool-call-header')!;
+    readHeader.click();
+    const details = readCard.querySelector<HTMLElement>('.tool-call-details')!;
+    const textEl = details.querySelector<HTMLElement>('.whitespace-pre-wrap')!;
+    const initialLen = textEl.textContent!.length;
+    assert.isAtMost(initialLen, 8_000);
+    assert.isAbove(initialLen, 7_000);
+    assert.exists(details.querySelector('.tool-call-truncation-bar'));
+
+    // Clicking "Load more" appends the next chunk smoothly.
+    details.querySelector<HTMLButtonElement>('.tool-call-load-more')!.click();
+    const expandedLen = textEl.textContent!.length;
+    assert.isAbove(expandedLen, initialLen + 20_000);
+    assert.isAtMost(expandedLen, 32_000);
+
+    // Collapsing and reopening resets back to the fast initial chunk.
+    readHeader.click();
+    readHeader.click();
+    assert.equal(readCard.querySelector<HTMLElement>('.whitespace-pre-wrap')!.textContent!.length, initialLen);
+
+    // Styled DOM (with app.css + ui.css) smoothly animates grid-template-rows on expand & collapse and cleans up heavy img after closing.
+    const shadow = await mountStyledChat();
+    const appLink = wrapper.ownerDocument.createElement('link');
+    appLink.rel = 'stylesheet';
+    appLink.href = 'chrome://zaibar/content/app.css';
+    await new Promise<void>((resolve, reject) => {
+      appLink.onload = () => resolve();
+      appLink.onerror = () => reject(new Error('app.css failed to load'));
+      shadow.appendChild(appLink);
+    });
+    const mount = wrapper.ownerDocument.createElement('div');
+    mount.style.width = '340px';
+    shadow.appendChild(mount);
+    mount.appendChild(pop);
+    const reducedMotion = wrapper.ownerDocument.defaultView!.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const figDetails = figCard.querySelector<HTMLElement>('.tool-call-details')!;
+    // Ensure initial collapsed layout is established before toggling so Gecko triggers the CSS transition.
+    void figDetails.getBoundingClientRect();
+    figHeader.click();
+    assert.exists(figCard.querySelector('img'));
+    const openAnims = figDetails.getAnimations();
+    if (!reducedMotion) assert.isNotEmpty(openAnims, 'expanding tool card should animate smoothly');
+    await Promise.all(openAnims.map((a) => a.finished));
+    assert.isAbove(figDetails.getBoundingClientRect().height, 40);
+
+    figHeader.click();
+    const closeAnims = figDetails.getAnimations();
+    if (!reducedMotion) {
+      assert.isNotEmpty(closeAnims, 'collapsing tool card should animate smoothly');
+      assert.exists(figCard.querySelector('img'), 'img stays visible while sliding shut');
+    }
+    await Promise.all(closeAnims.map((a) => a.finished));
+    await waitFor(() => !figCard.querySelector('img'));
+    assert.closeTo(figDetails.getBoundingClientRect().height, 0, 1);
+    assert.isNull(figCard.querySelector('img'), 'img unmounts once collapse animation ends');
+  });
 });

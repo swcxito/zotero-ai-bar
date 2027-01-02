@@ -225,6 +225,9 @@ tool-call-status-running = 执行中...
 tool-call-status-done = 完成
 tool-call-status-error = 出错
 tool-call-status-pending = 等待用户输入...
+tool-call-showing-chars = 已显示 { $shown } / { $total } 字符
+tool-call-load-more = 加载更多
+tool-call-copy-all = 复制全部
 
 thinking-effort-none = 关
 thinking-effort-low = 低

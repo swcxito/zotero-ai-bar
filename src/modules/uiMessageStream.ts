@@ -19,6 +19,7 @@ import { sdkTimeoutError } from './llm/errors';
 import { createInitialSnapshot, messageMetadata } from './chatStreamStore';
 import { getString } from '../utils/locale';
 import { normalizePartOfSpeech } from '../utils/translation';
+import { formatFigureIndexForUI } from '../utils/toolCardDisplay';
 
 const INLINE_TEXT_LIMIT = 2048;
 const MAX_PAYLOAD_ENTRIES = 256;
@@ -308,6 +309,8 @@ export function compactToolOutputForUI(params: {
     const pages = obj.images.map((img: any, i: number) => ({
       pageNumber: img.pageNumber,
       payloadRef: payloadStore.put(payloadKey + ':' + i, img.dataUrl),
+      ...(typeof img.width === 'number' && img.width > 0 ? { width: img.width } : {}),
+      ...(typeof img.height === 'number' && img.height > 0 ? { height: img.height } : {}),
     }));
     return display(
       { kind: 'figures', pages, attachmentId: obj.attachmentId, caption: obj.caption, title: obj.title },
@@ -326,7 +329,7 @@ export function compactToolOutputForUI(params: {
     return text(
       [
         obj.text,
-        obj.figures ? JSON.stringify(obj.figures, null, 2) : '',
+        Array.isArray(obj.figures) ? formatFigureIndexForUI(obj.figures) : obj.figures ? JSON.stringify(obj.figures, null, 2) : '',
         obj.figureError,
         obj.failedPages?.length ? 'Failed pages: ' + obj.failedPages.join(', ') : '',
       ]

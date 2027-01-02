@@ -323,8 +323,14 @@ export type ToolDetails =
   | { kind: 'reasoning'; text: string }
   | { kind: 'grep'; params: string[]; results?: string; payloadRef?: string }
   | { kind: 'answers'; answers: Answer[] }
-  | { kind: 'figures'; pages: { payloadRef: string; pageNumber: number }[]; attachmentId: number; caption: string; title?: string }
-  | { kind: 'image'; src?: string; payloadRef?: string; pageNumber?: number; open?: () => void }
+  | {
+      kind: 'figures';
+      pages: { payloadRef: string; pageNumber: number; width?: number; height?: number }[];
+      attachmentId: number;
+      caption: string;
+      title?: string;
+    }
+  | { kind: 'image'; src?: string; payloadRef?: string; pageNumber?: number; width?: number; height?: number; open?: () => void }
   | { kind: 'error'; message: string };
 export interface TranslationData {
   textType?: string;
